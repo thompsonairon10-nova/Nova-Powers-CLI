@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nova Powers</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#030405;color:#e8e8eb;font:15px/1.55 Consolas,'Cascadia Code',monospace}main{max-width:900px;min-height:100vh;margin:auto;padding:15px 22px 45px}.bar{display:flex;align-items:center;justify-content:space-between;color:#a0a4aa;font-size:12px}.bar button{padding:6px 10px}.hero{height:min(65vw,520px);background:url('/preview.png') center top/100% auto no-repeat;position:relative}.hero:after{content:'';position:absolute;inset:72% 0 0;background:linear-gradient(transparent,#030405)}button{font:inherit;color:#ddd;background:#111214;border:1px solid #38393d;padding:12px 18px;cursor:pointer}button:hover,button:focus-visible{border-color:#33b4fa;color:#fff}button:focus-visible,textarea:focus-visible{outline:2px solid #33b4fa;outline-offset:2px}.messages{display:grid;gap:14px;margin:0 0 20px}.message{border-left:2px solid #367fba;background:#101215;padding:13px 17px;white-space:pre-wrap;overflow-wrap:anywhere}.message strong{display:block;color:#39b4f1;margin-bottom:6px}.message small{display:block;color:#a6abb2;margin-bottom:6px}
+.steps{margin:0 0 10px}
+.steps details{border:1px solid #2d3036;background:#0c0e11;margin:0 0 8px}
+.steps summary{cursor:pointer;padding:8px 10px;color:#9fc8ff;user-select:none}
+.steps .step-body{padding:10px 12px;border-top:1px solid #23262b;white-space:pre-wrap;overflow-wrap:anywhere;color:#cfd6df}
+.steps .step-meta{color:#8b9098;font-size:12px;margin-bottom:6px}
+.diff{margin:8px 0 0;border:1px solid #2e3238;background:#0a0b0d}
+.diff summary{cursor:pointer;padding:8px 10px;color:#f0c36a;user-select:none}
+.diff pre{margin:0;padding:10px 12px;overflow:auto;border-top:1px solid #23262b;white-space:pre;font-size:12px;line-height:1.45;color:#d7dde5}
+.diff .add{color:#7ee787}.diff .del{color:#ff9b9b}.diff .hunk{color:#79c0ff}
+.composer{border:1px solid #34373c;border-left:4px solid #32abf2;background:#101113;padding:16px}.composer label{display:block;color:#aaa;font-size:12px}.composer textarea{width:100%;height:95px;resize:vertical;background:transparent;color:#fff;border:0;padding:10px 4px;font:inherit;outline:0}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.state{color:#aaa;font-size:13px}.send{border-color:#358bd2;color:#fff}.suggestions{display:grid;gap:12px;justify-content:center;margin:34px 0}.suggestions button{text-align:center}.hint{text-align:center;color:#8d929b;font-size:13px}.hint b{color:#e1bf70}kbd{border:1px solid #444;border-radius:4px;padding:2px 5px}dialog{width:min(90vw,450px);background:#121417;color:#eee;border:1px solid #444}dialog::backdrop{background:#000b}dialog button{display:block;width:100%;margin:8px 0;text-align:left}@media(max-width:540px){main{padding:10px 13px}.hero{height:64vw}.composer{padding:10px}.suggestions{margin:25px 0}}
+</style></head><body><main><div class="bar"><span>Nova Powers · Local tools • MCP • Real work</span><button id="new" type="button">New chat</button></div><div class="hero" role="img" aria-label="Nova Powers portrait banner"></div><section id="messages" class="messages" aria-live="polite"></section><form id="form" class="composer"><label for="prompt">Ask Nova Powers</label><textarea id="prompt" placeholder="Ask anything…" required></textarea><div class="row"><span id="state" class="state">Ready</span><button class="send" type="submit">Send ↗</button></div></form><div class="suggestions"><button type="button">Fix a bug in the codebase</button><button type="button">Explain this project</button><button type="button">Build me a new screen</button></div><p class="hint"><b>Tip</b> Type <kbd>/</kbd> for commands. Press <kbd>Ctrl+Enter</kbd> to send.</p></main><dialog id="menu"><h2>Commands</h2><button data-action="new">New chat</button><button data-action="close">Close</button></dialog>
+<script src="/models-ui.js"></script>
+<script>
+const promptBox=document.querySelector('#prompt'),messages=document.querySelector('#messages'),state=document.querySelector('#state'),form=document.querySelector('#form'),menu=document.querySelector('#menu');let sessionId=null,waiting=false;
+async function newSession(){const r=await fetch('/api/session',{method:'POST'});if(!r.ok)throw Error('Could not start a chat.');sessionId=(await r.json()).id;messages.replaceChildren();promptBox.value='';state.textContent='Ready';promptBox.focus()}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function renderDiff(diff){if(!diff) return '';const lines=String(diff).split('\n').map(line=>{
+  const e=esc(line);
+  if(line.startsWith('+') && !line.startsWith('+++')) return '<span class="add">'+e+'</span>';
+  if(line.startsWith('-') && !line.startsWith('---')) return '<span class="del">'+e+'</span>';
+  if(line.startsWith('@@')) return '<span class="hunk">'+e+'</span>';
+  return e;
+}).join('\n');return '<details class="diff"><summary>Diff</summary><pre>'+lines+'</pre></details>'}
+function renderSteps(steps){if(!Array.isArray(steps)||!steps.length) return null;const wrap=document.createElement('div');wrap.className='steps';
+  for(const step of steps){const d=document.createElement('details');
+    const s=document.createElement('summary');
+    if(step.type==='thought') s.textContent='Thought (step '+(step.round||'?')+')';
+    else if(step.type==='action') s.textContent='Action: '+(step.tool||'tool');
+    else if(step.type==='result') s.textContent=(step.ok===false?'Result (error): ':'Result: ')+(step.tool||'tool');
+    else s.textContent='Step';
+    d.append(s);
+    const body=document.createElement('div');body.className='step-body';
+    let html='';
+    if(step.type==='thought'){ html='<div class="step-meta">Reasoning/plan (folded). Click to expand.</div><div>'+esc(step.text||'')+'</div>'; }
+    else if(step.type==='action'){ html='<div class="step-meta">Tool input</div><pre>'+esc(JSON.stringify(step.input||{},null,2))+'</pre>'; }
+    else if(step.type==='result'){ html='<div class="step-meta">'+esc(step.path?('File: '+step.path):'')+'</div><div>'+esc(step.summary||'')+'</div>'+renderDiff(step.diff); }
+    else { html='<pre>'+esc(JSON.stringify(step,null,2))+'</pre>'; }
+    body.innerHTML=html; d.append(body); wrap.append(d);
+  }
+  return wrap;
+}
+function add(label,text,detail,steps){detail=detail||'';steps=steps||null;const row=document.createElement('article');row.className='message';const title=document.createElement('strong');title.textContent=label;row.append(title);if(detail){const meta=document.createElement('small');meta.textContent=detail;row.append(meta)}const stepEl=renderSteps(steps); if(stepEl) row.append(stepEl); row.append(document.createTextNode(text));messages.append(row);row.scrollIntoView({block:'nearest',behavior:'smooth'})}
+form.onsubmit=async e=>{e.preventDefault();if(waiting)return;const text=promptBox.value.trim();if(!text)return;if(text==='/'){menu.showModal();return}waiting=true;state.textContent='Nova Powers is working.';form.querySelector('.send').disabled=true;try{if(!sessionId){const r=await fetch('/api/session',{method:'POST'});if(!r.ok)throw Error('Could not start a chat.');sessionId=(await r.json()).id}add('You',text);promptBox.value='';const payload=Object.assign({sessionId,text}, window.__novaUiModelSelection ? window.__novaUiModelSelection() : {});const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');add('Nova Powers',data.answer,(data.actions&&data.actions.length?'Tools used: '+data.actions.join(', '):'') + (data.steps&&data.steps.length?(' | '+data.steps.length+' step(s)'):''), data.steps||[]);state.textContent='Ready'}catch(err){add('Nova Powers',err.message);state.textContent='Could not finish'}finally{waiting=false;form.querySelector('.send').disabled=false;promptBox.focus()}};
+document.querySelector('#new').onclick=()=>{if(waiting)return;newSession().catch(e=>state.textContent=e.message)};
+document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>{promptBox.value=b.textContent;promptBox.focus()});
+menu.querySelectorAll('button').forEach(b=>b.onclick=()=>{menu.close();if(b.dataset.action==='new'&&!waiting)newSession().catch(e=>state.textContent=e.message)});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==promptBox&&!menu.open){e.preventDefault();menu.showModal()}if(e.key==='Enter'&&e.ctrlKey&&document.activeElement===promptBox)form.requestSubmit()});
+newSession().catch(e=>state.textContent=e.message);
+</script></body></html>

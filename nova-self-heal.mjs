@@ -1,0 +1,109 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const STORE = path.join(os.homedir(), '.nova-cli', 'self-heal');
+const DEFAULT_SOURCES = new Set(['nova-powers.mjs','nova-powers-ui.mjs','nova-grandmaster.mjs','nova-tools.mjs','nova-search-results.mjs','nova-self-heal.mjs']);
+
+function listSourceFiles() {
+  try {
+    return fs.readdirSync(ROOT, { withFileTypes: true })
+      .filter(e => e.isFile() && e.name.endsWith('.mjs'))
+      .map(e => e.name)
+      .sort();
+  } catch {
+    return [...DEFAULT_SOURCES];
+  }
+}
+const safeFile = name => {
+  const base = path.basename(String(name || ''));
+  const allowed = new Set(listSourceFiles());
+  if (!base.endsWith('.mjs') || !allowed.has(base) || base !== String(name || '')) {
+    throw new Error(`Self-repair is limited to Nova-Powers .mjs modules in ${ROOT}.`);
+  }
+  return path.join(ROOT, base);
+};
+function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
+function syntax(file) {
+  const r = spawnSync(process.execPath, ['--check', file], { encoding:'utf8', timeout:30000, windowsHide:true });
+  return r.status === 0 ? { ok:true, file:path.basename(file) } : { ok:false, file:path.basename(file), error:(r.stderr || r.stdout || 'Syntax check failed').trim() };
+}
+function snapshot(file) {
+  fs.mkdirSync(STORE,{recursive:true});
+  const dir=path.join(STORE,`${path.basename(file)}-${new Date().toISOString().replace(/[:.]/g,'-')}`);
+  fs.mkdirSync(dir,{recursive:true});
+  fs.copyFileSync(file,path.join(dir,path.basename(file)));
+  fs.writeFileSync(path.join(dir,'source.sha256'),`${hash(fs.readFileSync(file))}\n`);
+  return dir;
+}
+function journal(entry) {
+  fs.mkdirSync(STORE,{recursive:true});
+  fs.appendFileSync(path.join(STORE,'events.jsonl'),JSON.stringify({at:new Date().toISOString(),...entry})+'\n');
+}
+function npmCmd() {
+  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
+}
+
+export const NovaSelfHeal = {
+  async startup() {
+    const findings=[];
+    for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;const check=syntax(file);if(!check.ok)findings.push({file:name,error:check.error});}
+    if(findings.length){journal({event:'startup-check-failed',findings});return {ok:false,findings};}
+    for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(fs.existsSync(file))snapshot(file);}
+    journal({event:'healthy-start',files:listSourceFiles().length});
+    return {ok:true,files:listSourceFiles()};
+  },
+  async inspect(name) {
+    if (!name) {
+      const files = listSourceFiles();
+      const checks = files.map(n => syntax(path.join(ROOT,n)));
+      const ok = checks.every(c => c.ok);
+      journal({event:'inspect-all',ok,count:checks.length});
+      return { ok, files: checks };
+    }
+    const file=safeFile(name), check=syntax(file);
+    journal({event:'inspect',file:path.basename(file),ok:check.ok,error:check.error||null});
+    return check;
+  },
+  async repair(name,target,replacement) {
+    const file=safeFile(name), before=fs.readFileSync(file,'utf8');
+    if(typeof target!=='string'||!target||typeof replacement!=='string')throw new Error('Repair needs an exact source block and replacement text.');
+    const first=before.indexOf(target);
+    if(first<0||before.indexOf(target,first+target.length)>=0)throw new Error('The target must match exactly once; no file changed.');
+    const backup=snapshot(file);
+    const next=before.slice(0,first)+replacement+before.slice(first+target.length);
+    fs.writeFileSync(file,next,'utf8');
+    const check=syntax(file);
+    if(!check.ok){fs.writeFileSync(file,before,'utf8');journal({event:'repair-rolled-back',file:path.basename(file),backup,error:check.error});return {ok:false,rolledBack:true,error:check.error,backup};}
+    journal({event:'repair-verified',file:path.basename(file),backup});
+    return {ok:true,file:path.basename(file),backup,verified:true};
+  },
+  async rollback(name) {
+    const file=safeFile(name);
+    if(!fs.existsSync(STORE))throw new Error('No recovery snapshots exist.');
+    const dirs=fs.readdirSync(STORE,{withFileTypes:true}).filter(x=>x.isDirectory()&&x.name.startsWith(`${path.basename(file)}-`)).map(x=>x.name).sort().reverse();
+    for(const dir of dirs){const candidate=path.join(STORE,dir,path.basename(file));if(!fs.existsSync(candidate))continue;const data=fs.readFileSync(candidate);if(hash(data)!==fs.readFileSync(path.join(STORE,dir,'source.sha256'),'utf8').trim())continue;fs.copyFileSync(candidate,file);const check=syntax(file);if(check.ok){journal({event:'rollback-restored',file:path.basename(file),backup:dir});return {ok:true,file:path.basename(file),backup:dir,verified:true};}}
+    return {ok:false,error:'No syntax-valid snapshot was available.'};
+  },
+  async rebuild(opts = {}) {
+    const install = opts.install === true;
+    const files = listSourceFiles();
+    const checks = files.map(n => syntax(path.join(ROOT,n)));
+    const syntaxOk = checks.every(c => c.ok);
+    let installResult = null;
+    if (install) {
+      const r = spawnSync(npmCmd(), ['install'], { cwd: ROOT, encoding:'utf8', timeout: 10*60*1000, windowsHide:true, shell: process.platform === 'win32' });
+      installResult = { ok: r.status === 0, status: r.status, output: ((r.stdout||'') + (r.stderr||'')).trim().slice(-4000) };
+    }
+    const result = { ok: syntaxOk && (installResult ? installResult.ok : true), root: ROOT, syntaxOk, filesChecked: checks.length, failures: checks.filter(c=>!c.ok), install: installResult };
+    journal({event:'rebuild', ...result, failures: result.failures });
+    return result;
+  },
+  status() {
+    return { ok:true, root: ROOT, store: STORE, files: listSourceFiles(), note: 'Repairs are source-level (syntax-verified). A running process must be restarted to load repaired code.' };
+  }
+};

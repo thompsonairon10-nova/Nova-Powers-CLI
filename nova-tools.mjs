@@ -1,0 +1,558 @@
+/**
+ * Local tools and skills available to Sister without an external agent host.
+ */
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve, relative } from 'node:path';
+import { exec, execFile, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseDuckDuckGoResults } from './nova-search-results.mjs';
+
+const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+
+function makeDiff(oldText, newText, path = 'file') {
+  const a = String(oldText).replace(/\r\n/g, '\n').split('\n');
+  const b = String(newText).replace(/\r\n/g, '\n').split('\n');
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push({ t: ' ', v: a[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: '-', v: a[i++] }); }
+    else { ops.push({ t: '+', v: b[j++] }); }
+  }
+  while (i < n) ops.push({ t: '-', v: a[i++] });
+  while (j < m) ops.push({ t: '+', v: b[j++] });
+  if (!ops.some(o => o.t !== ' ')) return '';
+  const out = [`--- a/${path}`, `+++ b/${path}`];
+  const ctx = 3;
+  let start = 0; while (start < ops.length && ops[start].t === ' ') start++;
+  let end = ops.length - 1; while (end >= 0 && ops[end].t === ' ') end--;
+  start = Math.max(0, start - ctx); end = Math.min(ops.length - 1, end + ctx);
+  let aLine = 1, bLine = 1;
+  for (let k = 0; k < start; k++) { if (ops[k].t !== '+') aLine++; if (ops[k].t !== '-') bLine++; }
+  const hunk = ops.slice(start, end + 1);
+  const ac = hunk.filter(o => o.t !== '+').length;
+  const bc = hunk.filter(o => o.t !== '-').length;
+  out.push(`@@ -${aLine},${ac} +${bLine},${bc} @@`);
+  for (const o of hunk) out.push(o.t + o.v);
+  return out.join('\n');
+}
+
+function walkFiles(root, limit = 500) {
+  const out = [];
+  const stack = [root];
+  while (stack.length && out.length < limit) {
+    const cur = stack.pop();
+    let entries = [];
+    try { entries = readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (out.length >= limit) break;
+      if (e.name === '.git' || e.name === 'node_modules' || e.name === '.next' || e.name === 'dist' || e.name === 'build' || e.name === '.venv') continue;
+      const full = join(cur, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (e.isFile()) out.push(full);
+    }
+  }
+  return out;
+}
+
+function globToRegex(pattern) {
+  let re = '^';
+  const s = String(pattern || '').replace(/\\/g, '/');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '*') {
+      if (s[i + 1] === '*') { re += '.*'; i++; if (s[i + 1] === '/') i++; }
+      else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else if (/[.+^${}()|[\]\\]/.test(c)) re += '\\' + c;
+    else re += c;
+  }
+  re += '$';
+  return new RegExp(re, 'i');
+}
+
+export const SisterTools = {
+  // find_app — locate a program on this PC by name: PATH first, then the
+  // per-user install roots for that app name, then shortcuts. Bounded walks.
+  async find_app(name) {
+    const raw = String(name || '').trim();
+    if (!raw) return { ok: false, error: 'find_app needs a program name.' };
+    const found = [];
+    const searched = [];
+    const push = (path, via) => {
+      const s = String(path);
+      if (!found.some(f => f.path.toLowerCase() === s.toLowerCase())) found.push({ path: s, via });
+    };
+    const base = raw.replace(/\.[a-z0-9]+$/i, '');
+    const exts = String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.PS1;.COM').split(';').map(s => s.trim()).filter(Boolean);
+    const candidates = [...new Set([raw, ...exts.map(e => base + e.toLowerCase()), ...exts.map(e => base + e)])];
+    // 1) PATH scan (what Get-Command / where.exe would find)
+    for (const dir of String(process.env.PATH || '').split(';').filter(Boolean)) {
+      for (const cand of candidates) {
+        try { const full = join(dir, cand); if (existsSync(full)) push(full, 'PATH'); } catch {}
+      }
+    }
+    searched.push('PATH');
+    // 2) exact path given?
+    try { if (existsSync(raw)) push(raw, 'exact path'); } catch {}
+    const exeNames = new Set(candidates.map(c => c.toLowerCase()));
+    const walk = (dir, depth) => {
+      if (depth < 0 || found.length >= 12) return;
+      let entries = [];
+      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const ent of entries) {
+        try {
+          if (ent.isDirectory()) {
+            if (!ent.name.startsWith('.')) walk(join(dir, ent.name), depth - 1);
+          } else if (exeNames.has(ent.name.toLowerCase())) {
+            push(join(dir, ent.name), 'install folders');
+          }
+        } catch {}
+        if (found.length >= 12) return;
+      }
+    };
+    // 3) per-app install roots (fast, bounded)
+    const localApp = process.env.LOCALAPPDATA || '';
+    const appRoots = [
+      join(localApp, base),
+      join(localApp, 'Programs', base),
+      join(process.env.APPDATA || '', base),
+    ].filter(Boolean);
+    for (const r of appRoots) {
+      try { if (existsSync(r)) { searched.push(r); walk(r, 4); } } catch {}
+    }
+    // 4) generic install roots: only descend into dirs whose name matches
+    if (!found.length) {
+      const generic = [join(localApp, 'Programs'), 'C:\\Program Files', 'C:\\Program Files (x86)', join(process.env.APPDATA || '', 'Programs')].filter(Boolean);
+      for (const root of generic) {
+        let top = [];
+        try { top = readdirSync(root, { withFileTypes: true }); } catch { continue; }
+        searched.push(root);
+        for (const ent of top) {
+          try {
+            if (ent.isDirectory() && ent.name.toLowerCase().includes(base.toLowerCase())) walk(join(root, ent.name), 3);
+            else if (!ent.isDirectory() && exeNames.has(ent.name.toLowerCase())) push(join(root, ent.name), 'install folders');
+          } catch {}
+          if (found.length >= 12) break;
+        }
+        if (found.length >= 12) break;
+      }
+    }
+    // 5) shortcuts (Desktop / Start Menu) with a matching name
+    const shortcutRoots = [
+      join(process.env.USERPROFILE || '', 'Desktop'),
+      join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+      'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs',
+    ].filter(Boolean);
+    const walkShortcuts = (dir, depth) => {
+      if (depth < 0 || found.length >= 12) return;
+      let entries = [];
+      try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const ent of entries) {
+        try {
+          if (ent.isDirectory()) walkShortcuts(join(dir, ent.name), depth - 1);
+          else if (/\.lnk$/i.test(ent.name) && ent.name.toLowerCase().includes(base.toLowerCase())) push(join(dir, ent.name), 'shortcut');
+        } catch {}
+        if (found.length >= 12) return;
+      }
+    };
+    for (const r of shortcutRoots) { try { if (existsSync(r)) walkShortcuts(r, 3); } catch {} }
+    return { ok: found.length > 0, app: raw, found, searched };
+  },
+
+  // 0. launch_terminal_app — open an INTERACTIVE program (hermes, opencode, a REPL...)
+  //    in its own new console window and return immediately. run_command captures
+  //    output and will hang/timeout on TUIs; this is the correct door for those.
+  async launch_terminal_app(app, args = []) {
+    const target = String(app || '').trim();
+    if (!target) return { ok: false, error: 'launch_terminal_app needs an app/command name.' };
+    const argList = Array.isArray(args) ? args.map(String) : String(args || '').split(/\s+/).filter(Boolean);
+    return await new Promise((resolve) => {
+      try {
+        let settled = false;
+        const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+        const child = execFile('cmd.exe', ['/c', 'start', 'Nova Powers: ' + target, target, ...argList], { windowsHide: false, stdio: 'ignore' }, (err) => {
+          if (err) done({ ok: false, error: err.message || String(err), app: target });
+          else done({ ok: true, app: target, args: argList, note: 'Launched in a new terminal window and left running there. Interactive terminal apps must be used in that window; run_command is only for one-shot commands that finish on their own.' });
+        });
+        child.on('spawn', () => done({ ok: true, app: target, args: argList, note: 'Launched in a new terminal window and left running there. Interactive terminal apps must be used in that window; run_command is only for one-shot commands that finish on their own.' }));
+        child.on('error', (err) => done({ ok: false, error: err.message || String(err), app: target }));
+        try { child.unref?.(); } catch {}
+      } catch (e) {
+        resolve({ ok: false, error: e?.message || String(e), app: target });
+      }
+    });
+  },
+
+  // 1. run_command
+  async run_command(cmd, opts = {}) {
+    const cwd = typeof opts.cwd === 'string' && opts.cwd ? opts.cwd : undefined;
+    const timeout = Number(opts.timeout || 120000);
+    const shell = opts.shell || 'powershell.exe';
+    const started = Date.now();
+    return new Promise((resolve) => {
+      exec(cmd, { shell, cwd, timeout, maxBuffer: 1024 * 1024 * 16, windowsHide: true }, (err, stdout, stderr) => {
+        const output = (stdout || stderr || (err ? err.message : '')).trim();
+        const timedOut = !!(err && (err.killed || err.signal === 'SIGTERM' || /timed? ?out/i.test(String(err.message || ''))));
+        resolve({ ok: !err, output, stdout: String(stdout||'').trim(), stderr: String(stderr||'').trim(), exitCode: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0), timedOut, durationMs: Date.now() - started, cwd: cwd || process.cwd(), cmd: String(cmd||'') });
+      });
+    });
+  },
+
+  _redact(text = '') {
+    let s = String(text ?? '');
+    s = s.replace(/(Bearer\s+)[A-Za-z0-9._\-~+/=]+/gi, '$1[redacted]');
+    s = s.replace(/(sk-[A-Za-z0-9]{8,})/g, '[redacted-key]');
+    s = s.replace(/(NOVA1-[A-Za-z0-9_-]+)/g, '[redacted-pair-code]');
+    s = s.replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*)([^\s"'\`]+)/gi, '$1[redacted]');
+    return s;
+  },
+
+  parse_error_locations(text = '') {
+    const out = [];
+    const seen = new Set();
+    const lines = String(text).split(/\r?\n/);
+    const patterns = [
+      /([A-Za-z]:\\[^\s():"']+\.[A-Za-z0-9]+):(\d+)(?::(\d+))?/g,
+      /((?:\.{0,2}[\\/])?[A-Za-z0-9_.\-\\/]+?\.[A-Za-z0-9]+):(\d+)(?::(\d+))?/g,
+      /File "([^"]+)", line (\d+)/g,
+      /at\s+(?:.*\()?(?:file:\/\/\/)?([A-Za-z]:\\[^\s():"']+|\/[^^\s():"']+):(\d+):(\d+)\)?/g,
+    ];
+    for (const line of lines) {
+      for (const rx of patterns) {
+        rx.lastIndex = 0;
+        let m;
+        while ((m = rx.exec(line))) {
+          const file = m[1];
+          const lineNo = Number(m[2]||0);
+          const col = Number(m[3]||0) || undefined;
+          if (!file || !lineNo) continue;
+          if (/^https?:/i.test(file)) continue;
+          const key = file + ':' + lineNo + ':' + (col||0);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push({ file, line: lineNo, column: col, context: line.trim().slice(0, 400) });
+          if (out.length >= 50) return out;
+        }
+      }
+    }
+    return out;
+  },
+
+  async debug_run(cmd, opts = {}) {
+    const r = await this.run_command(cmd, opts);
+    const logDir = join(process.env.USERPROFILE || process.env.HOME || '.', '.nova-cli', 'debug-logs');
+    try { mkdirSync(logDir, { recursive: true }); } catch {}
+    const name = `run-${new Date().toISOString().replace(/[:.]/g,'-')}.log`;
+    const logPath = join(logDir, name);
+    const body = [`$ ${cmd}`, `cwd: ${r.cwd||''}`, `exit: ${r.exitCode}`, `durationMs: ${r.durationMs}`, `timedOut: ${r.timedOut}`, '', '--- STDOUT ---', r.stdout||'', '', '--- STDERR ---', r.stderr||'', '', '--- OUTPUT ---', r.output||''].join('\n');
+    const redacted = this._redact(body);
+    try { writeFileSync(logPath, redacted, 'utf8'); } catch {}
+    const locations = this.parse_error_locations(r.output || ((r.stderr||'') + '\n' + (r.stdout||'')));
+    return { ...r, output: this._redact(r.output||''), stdout: this._redact(r.stdout||''), stderr: this._redact(r.stderr||''), logPath, locations, hint: r.ok ? 'Command succeeded.' : 'Command failed. Inspect locations/log, fix, then rerun/verify.' };
+  },
+
+  async verify(cmd, opts = {}) {
+    const r = await this.debug_run(cmd, opts);
+    return { ...r, verified: r.ok, verdict: r.ok ? 'PASS' : 'FAIL' };
+  },
+
+  async read_window(path, line = 1, radius = 40) {
+    const start = Math.max(1, Number(line||1) - Number(radius||40));
+    const end = Math.max(start, Number(line||1) + Number(radius||40));
+    return await this.read_file(path, start, end);
+  },
+
+  async doctor(cwd = '.') {
+    const root = resolve(cwd || '.');
+    const checks = [];
+    const run = (name, cmd) => new Promise((resolve) => {
+      exec(cmd, { cwd: root, timeout: 15000, windowsHide: true, shell: 'powershell.exe', maxBuffer: 1024*1024 }, (err, stdout, stderr) => {
+        resolve({ name, ok: !err, output: String(stdout||stderr||err?.message||'').trim().slice(0, 500) });
+      });
+    });
+    for (const [name, cmd] of [['node','node -v'],['npm','npm -v'],['git','git --version'],['python','python --version'],['rg','rg --version']]) {
+      // eslint-disable-next-line no-await-in-loop
+      checks.push(await run(name, cmd));
+    }
+    let pkg = null;
+    try { pkg = JSON.parse(readFileSync(join(root,'package.json'),'utf8')); } catch {}
+    let lock = null;
+    for (const f of ['package-lock.json','pnpm-lock.yaml','yarn.lock']) { if (existsSync(join(root,f))) { lock = f; break; } }
+    return { ok: true, cwd: root, checks, packageName: pkg?.name || null, scripts: pkg?.scripts ? Object.keys(pkg.scripts).slice(0,30) : [], lockfile: lock };
+  },
+
+  async git(args = [], opts = {}) {
+    const cwd = resolve(opts.cwd || '.');
+    const argv = Array.isArray(args) ? args.map(String) : String(args || '').split(/\s+/).filter(Boolean);
+    if (argv.length === 0) return { ok: false, error: 'git args required' };
+    const joined = argv.join(' ');
+    if (!opts.allowDangerous && /\b(push\s+--force|reset\s+--hard|clean\s+-fdx|branch\s+-D)\b/i.test(joined)) {
+      return { ok: false, error: 'Refusing dangerous git command without allowDangerous=true.', args: argv };
+    }
+    const r = spawnSync('git', argv, { cwd, encoding: 'utf8', timeout: Number(opts.timeout || 120000), windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+    const output = ((r.stdout || '') + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '')).trim();
+    return { ok: r.status === 0, exitCode: r.status ?? 1, output: this._redact(output), args: argv, cwd };
+  },
+
+  // 2. read_file
+  async read_file(path, startLine = 1, endLine = 800) {
+    if (!existsSync(path)) return { ok: false, error: `File not found: ${path}` };
+    try {
+      const st = statSync(path);
+      if (st.isDirectory()) {
+        const entries = readdirSync(path, { withFileTypes: true }).slice(0, 500).map(e => e.isDirectory() ? e.name + '/' : e.name);
+        return { ok: true, path, isDirectory: true, totalEntries: entries.length, content: entries.join('\n') };
+      }
+      const raw = readFileSync(path, 'utf8');
+      const lines = raw.split(/\r?\n/);
+      const start = Math.max(1, Number(startLine || 1));
+      const end = Math.max(start, Number(endLine || (start + 799)));
+      const slice = lines.slice(start - 1, end).map((l, i) => `${start + i}: ${l}`).join('\n');
+      return { ok: true, path, totalLines: lines.length, startLine: start, endLine: Math.min(end, lines.length), content: slice };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async list_dir(path = '.', opts = {}) {
+    try {
+      const root = resolve(path || '.');
+      const depth = Math.max(0, Number(opts.depth ?? 1));
+      const limit = Math.max(1, Number(opts.limit ?? 200));
+      const out = [];
+      const walk = (dir, d) => {
+        if (out.length >= limit) return;
+        let entries = [];
+        try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          if (out.length >= limit) break;
+          if (e.name === '.git' || e.name === 'node_modules') continue;
+          const full = join(dir, e.name);
+          const rel = relative(root, full) || e.name;
+          out.push(rel.replace(/\\/g, '/') + (e.isDirectory() ? '/' : ''));
+          if (e.isDirectory() && d < depth) walk(full, d + 1);
+        }
+      };
+      walk(root, 0);
+      return { ok: true, path: root, entries: out, count: out.length };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 3. write_file
+  async write_file(path, content) {
+    try {
+      const existed = existsSync(path);
+      const before = existed ? readFileSync(path, 'utf8') : '';
+      mkdirSync(dirname(resolve(path)), { recursive: true });
+      writeFileSync(path, content, 'utf8');
+      const diff = makeDiff(before, String(content), path);
+      return { ok: true, msg: `${existed ? 'Updated' : 'Created'} ${String(content).length} bytes at ${path}`, path, diff, created: !existed };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 4. edit_file (safe: unique match required unless replaceAll=true)
+  async edit_file(path, target, replacement, opts = {}) {
+    if (!existsSync(path)) return { ok: false, error: `File not found: ${path}` };
+    try {
+      const content = readFileSync(path, 'utf8');
+      const needle = String(target ?? '');
+      if (!needle) return { ok: false, error: 'target is required.' };
+      if (!content.includes(needle)) return { ok: false, error: 'Target string not found in file.' };
+      const count = content.split(needle).length - 1;
+      const replaceAll = opts.replaceAll === true || opts.all === true;
+      if (count !== 1 && !replaceAll) {
+        return { ok: false, error: `Target matched ${count} times; provide more context or set replaceAll=true.`, matches: count };
+      }
+      const updated = replaceAll ? content.replaceAll(needle, String(replacement ?? '')) : content.replace(needle, String(replacement ?? ''));
+      if (updated === content) return { ok: false, error: 'No change (replacement produced identical content).' };
+      writeFileSync(path, updated, 'utf8');
+      const diff = makeDiff(content, updated, path);
+      return { ok: true, msg: `Replaced ${replaceAll ? count : 1} occurrence(s) in ${path}`, path, replacements: replaceAll ? count : 1, diff };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 5. open_browser (All browsers supported, real GUI)
+  async open_browser(url, browser = 'default') {
+    const targetUrl = url || 'https://www.youtube.com';
+    const b = String(browser).toLowerCase();
+    let cmd = `start "${targetUrl}"`;
+    if (b.includes('edge')) cmd = `start msedge "${targetUrl}"`;
+    else if (b.includes('firefox')) cmd = `start firefox "${targetUrl}"`;
+    else if (b.includes('brave')) cmd = `start brave "${targetUrl}"`;
+    else if (b.includes('opera')) cmd = `start opera "${targetUrl}"`;
+    else if (b.includes('chrome')) cmd = `start chrome "${targetUrl}"`;
+    else cmd = `start chrome "${targetUrl}" 2>nul || start msedge "${targetUrl}" 2>nul || start "${targetUrl}"`;
+
+    exec(cmd);
+    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>nul`);
+    return { ok: true, msg: `Launched ${targetUrl} in ${browser}` };
+  },
+
+  // 6. search_web
+  async search_web(query) {
+    try {
+      const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+        headers: { 'user-agent': 'nova-powers/1.0' },
+        signal: AbortSignal.timeout(15000),
+      });
+      const html = await res.text();
+      const items = parseDuckDuckGoResults(html, 8);
+      if (items.length) {
+        const results = items.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}\n   ${item.snippet}`).join('\n');
+        return { ok: true, query, results, items };
+      }
+      const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 4000);
+      return { ok: true, query, results: text, items: [] };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async web_fetch(url, opts = {}) {
+    try {
+      const target = String(url || '').trim();
+      if (!/^https?:\/\//i.test(target)) return { ok: false, error: 'web_fetch requires an http(s) URL.' };
+      const res = await fetch(target, {
+        headers: { 'user-agent': 'nova-powers/1.0' },
+        signal: AbortSignal.timeout(Number(opts.timeout || 15000)),
+        redirect: 'follow',
+      });
+      const contentType = String(res.headers.get('content-type') || '');
+      const raw = await res.text();
+      let text = raw;
+      if (/html/i.test(contentType) || /^\s*</.test(raw)) {
+        text = raw
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/(p|div|li|h1|h2|h3|h4|h5|h6|tr|section|article)>/gi, '\n')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+          .replace(/\r/g, '')
+          .replace(/[ \t]+\n/g, '\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .replace(/[ \t]{2,}/g, ' ')
+          .trim();
+      }
+      const max = Math.max(500, Number(opts.maxChars || 12000));
+      return { ok: true, url: target, status: res.status, contentType, content: text.slice(0, max), truncated: text.length > max };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 7. adb_action
+  async adb_action(subcmd) {
+    return new Promise((resolve) => {
+      exec(`"${ADB_PATH}" ${subcmd}`, { timeout: 120000, windowsHide: true, maxBuffer: 1024 * 1024 * 8 }, (err, stdout, stderr) => {
+        resolve({ ok: !err, output: (stdout || stderr || (err ? err.message : '')).trim() });
+      });
+    });
+  },
+
+  // 8. list_skills
+  list_skills() {
+    try {
+      return readdirSync(SKILLS_DIR, { withFileTypes: true })
+        .filter(file => file.isFile() && file.name.endsWith('.md') && file.name !== 'INDEX.md')
+        .map(file => ({ name: file.name.slice(0, -3), type: 'local' }));
+    } catch {
+      return [];
+    }
+  },
+
+  async glob(pattern, opts = {}) {
+    try {
+      const root = resolve(opts.path || opts.cwd || '.');
+      const pat = String(pattern || '*').replace(/\\/g, '/');
+      const rx = globToRegex(pat);
+      const maxMatches = Math.max(1, Number(opts.limit || 200));
+      const files = walkFiles(root, Math.max(1000, maxMatches * 20));
+      const matches = [];
+      for (const f of files) {
+        const rel = relative(root, f).replace(/\\/g, '/');
+        const base = rel.split('/').pop();
+        const hit = rx.test(rel) || rx.test(base) || (!pat.includes('/') && rx.test(base));
+        if (hit) {
+          matches.push(rel);
+          if (matches.length >= maxMatches) break;
+        }
+      }
+      return { ok: true, pattern: pat, root, matches, count: matches.length };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async grep(pattern, opts = {}) {
+    try {
+      const root = resolve(opts.path || opts.cwd || '.');
+      const include = opts.include || opts.glob || '';
+      const maxHits = Math.max(1, Number(opts.limit || 100));
+      const literal = opts.literal === true;
+      let hits = [];
+      // Prefer ripgrep if available
+      const rgArgs = ['--line-number', '--no-heading', '--color', 'never'];
+      if (!opts.caseSensitive) rgArgs.push('-i');
+      if (literal) rgArgs.push('-F');
+      if (include) rgArgs.push('-g', include);
+      rgArgs.push('--', String(pattern || ''), root);
+      const rg = spawnSync('rg', rgArgs, { encoding: 'utf8', timeout: 20000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+      if (!rg.error && (rg.status === 0 || rg.status === 1)) {
+        const lines = String(rg.stdout || '').split(/\r?\n/).filter(Boolean).slice(0, maxHits);
+        hits = lines.map(line => {
+          const m = line.match(/^(.*?):(\d+):(.*)$/);
+          if (!m) return { line };
+          return { path: m[1], line: Number(m[2]), text: m[3] };
+        });
+        return { ok: true, pattern, root, hits, count: hits.length, engine: 'rg' };
+      }
+      // Fallback: JS scan
+      const needle = String(pattern || '');
+      const rx = literal ? null : new RegExp(needle, opts.caseSensitive ? '' : 'i');
+      const files = walkFiles(root, 800);
+      for (const f of files) {
+        if (hits.length >= maxHits) break;
+        if (include) {
+          const ig = globToRegex(String(include).replace(/\\/g, '/'));
+          const rel = relative(root, f).replace(/\\/g, '/');
+          if (!ig.test(rel) && !ig.test(rel.split('/').pop())) continue;
+        }
+        let raw; try { raw = readFileSync(f, 'utf8'); } catch { continue; }
+        const lines = raw.split(/\r?\n/);
+        for (let i = 0; i < lines.length && hits.length < maxHits; i++) {
+          const line = lines[i];
+          const matched = literal
+            ? (opts.caseSensitive ? line.includes(needle) : line.toLowerCase().includes(needle.toLowerCase()))
+            : rx.test(line);
+          if (matched) hits.push({ path: f, line: i + 1, text: line.slice(0, 400) });
+        }
+      }
+      return { ok: true, pattern, root, hits, count: hits.length, engine: 'js' };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 9. load_skill
+  load_skill(skillName) {
+    try {
+      const skill = this.list_skills().find(item => item.name === skillName);
+      if (skill) return { ok: true, skill: readFileSync(join(SKILLS_DIR, `${skill.name}.md`), 'utf8') };
+      return { ok: false, error: `Skill ${skillName} not found.` };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+};

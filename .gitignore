@@ -1,0 +1,12 @@
+node_modules/
+*.log
+.env
+*.local.json
+picker-*.json
+__pycache__/
+*.gguf
+*.jks
+*.p12
+*.keystore
+*.pem
+*.key
