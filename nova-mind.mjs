@@ -33,7 +33,7 @@ const SESSIONS = join(MEM, 'sessions.jsonl');
 const FACTS = join(MEM, 'facts.json');
 const NOTE_INDEX = join(NOTES, 'index.json');
 const SHARED = join(BRAIN, 'shared-memory.json');
-const MAX_TURNS = 400;
+const MAX_TURNS = 5000; // full session log kept on disk; token budget trims only what is sent to the model
 const MAX_TURN_CHARS = 4000;
 
 const nowISO = () => new Date().toISOString();

@@ -394,6 +394,31 @@ async function printOpenRouterModels(filter = '', opts = {}) {
   return models;
 }
 
+// Context ceiling (~1M tokens): the full conversation stays in memory/on
+// disk; only what is SENT is windowed — oldest turns drop first, aligned
+// to a user-turn boundary so tool-call/result pairs are never split.
+const CONTEXT_TOKEN_BUDGET = Math.max(16000, Number(process.env.NOVA_CONTEXT_TOKENS || 980000) || 980000);
+export function trimForContext(items, budgetTokens = CONTEXT_TOKEN_BUDGET) {
+  if (!Array.isArray(items) || !items.length) return items;
+  const est = (msg) => Math.ceil(String(msg?.content ?? '').length / 4) + 4;
+  let total = 0;
+  for (const msg of items) total += est(msg);
+  if (total <= budgetTokens) return items;
+  const hasSystem = items[0]?.role === 'system';
+  const system = hasSystem ? items[0] : null;
+  const rest = hasSystem ? items.slice(1) : items.slice();
+  let acc = system ? est(system) : 0;
+  let keepFrom = rest.length;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    acc += est(rest[i]);
+    if (acc > budgetTokens) { keepFrom = i + 1; break; }
+    if (i === 0) keepFrom = 0;
+  }
+  while (keepFrom > 0 && keepFrom < rest.length && rest[keepFrom].role !== 'user') keepFrom++;
+  if (keepFrom >= rest.length) keepFrom = Math.max(0, rest.length - 1);
+  return system ? [system, ...rest.slice(keepFrom)] : rest.slice(keepFrom);
+}
+
 async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'medium' } = {}) {
   if (localOnly) {
     const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
@@ -997,11 +1022,11 @@ export async function runConversation(input) {
   try {
     const raw = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
     const turns = Array.isArray(raw?.turns) ? raw.turns : [];
-    historyMsgs = turns.slice(-12)
+    historyMsgs = turns.slice(-500)
       .filter(turn => turn && typeof turn.text === 'string' && turn.text.trim())
       .map(turn => ({ role: turn.role === 'assistant' ? 'assistant' : 'user', content: turn.text }));
   } catch {}
-  const messages = [{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs];
+  const messages = trimForContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs]);
   if (!historyMsgs.length) messages.push({ role: 'user', content: text });
   const localOnly = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
   const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
@@ -1034,12 +1059,13 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   const allowLocalFallback = session.localOnly !== false && !resolvedLocalOnly;
 
   const requestLLM = async (items, maxTokens) => {
-    if (localFallbackActive) return callLLM(items, maxTokens, { localOnly: true, modelOverride: localModel, level: resolvedLevel });
-    try { return await callLLM(items, maxTokens, { localOnly: false, modelOverride: orModel, level: resolvedLevel }); }
+    const trimmedItems = trimForContext(items);
+    if (localFallbackActive) return callLLM(trimmedItems, maxTokens, { localOnly: true, modelOverride: localModel, level: resolvedLevel });
+    try { return await callLLM(trimmedItems, maxTokens, { localOnly: false, modelOverride: orModel, level: resolvedLevel }); }
     catch (error) {
       if (!allowLocalFallback) throw error;
       localFallbackActive = true;
-      try { return await callLLM(items, maxTokens, { localOnly: true, modelOverride: localModel, level: resolvedLevel }); }
+      try { return await callLLM(trimmedItems, maxTokens, { localOnly: true, modelOverride: localModel, level: resolvedLevel }); }
       catch (localError) { throw new Error(`OpenRouter failed (${error.message}); local fallback failed (${localError.message}).`); }
     }
   };
@@ -1092,7 +1118,7 @@ export async function runSisterRequest(input, { messages, context = '', onAction
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
       await onStep({ type: 'result', round: round + 1, tool: act.tool, ok: out?.ok !== false, summary: String(summary).slice(0, 1200), diff, path: out?.path || act.path || '' });
-      const outputLimit = localFallbackActive ? 3000 : 8000;
+      const outputLimit = localFallbackActive ? 12000 : 32000;
       conversation.push({
         role: 'user',
         content: `TOOL_RESULT (${act.tool}):\n${JSON.stringify(out).slice(0, outputLimit)}`
