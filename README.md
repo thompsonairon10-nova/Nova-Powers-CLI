@@ -314,3 +314,26 @@ Related PC files (outside this repo): `~/NovaCLI/nova-stream-server.mjs` (stream
   cold-loads (local first load can take minutes on small RAM).
 - **Something broke after an edit:** `self_heal inspect` → `rollback`, or just restart —
   boot/watchdog heal checks roll broken files back automatically.
+
+
+## "Sister" addressing + Nova phone's automatic use of Powers
+
+- The owner always talks to **Nova phone** first. Nova stays the assistant and active model.
+- A chat line starting with the word **Sister** (phone app side) is addressed straight to
+  Nova-Powers on the PC: the app strips the prefix and runs it as `nova_powers_task`
+  (chat vs workshop by verb) with `approved:true` (the owner's own line is the
+  instruction), then lands the answer as a Sister-attributed message. Bare `Sister`
+  just names the door.
+- Otherwise, phone Nova uses Powers **automatically, with no tool commands named by
+  anyone**: when she needs something beyond the phone (PC files/apps/repos, installs,
+  builds, research-to-skill, fixes to her own source), she calls the right MCP tool on
+  her own initiative. This is taught in the `call_mcp_tool` description she reasons with.
+- Full access by design: the phone uses the **full token** (not the read-only scoped
+  token) and can reach all 61 tools plus her source through Powers. Consequential
+  actions still pass the approval gate (`pcjobs` on the phone, `approved:true` server-side).
+- **Phone-source self-fix workflow (Powers side):** `gather_phone_source` syncs the
+  persistent clone at `~/NovaCLI/repos/nova` and returns the framework map (build road,
+  manifest SDK, recent commits, key modules). Powers then greps/reads the exact files,
+  edits smallest, verifies (syntax/fixtures/`phone_workshop` build), commits exact
+  files, and pushes non-force. Signing stays PC-only; secrets never leave this PC.
+

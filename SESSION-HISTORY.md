@@ -248,3 +248,36 @@ All commits above are on `origin/master` (remote equals local HEAD) as of this w
   earlier prompt rules). Recorded here so nothing is silently lost.
 - Node keys (`nodekey:`/`tlpub:`) pasted in chat were treated as sensitive and never
   committed or used; owner advised to rotate if real.
+
+
+---
+
+## Addendum — "Sister" addressing + automatic full-access use (post-history pass)
+
+Owner direction: Nova phone stays the front door; a message starting with **Sister**
+addresses Nova Powers (PC) directly; otherwise Nova answers herself and reaches for
+Powers automatically — full source/tool access, no commands named by owner or Nova —
+whenever she needs something beyond the phone, including fixing/editing her own source.
+
+Implemented:
+
+- **Phone (`NovaMcp.kt`):** `sisterRest()` prefix parser, `sisterMode()` verb heuristic,
+  `runSisterTask()` (Nova-Powers PC via `nova_powers_task`, `approved:true` — the
+  owner's Sister line is the instruction), full-access guidance in `CALL_MCP_TOOL_DESC`.
+- **Phone (`NovaChat.kt`):** Sister door at the head of the send path (beside `/model`):
+  bare Sister → how-to note; otherwise a worker thread runs the ask and lands the
+  answer as a Sister-attributed `nova` message. Non-Sister lines unchanged.
+- **Powers (`nova-powers.mjs`):** new `gather_phone_source` tool — syncs the persistent
+  clone (`~/NovaCLI/repos/nova`), returns framework map (build.sh bake road, manifest
+  SDK 26/28, recent commits, key modules); standing prompt rule: gather FIRST, then
+  read/grep exact files, smallest edit, verify (fixtures/`phone_workshop` build),
+  commit exact files, push non-force. Full fix/edit rights over phone source stated.
+- **Powers MCP:** `nova_powers_gather_phone_source` catalogued (approval-gated);
+  task context carries the gather-first phone-source rule. Tool count **62**.
+- Verified: `gather_phone_source` cloned (143s), second run syncs in ~2s with all
+  10 key modules mapped; syntax checks pass both sides; brace balance unchanged
+  (NovaMcp's +2 is pre-existing string content, also in HEAD).
+
+Still true: installing the rebuilt APK is the owner's build step; secrets/signing
+never leave the PC; consequential actions keep approval gates.
+

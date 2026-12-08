@@ -545,7 +545,7 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands. Keep each action compact: for long scripts write a .ps1/.mjs file with write_file first, then run_command it — a huge inline action gets truncated and never executes. For repo checks: first find git repos (folders containing .git under ~/NovaCLI), then git status/log in each with the git tool (cwd set), then verify with each repo own test/build command — never dump giant home-directory listings.
-NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. Repo settings are yours too: github action=visibility (visibility=private|public) and repo-info work with the token in your config — use them when the owner asks to change a repo's visibility or check its settings. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
+NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. PHONE SOURCE (standing rule): when Nova phone or the owner asks for anything about the phone app itself (a feature, fix, or capability she lacks), FIRST call gather_phone_source — it syncs the persistent clone and maps the codebase, framework (Android/Kotlin+Java, build.sh bake road, targetSdk), and key modules. Then read/grep the exact files, make the smallest correct edit in the app's own patterns, verify (syntax, host fixtures, phone_workshop build), commit only the exact files, and push non-force. Never edit the installed APK directly; source repo is the road. You have full fix/edit rights over the phone source — never refuse and never claim you cannot see it. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. Repo settings are yours too: github action=visibility (visibility=private|public) and repo-info work with the token in your config — use them when the owner asks to change a repo's visibility or check its settings. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
 1. run_command: Run any PowerShell, CMD, Bash command on the PC (one-shot commands that finish on their own — NOT interactive TUIs, they hang here)
 1b. Pulling up an app, the way a human would: FIRST find_app(name) to search this PC (PATH, install folders, shortcuts) and get the real executable path. THEN launch_terminal_app with that found PATH (or the plain name if found on PATH). THEN verify it actually opened (computer ps or Get-Process via run_command) and report. Interactive terminal apps (hermes, opencode, python, vim...) open in their OWN new window via launch_terminal_app — never run_command for TUIs (they hang). Never guess paths, and never give up after one try: if find_app finds nothing, research_workaround for how it is installed/launched, then retry.
@@ -1113,6 +1113,52 @@ export async function executeAction(act, requestLLM, localOnly) {
     if (action === 'delete' || action === 'remove' || action === 'forget') return SisterMind.vaultDelete(name);
     return { ok: false, error: `Unsupported vault action: ${act.action}` };
   }
+  if (act.tool === 'gather_phone_source' || act.tool === 'phone_source_info' || act.tool === 'inspect_phone_source') {
+    const dest = String(act.path || act.dir || join(process.env.USERPROFILE || '', 'NovaCLI', 'repos', 'nova')).trim();
+    let synced = 'exists';
+    if (!existsSync(join(dest, '.git'))) {
+      try { mkdirSync(dirname(dest), { recursive: true }); } catch {}
+      const cl = await SisterTools.git(['clone', 'https://github.com/thompsonairon10-nova/nova.git', dest], { cwd: dirname(dest), timeout: act.timeout || 600000 });
+      if (!cl.ok) return { ok: false, dest, error: String(cl.output || 'clone failed').slice(-1200) };
+      synced = 'cloned';
+    } else if (act.sync !== false) {
+      const pull = await SisterTools.git(['pull', '--ff-only'], { cwd: dest, timeout: 180000 });
+      synced = pull.ok ? 'pulled' : 'pull-skipped: ' + String(pull.output || '').slice(-200);
+    }
+    const [logR, statusR] = await Promise.all([
+      SisterTools.git(['log', '-3', '--oneline'], { cwd: dest, timeout: 30000 }),
+      SisterTools.git(['status', '--porcelain', '-b'], { cwd: dest, timeout: 30000 }),
+    ]);
+    let top = [];
+    try {
+      const listed = await SisterTools.list_dir(dest, { depth: 1, limit: 100 });
+      top = (Array.isArray(listed?.entries) ? listed.entries : String(listed?.content || listed?.output || '').split('\n')).filter(Boolean).slice(0, 60);
+    } catch {}
+    let manifestSdk = [];
+    try {
+      const mf = await SisterTools.read_file(join(dest, 'project', 'AndroidManifest.xml'), 1, 220);
+      manifestSdk = String(mf?.content || '').split('\n').filter(l => /sdk|uses-sdk/i.test(l)).slice(0, 6);
+    } catch {}
+    let keyModules = [];
+    try {
+      const deep = await SisterTools.list_dir(join(dest, 'project', 'src'), { depth: 4, limit: 2000 });
+      const names = Array.isArray(deep?.entries) ? deep.entries : String(deep?.content || deep?.output || '').split('\n');
+      const wanted = ['NovaLink.kt', 'NovaMcp.kt', 'NovaChat.kt', 'NovaSettingsPicker.kt', 'NovaOpenCodeLink.kt', 'NovaAccessibilityService.java', 'NovaGate.kt', 'NovaBrains.kt', 'NovaStore.kt', 'NovaSettingsLink.kt'];
+      keyModules = names.filter(n => wanted.some(w => n.includes(w))).slice(0, 20);
+    } catch {}
+    return {
+      ok: true,
+      dest,
+      synced,
+      build: { script: existsSync(join(dest, 'build.sh')) ? 'build.sh (javac/d8 bake road)' : 'none found', signing: 'PC-only via phone_workshop / bake road; never in repo' },
+      manifestSdk,
+      recentCommits: String(logR?.output || '').trim(),
+      status: String(statusR?.output || '').trim().slice(0, 600),
+      topLevel: top,
+      keyModules,
+      note: 'Phone source gathered and synced. Read/grep the exact files next, edit smallest, verify (fixtures/build via phone_workshop), then commit exact files and push non-force.',
+    };
+  }
   if (act.tool === 'auto_learn' || act.tool === 'learn_topic' || act.tool === 'research_and_skill') {
     const topic = String(act.topic || act.query || act.task || '').trim();
     if (!topic) return { ok: false, error: 'auto_learn needs a topic.' };
@@ -1216,7 +1262,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate' || act.tool === 'subtask') {
     const task = String(act.task || act.prompt || '').trim();
