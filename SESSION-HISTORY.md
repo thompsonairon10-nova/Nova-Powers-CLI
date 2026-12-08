@@ -281,3 +281,28 @@ Implemented:
 Still true: installing the rebuilt APK is the owner's build step; secrets/signing
 never leave the PC; consequential actions keep approval gates.
 
+
+---
+
+## Addendum 2 — Auto-reconnect, compile-anything, Codex bundle retired (post-history pass 2)
+
+- **Automatic reconnect (both sides):** phone `NovaMcp.rpc` wrapped in
+  `withReconnect` (2/4/8/16s bounded retries, full re-handshake per attempt);
+  Powers MCP sends SSE keepalives on task, direct-tool, and models paths;
+  watchdog already restarts dead servers every 60s. Internet drop → return
+  recovers with no re-pairing or manual restarts.
+- **`compile_all`:** detect project type → ordered builders (APK/gradle, Cargo,
+  Go, CMake/Ninja, MinGW, MSVC cl, javac/Maven, dotnet, Python/PyInstaller,
+  npm) → verified artifact required. Missing toolchains auto-bootstrap once
+  via winget (Go, Rust, WinLibs MinGW, VS BuildTools, .NET 8, Maven, Gradle)
+  with registry PATH refresh. Java + Python paths proven live; Go proven via
+  winget bootstrap.
+- **Codex bundle conflict resolved:** duplicate `llama-server` instances from
+  `Documents\Codex\2026-11-15\new-chat\nova-runtime-bundle` (one wildcard +
+  one loopback on :8081) plus the keepalive respawner were the collision.
+  Omega's guard no longer respawns the bundle core — it watches Powers' MCP
+  health (:17658) and restarts via the autostart script. The local keepalive
+  now runs Powers' own model binary/GGUF on :17656. Ports are disjoint:
+  Codex (if run) :8765/:8081 · Powers :11434 (Ollama), :17656 (its own llama),
+  :17658 (MCP), :17655 (stream).
+

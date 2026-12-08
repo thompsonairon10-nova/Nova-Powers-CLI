@@ -25,7 +25,7 @@ mkdirSync(TOOLS_DIR, { recursive: true });
 mkdirSync(BRAIN_DIR, { recursive: true });
 
 const ADB     = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
-const PYTHON  = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\nova-runtime-bundle\\.venv\\Scripts\\python.exe';
+const PYTHON  = 'python'; // Codex bundle retired — project verification runs through Nova Powers (MCP/stream), not its Python core
 const BUNDLE  = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\nova-runtime-bundle';
 const CRT     = join(BUNDLE, 'nova-runtime.crt');
 const KEY_SSL = join(BUNDLE, 'nova-runtime.key');
@@ -101,7 +101,7 @@ async function speakToNova(text) {
 // ─────────────────────────────────────────────────────────────────────────────
 function probeCoreHealth() {
   return new Promise(r => {
-    const req = https.get('https://127.0.0.1:8765/health', { rejectUnauthorized: false, timeout: 3000 }, res => {
+    const req = https.get('http://127.0.0.1:17658/health', { rejectUnauthorized: false, timeout: 3000 }, res => {
       r(res.statusCode === 200);
     });
     req.on('error', () => r(false));
@@ -110,29 +110,27 @@ function probeCoreHealth() {
 }
 
 async function proactiveGuardCore() {
+  // Project verification now runs through Nova Powers itself (MCP :17658 +
+  // stream :17655) — the Codex bundle Python core (:8765) and its llama-server
+  // (:8081) are retired; this guard only watches Powers' own health.
   const alive = await probeCoreHealth();
   if (alive) { brain.coreAlive = true; return; }
   if (brain.resurrecting) return;
-
   brain.resurrecting = true;
-  await sh(`powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8765 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id \\$_.OwningProcess -Force -ErrorAction SilentlyContinue }"`);
-
-  const child = spawn(PYTHON, [
-    '-m', 'uvicorn', 'nova_server.app:app',
-    '--app-dir', BUNDLE, '--host', '0.0.0.0', '--port', '8765',
-    '--ssl-certfile', CRT, '--ssl-keyfile', KEY_SSL
-  ], { detached: true, stdio: 'ignore', cwd: BUNDLE });
-  child.unref();
-
-  setTimeout(async () => {
-    const ok = await probeCoreHealth();
-    if (ok) {
-      brain.coreAlive = true;
-      proactiveReport("Hey Watson, I noticed the PC server dropped, so I cleared the zombie port, resurrected the core runtime, and restored the phone link.");
-      await speakToNova("Sister fixed the PC server. We're live again.");
-    }
+  try {
+    await sh(`powershell -NoProfile -Command "Start-Process powershell -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \'%USERPROFILE%\\.nova-cli\\startup\\start-nova-powers.ps1\' -WindowStyle Hidden"`);
+    setTimeout(async () => {
+      const ok = await probeCoreHealth();
+      if (ok) {
+        brain.coreAlive = true;
+        proactiveReport("Hey Watson, Nova Powers was down, so I brought it back - MCP and the phone link are live again.");
+        await speakToNova("Sister fixed Nova Powers. We're live again.");
+      }
+      brain.resurrecting = false;
+    }, 4000);
+  } catch {
     brain.resurrecting = false;
-  }, 4000);
+  }
 }
 
 async function proactiveGuardPhone() {

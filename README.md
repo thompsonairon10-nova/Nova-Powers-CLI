@@ -337,3 +337,41 @@ Related PC files (outside this repo): `~/NovaCLI/nova-stream-server.mjs` (stream
   edits smallest, verifies (syntax/fixtures/`phone_workshop` build), commits exact
   files, and pushes non-force. Signing stays PC-only; secrets never leave this PC.
 
+
+## Automatic reconnect (internet drop → back)
+
+- **Phone (`NovaMcp.rpc`):** every MCP call runs through `withReconnect` — bounded
+  retries (2s/4s/8s/16s) on transport/protocol failure, re-doing the whole
+  handshake+call. When the road returns (internet back, VPN re-key, PC wake),
+  the next attempt succeeds on its own — no re-pairing, no restarts.
+- **PC (MCP server):** long calls stream SSE keepalives (`: keepalive` every 4s)
+  on the task path, direct-tool dispatch, and models list when the client sends
+  `Accept: text/event-stream` — the road stays visibly alive through slow work.
+- **PC (watchdog):** `start-nova-powers.ps1 -Watch` re-checks every 60s and
+  restarts stream/MCP if they died (with pre-start self-heal rollback).
+
+## Compile anything (`compile_all`)
+
+One call detects the project type in a directory and builds with the right
+toolchain in order, verifying an artifact exists before reporting success:
+Android APK (`phone_workshop`/gradle) → Cargo → Go → CMake/Ninja →
+MinGW gcc/g++ → MSVC `cl` (via `vcvars64.bat`) → javac/Maven → .NET →
+Python (PyInstaller, else `compileall`) → npm. Missing toolchains are
+**auto-bootstrapped once via winget** (GoLang.Go, Rustlang.Rustup,
+BrechtSanders.WinLibs.POSIX.UCRT, Microsoft.VisualStudio.2022.BuildTools,
+Microsoft.DotNet.SDK.8, Apache.Maven, Gradle.Gradle), PATH is refreshed from
+the registry, and the build retries. Force one builder with `toolchain=<name>`.
+
+Tool count is now **63** (incl. `nova_powers_compile_all`).
+
+## Codex bundle retired (verification migrated to Powers)
+
+The old guard respawned a Python core (`:8765`) and its `llama-server` (`:8081`)
+from `Documents\Codex\…
+ova-runtime-bundle`, colliding with Powers' own models.
+Now: the guard watches Powers' own health (`:17658`), `PYTHON` no longer points
+at the bundle, and the local keepalive runs Powers' own model on `:17656`
+(`NovaCLI\local-runtime` + 2B GGUF). Each side keeps its own models on its own
+ports — Codex `:8765`/`:8081` (if Codex runs them), Powers `:11434`/`:17656` —
+with no shared port and no respawn of the other side's servers.
+

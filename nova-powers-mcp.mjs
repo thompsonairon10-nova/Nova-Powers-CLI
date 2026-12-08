@@ -102,6 +102,7 @@ function mcpTools() {
     A('nova_powers_install_repo','Clone/install a GitHub repo','Clone owner/name (or github.com URL) into ~/NovaCLI/repos/<name> (or dir), then install deps when detected (npm via package.json, pip via requirements.txt). Set install=none to clone only.',{ url:{type:'string'}, repo:{type:'string'}, dir:{type:'string'}, install:{type:'string',enum:['auto','none','npm','pip']} },[],{needsApproval:true}),
     A('nova_powers_watch_repo','Watch a repo for changes','Start/stop/list background repo watchers (polls git fetch+status+upstream in the MCP process). action=start|stop|events|list.',{ action:{type:'string',enum:['start','stop','events','list']}, repo:{type:'string'}, path:{type:'string'}, id:{type:'string'}, intervalSec:{type:'number'} },['action'],{needsApproval:true}),
     A('nova_powers_repo_events','Repo watcher events (read-only)','Read change events recorded by a watch_repo watcher (new commits, upstream moves, dirty-tree changes).',{ repo:{type:'string'}, path:{type:'string'}, id:{type:'string'} },[]),
+    A('nova_powers_compile_all','Compile/build any project','Detect project type in dir and build with the right toolchain in order (Android APK via phone_workshop/gradle, Cargo, Go, CMake/Ninja, MinGW gcc/g++, MSVC cl, javac/maven, dotnet, Python/PyInstaller, npm). Verifies an artifact was produced. Optional toolchain forces one builder.',{ path:{type:'string'}, dir:{type:'string'}, toolchain:{type:'string'}, ext:{type:'string'} },[],{needsApproval:true}),
     A('nova_powers_gather_phone_source','Gather Nova phone source (codebase map)','Sync the persistent phone-source clone (~/NovaCLI/repos/nova) and return its framework map: build road, manifest SDK, recent commits, key modules. Call FIRST before fixing/editing anything in her source.',{ path:{type:'string'}, sync:{type:'boolean'} },[],{needsApproval:true}),
     A('nova_powers_auto_learn','Learn a topic online and save it as a skill','One call: searches official docs/GitHub/YouTube/web for the topic, synthesizes steps, writes the skill file and verifies it loads. Optional urls are fetched first.',{ topic:{type:'string'}, skillName:{type:'string'}, source:{type:'string',enum:['auto','official','github','youtube','web']}, urls:{type:'array',items:{type:'string'}} },['topic'],{needsApproval:true}),
     A('nova_powers_vault','Nova-Powers vault (codes/secrets)','Store/recall codes and secrets in the PC encrypted vault (survives restarts/shutdowns). action=set|get|list|delete with name (+value for set). Values are never listed.',{ action:{type:'string',enum:['set','get','list','delete']}, name:{type:'string'}, value:{type:'string'} },['action'],{needsApproval:true}),
@@ -224,6 +225,13 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       return json(res, 400, { error: 'Invalid JSON-RPC request.' });
     }
     const id = message.id;
+    let _kaTimer = null;
+    const startKeepalive = () => {
+      if (_kaTimer) return;
+      try { res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'connection': 'keep-alive' }); } catch {}
+      _kaTimer = setInterval(() => { try { res.write(': keepalive\n\n'); } catch {} }, 4000);
+    };
+    const stopKeepalive = () => { if (_kaTimer) { clearInterval(_kaTimer); _kaTimer = null; } };
     const reply = (result) => json(res, 200, { jsonrpc: '2.0', id, result });
     const fail = (code, text) => json(res, 200, { jsonrpc: '2.0', id, error: { code, message: text } });
 
@@ -297,7 +305,9 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
         const limit = Math.max(1, Math.min(200, Number(args.limit || 40) || 40));
         const { fetchOpenRouterModels, recommendOpenRouterModels, providerStatus } = await import(pathToFileURL(entry).href);
         const s = typeof providerStatus === 'function' ? providerStatus() : {};
+        if (String(req.headers.accept || '').includes('text/event-stream')) startKeepalive();
         const models = typeof fetchOpenRouterModels === 'function' ? await fetchOpenRouterModels({ filter }) : [];
+        stopKeepalive();
         const picks = typeof recommendOpenRouterModels === 'function' ? recommendOpenRouterModels(models) : [];
         return reply({ isError: false, content: [{ type: 'text', text: JSON.stringify({
           ok: true, role: 'tool_server', provider: s.provider || null, configuredModel: s.model || null, picks,
@@ -395,14 +405,22 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     // normalize a few friendly aliases
     if (action.tool === 'models') action.tool = 'status';
     if (action.tool === 'fs_read' || action.tool === 'read') action.tool = 'read_file';
+    const wantsStream2 = String(req.headers.accept || '').includes('text/event-stream');
+    if (wantsStream2) startKeepalive();
     try {
-      const { executeAction } = await import(pathToFileURL(entry).href);
+      const { executeAction, callLLM } = await import(pathToFileURL(entry).href);
       if (typeof executeAction !== 'function') throw new Error('Nova-Powers executeAction export is unavailable.');
       const result = await executeAction(action, typeof callLLM === 'function' ? (items, maxTokens) => callLLM(items, maxTokens, {}) : async () => { throw new Error('No LLM callback available for this direct MCP tool call. Use nova_powers_task for autonomous multi-step work.'); }, undefined);
       const text = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
-      return reply({ isError: !!(result && result.ok === false), content: [{ type: 'text', text: String(text).slice(0, 24000) }] });
+      const _resultObj = { isError: !!(result && result.ok === false), content: [{ type: 'text', text: String(text).slice(0, 24000) }] };
+      if (wantsStream2) { stopKeepalive(); try { res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: _resultObj })}\n\n`); res.end(); } catch {} return; }
+      stopKeepalive();
+      return reply(_resultObj);
     } catch (e) {
-      return reply({ isError: true, content: [{ type: 'text', text: `Nova-Powers tool ${toolName} failed: ${e?.message || String(e)}`.slice(0, 12000) }] });
+      const _errObj = { isError: true, content: [{ type: 'text', text: `Nova-Powers tool ${toolName} failed: ${e?.message || String(e)}`.slice(0, 12000) }] };
+      if (wantsStream2) { stopKeepalive(); try { res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: _errObj })}\n\n`); res.end(); } catch {} return; }
+      stopKeepalive();
+      return reply(_errObj);
     }
   });
 

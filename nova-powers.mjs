@@ -6,7 +6,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  * NOVA-POWERS · SISTER'S LOCAL TOOL SUITE
  */
 import { createInterface } from 'node:readline';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -661,6 +661,7 @@ function protectedSecretPath(value) {
   return protectedKeyPath(text) || /(?:^|\/)(?:config\.json|\.env(?:\.\w+)?|credentials(?:\.\w+)?)$/.test(text);
 }
 
+function readdirSafe(dir) { try { return readdirSync(dir, { withFileTypes: false }); } catch { return []; } }
 export async function executeAction(act, requestLLM, localOnly) {
   if (act.tool === 'run_command') {
     const command = String(act.cmd || act.command || '');
@@ -1229,6 +1230,226 @@ export async function executeAction(act, requestLLM, localOnly) {
     const loaded = SisterTools.load_skill(skillName);
     return { ok: !!loaded.ok, skill: skillName, path: skillPath, sources: usable.map(g => ({ source: g.source, url: g.url })), loadedVerified: !!loaded.ok, note: 'Skill written and load-verified. Use load_skill whenever this topic comes up.' };
   }
+  if (act.tool === 'compile_all' || act.tool === 'compile' || act.tool === 'build_project') {
+    const targetDir = String(act.path || act.dir || act.project || act.cwd || '.').trim();
+    const toolchain = String(act.toolchain || 'auto').toLowerCase();
+    const ext = String(act.ext || act.extension || 'exe').trim().toLowerCase();
+    const logs = [];
+    const log = (s) => logs.push(String(s));
+    const exists = (p2) => { try { return existsSync(p2); } catch { return false; } };
+    const runStep = async (label, cmd, cwd, timeoutMs = 900000) => {
+      log(`[compile] ${label}: ${cmd}`);
+      const r = await SisterTools.run_command(cmd, { cwd, timeout: timeoutMs });
+      log(`[compile] ${label} exit=${r.exitCode}`);
+      return r;
+    };
+    const findArtifact = (dir, extWanted) => {
+      const hits = [];
+      const exts = extWanted ? [extWanted] : ['exe', 'dll', 'apk', 'jar', 'aab', 'gz', 'tar.gz', 'zip'];
+      const walk = (d, depth) => {
+        if (depth < 0 || hits.length >= 12) return;
+        let entries = [];
+        try { entries = readdirSync(d, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          try {
+            if (e.isDirectory()) {
+              if (!['node_modules', '.git', 'build', 'dist', 'out', 'target', '.gradle', '.venv', '__pycache__'].includes(e.name) || depth === 2) walk(join(d, e.name), depth - 1);
+            } else if (exts.some(x => e.name.toLowerCase().endsWith('.' + x))) {
+              hits.push(join(d, e.name));
+            }
+          } catch {}
+          if (hits.length >= 12) return;
+        }
+      };
+      walk(dir, 2);
+      return hits;
+    };
+    const has = (name) => { try { return spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0; } catch { return false; } };
+    // Auto-bootstrap a missing toolchain once (winget), then the caller retries.
+    // winget IDs verified against winget database conventions; installs are
+    // per-user silent and refresh PATH for subsequent where.exe checks via
+    // the machine+user PATH merge below.
+    const bootstrapTried = new Set();
+    const refreshPath = () => {
+      try {
+        const m = spawnSync('reg.exe', ['query', 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', '/v', 'Path'], { encoding: 'utf8', timeout: 15000 });
+        const u = spawnSync('reg.exe', ['query', 'HKCU\Environment', '/v', 'Path'], { encoding: 'utf8', timeout: 15000 });
+        const grab = (s) => { const mm = String(s || '').match(/REG_EXPAND_SZ\s+(.+)/); return mm ? mm[1].trim() : ''; };
+        const parts = [grab(m.stdout), grab(u.stdout)].filter(Boolean);
+        if (parts.length) process.env.PATH = [...parts, process.env.PATH || ''].join(';');
+      } catch {}
+    };
+    const wingetIdFor = (step) => ({
+      go: 'GoLang.Go',
+      cargo: 'Rustlang.Rustup',
+      mingw: 'BrechtSanders.WinLibs.POSIX.UCRT',
+      cl: 'Microsoft.VisualStudio.2022.BuildTools',
+      dotnet: 'Microsoft.DotNet.SDK.8',
+      maven: 'Apache.Maven',
+      gradle: 'Gradle.Gradle',
+    })[step] || '';
+    const ensureTool = async (step, probe) => {
+      if (has(probe)) return true;
+      if (step === 'cl') {
+        const vs = ['C:\\Program Files\\Microsoft Visual Studio\\2022\\Community', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools'];
+        if (vs.some(v => exists(join(v, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat')))) return true;
+      }
+      if (bootstrapTried.has(step)) return false;
+      bootstrapTried.add(step);
+      const id = wingetIdFor(step);
+      if (!id || !has('winget')) { log(`[compile] bootstrap skipped for ${step}: ${id ? 'winget not found' : 'no winget mapping'}`); return false; }
+      log(`[compile] bootstrapping ${step} via winget install ${id} (silent, may take minutes)...`);
+      const r = await runStep('winget-' + step, `winget install --id ${id} -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity`, targetDir, act.timeout || 1800000);
+      refreshPath();
+      const ok = has(probe) || (step === 'cl' && has('cl'));
+      log(`[compile] bootstrap ${step}: ${ok ? 'available now' : 'still missing after install'}`);
+      return ok;
+    };
+
+    const apkStep = async () => {
+      const r = await SisterPhoneWorkshop.build(cfg.ApiKey);
+      return { ok: !!r.ok, detail: String(r.msg || r.error || r.output || 'phone_workshop build').slice(0, 500), artifacts: findArtifact(targetDir, 'apk') };
+    };
+    const dirLooksAndroidApp = ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradlew'].some(f => exists(join(targetDir, f)));
+
+    let plan = [];
+    if (toolchain !== 'auto') plan = [toolchain];
+    else if (dirLooksAndroidApp) plan = ['apk', 'gradle'];
+    else if (exists(join(targetDir, 'Cargo.toml'))) plan = ['cargo', 'cmake'];
+    else if (exists(join(targetDir, 'go.mod'))) plan = ['go', 'mingw'];
+    else if (exists(join(targetDir, 'CMakeLists.txt'))) plan = ['cmake', 'mingw'];
+    else if (exists(join(targetDir, 'pom.xml'))) plan = ['maven', 'javac'];
+    else if (exists(join(targetDir, 'build.gradle')) || exists(join(targetDir, 'build.gradle.kts')) || exists(join(targetDir, 'gradlew'))) plan = ['gradle', 'javac'];
+    else if (exists(join(targetDir, 'package.json'))) plan = ['npm'];
+    else if (exists(join(targetDir, 'pyproject.toml')) || exists(join(targetDir, 'setup.py')) || exists(join(targetDir, 'requirements.txt'))) plan = ['python'];
+    else if (exists(join(targetDir, '*.sln')) || exists(join(targetDir, '*.csproj'))) plan = ['dotnet'];
+    else plan = ['javac', 'mingw', 'cl', 'python', 'go', 'cargo', 'npm'];
+
+    let artifacts = [];
+    for (const step of plan) {
+      try {
+        if (step === 'apk') {
+          if (!dirLooksAndroidApp && !exists(join(targetDir, 'project'))) { log('[compile] apk skipped: not an Android app dir'); continue; }
+          const r = await apkStep();
+          log('[compile] apk ' + (r.ok ? 'ok' : 'failed: ' + r.detail));
+          if (r.ok) { artifacts = r.artifacts; if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'gradle') {
+          if (!has('gradle') && !exists(join(targetDir, 'gradlew.bat')) && !exists(join(targetDir, 'gradlew'))) { await ensureTool('gradle', 'gradle'); }
+          if (!has('gradle') && !exists(join(targetDir, 'gradlew.bat')) && !exists(join(targetDir, 'gradlew'))) { log('[compile] gradle skipped: no gradle and bootstrap failed'); continue; }
+          const g = exists(join(targetDir, 'gradlew.bat')) ? 'gradlew.bat' : exists(join(targetDir, 'gradlew')) ? 'gradlew' : 'gradle';
+          const r = await runStep('gradle', `${g} assembleDebug --no-daemon`, targetDir, act.timeout || 1800000);
+          if (r.ok) { artifacts = findArtifact(targetDir, 'apk'); if (!artifacts.length) artifacts = findArtifact(targetDir, 'aab'); if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'cargo') {
+          if (!(await ensureTool('cargo', 'cargo'))) { log('[compile] cargo skipped: not installed and bootstrap failed'); continue; }
+          const r = await runStep('cargo', 'cargo build --release', targetDir, act.timeout || 1800000);
+          if (r.ok) { artifacts = findArtifact(join(targetDir, 'target', 'release'), ext); if (!artifacts.length) artifacts = findArtifact(join(targetDir, 'target'), ext); if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'go') {
+          if (!(await ensureTool('go', 'go'))) { log('[compile] go skipped: not installed and bootstrap failed'); continue; }
+          const outName = `nova-build-${Date.now().toString(36)}` + (ext === 'exe' ? '.exe' : '');
+          const r = await runStep('go', `go build -o ${outName} .`, targetDir, act.timeout || 1200000);
+          if (r.ok) { const pth = join(targetDir, outName); if (exists(pth)) artifacts = [pth]; if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'cmake') {
+          if (!has('cmake')) { log('[compile] cmake skipped: not installed'); continue; }
+          const bdir = join(targetDir, 'build-nova');
+          try { mkdirSync(bdir, { recursive: true }); } catch {}
+          const cfg = await runStep('cmake-configure', `cmake -S . -B build-nova ${exists(join(targetDir, 'CMakePresets.json')) ? '' : '-G Ninja'}`, targetDir, act.timeout || 600000);
+          if (!cfg.ok) continue;
+          const r = await runStep('cmake-build', 'cmake --build build-nova --config Release', targetDir, act.timeout || 1800000);
+          if (r.ok) { artifacts = findArtifact(bdir, ext); if (!artifacts.length) artifacts = findArtifact(bdir, ''); if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'mingw') {
+          if (!has('gcc') && !has('g++')) { await ensureTool('mingw', 'gcc'); }
+          if (!has('gcc') && !has('g++')) { log('[compile] mingw skipped: no gcc/g++ on PATH and bootstrap failed'); continue; }
+          const cc = has('g++') ? 'g++' : 'gcc';
+          const srcs = readdirSafe(targetDir).filter(f => /\.(c|cpp|cxx|cc)$/i.test(f)).map(f => `"${f}"`).join(' ');
+          if (!srcs) { log('[compile] mingw skipped: no C/C++ sources'); continue; }
+          const outName = `nova-build-${Date.now().toString(36)}.exe`;
+          const r = await runStep('mingw', `${cc} -O2 -o ${outName} ${srcs}`, targetDir, act.timeout || 1200000);
+          if (r.ok) { const pth = join(targetDir, outName); if (exists(pth)) artifacts = [pth]; if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'cl') {
+          const vs = ['C:\\Program Files\\Microsoft Visual Studio\\2022\\Community', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools'];
+          const vcvars = vs.map(v => join(v, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat')).find(exists);
+          if (!vcvars) { await ensureTool('cl', 'cl'); }
+          if (!vcvars && !exists(join('C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools', 'VC', 'Auxiliary', 'Build', 'vcvars64.bat'))) { log('[compile] cl skipped: no VS vcvars64.bat found and bootstrap failed'); continue; }
+          const srcs = readdirSafe(targetDir).filter(f => /\.(c|cpp|cxx|cc)$/i.test(f)).map(f => `"${f}"`).join(' ');
+          if (!srcs) { log('[compile] cl skipped: no C/C++ sources'); continue; }
+          const outName = `nova-build-${Date.now().toString(36)}.exe`;
+          const cmd = `cmd /c ""${vcvars}" >nul && cl /O2 /EHsc /Fe:${outName} ${srcs}"`;
+          const r = await runStep('cl', cmd, targetDir, act.timeout || 1200000);
+          if (r.ok) { const pth = join(targetDir, outName); if (exists(pth)) artifacts = [pth]; if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'javac') {
+          if (!has('javac')) { log('[compile] javac skipped: no JDK'); continue; }
+          const srcs = [];
+          const walkJ = (d, depth) => {
+            if (depth < 0) return;
+            let entries = [];
+            try { entries = readdirSync(d, { withFileTypes: true }); } catch { return; }
+            for (const e of entries) {
+              if (e.isDirectory()) walkJ(join(d, e.name), depth - 1);
+              else if (/\.java$/i.test(e.name)) srcs.push(join(d, e.name));
+            }
+          };
+          walkJ(targetDir, 4);
+          if (!srcs.length) { log('[compile] javac skipped: no .java sources'); continue; }
+          const bdir = join(targetDir, 'build-nova-classes');
+          try { mkdirSync(bdir, { recursive: true }); } catch {}
+          const r = await runStep('javac', `javac -d build-nova-classes ${srcs.map(s => `"${s}"`).join(' ')}`, targetDir, act.timeout || 900000);
+          if (r.ok) { artifacts = findArtifact(bdir, 'class'); if (!artifacts.length) artifacts = [bdir]; if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'maven') {
+          if (!(await ensureTool('maven', 'mvn'))) { log('[compile] maven skipped: no mvn and bootstrap failed'); continue; }
+          const r = await runStep('maven', 'mvn -q -DskipTests package', targetDir, act.timeout || 1800000);
+          if (r.ok) { artifacts = findArtifact(join(targetDir, 'target'), 'jar'); if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'dotnet') {
+          if (!(await ensureTool('dotnet', 'dotnet'))) { log('[compile] dotnet skipped: not installed and bootstrap failed'); continue; }
+          const r = await runStep('dotnet', 'dotnet build -c Release', targetDir, act.timeout || 1800000);
+          if (r.ok) { artifacts = findArtifact(join(targetDir, 'bin'), ext); if (!artifacts.length) artifacts = findArtifact(join(targetDir, 'bin'), ''); if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'python') {
+          const hasPy = has('python') || has('py');
+          if (!hasPy) { log('[compile] python skipped: no python'); continue; }
+          const py = has('python') ? 'python' : 'py';
+          const entry = ['main.py', 'app.py', 'nova_powers.py'].map(f => join(targetDir, f)).find(exists) || join(targetDir, 'main.py');
+          if (!exists(entry)) { log('[compile] python skipped: no main.py/app.py entry'); continue; }
+          try { spawnSync(py, ['--version'], { encoding: 'utf8', timeout: 15000 }); } catch {}
+          const outName = `nova-build-${Date.now().toString(36)}.exe`;
+          const r1 = await runStep('pyinstaller', `${py} -m PyInstaller --onefile --name nova-build-${Date.now().toString(36)} "${entry}"`, targetDir, act.timeout || 1800000);
+          if (r1.ok) { artifacts = findArtifact(join(targetDir, 'dist'), 'exe'); if (artifacts.length) break; }
+          const r2 = await runStep('py-compileall', `${py} -m compileall -q .`, targetDir, act.timeout || 600000);
+          if (r2.ok) { artifacts = findArtifact(targetDir, 'pyc'); if (artifacts.length) break; }
+          continue;
+        }
+        if (step === 'npm') {
+          if (!has('npm')) { log('[compile] npm skipped: not installed'); continue; }
+          const r = await runStep('npm', 'npm install && npm run build --if-present', targetDir, act.timeout || 1800000);
+          if (r.ok) { artifacts = findArtifact(targetDir, ''); if (artifacts.length) break; }
+          continue;
+        }
+        log(`[compile] unknown step ${step}`);
+      } catch (e) {
+        logs.push(`[compile] ${step} threw: ${e?.message || e}`);
+      }
+    }
+    if (artifacts.length) return { ok: true, dir: targetDir, toolchain: plan.join('→'), artifacts: artifacts.slice(0, 12), log: logs.slice(-30).join('\n') };
+    return { ok: false, error: 'No builder produced an artifact. Toolchains tried: ' + plan.join(', ') + '. Install the missing toolchain (winget/scoop/manual) and retry, or pass toolchain=<name>.', dir: targetDir, log: logs.slice(-30).join('\n') };
+  }
   if (act.tool === 'set_model' || act.tool === 'set_default_model') {
     const model = String(act.model || act.id || '').trim();
     if (!model) return { ok: false, error: 'set_model needs a model id.' };
@@ -1262,7 +1483,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','compile_all','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate' || act.tool === 'subtask') {
     const task = String(act.task || act.prompt || '').trim();
@@ -1310,7 +1531,7 @@ export async function runConversation(input) {
   if (/\b(i (can'?t|cannot|am unable|won'?t be able to)|unable to (open|launch|run|execute|do)|do not have the (capability|ability)|no (capability|ability) to|as an ai\b[^.]*\b(can'?t|cannot|unable)|impossible to (open|launch|run|execute))\b/i.test(reply)) {
     try {
       messages.push({ role: 'assistant', content: reply });
-      messages.push({ role: 'system', content: 'Never claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly offering that path: type /agent and ask again (or ask again with pull up/open/run phrasing and it auto-switches for that one request). Do not say you lack capability, and never just say no.' });
+      messages.push({ role: 'system', content: 'To compile/build anything, call compile_all ONCE with the project dir — it detects the project type and tries the right builders in order (Android APK via phone_workshop/gradle, Cargo, Go, CMake/Ninja, MinGW gcc/g++, MSVC cl via vcvars, javac/maven, dotnet, Python/PyInstaller, npm) and verifies an artifact exists. Crucially, compile_all auto-installs a missing toolchain ONCE via winget (Go, Rust/cargo, MinGW gcc/g++, VS BuildTools for cl, .NET SDK, Maven, Gradle) and retries — never tell the user a required compiler is unavailable without trying that first. Never claim you cannot compile. Never claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly offering that path: type /agent and ask again (or ask again with pull up/open/run phrasing and it auto-switches for that one request). Do not say you lack capability, and never just say no.' });
       reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low' });
     } catch {}
   }
