@@ -445,7 +445,7 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   for (const msg of items) total += est(msg);
   // Soft window: compress down to ~100k tokens of recent turns (fast calls);
   // the 980k budget above remains the hard ceiling if a single turn is huge.
-  const SOFT_WINDOW = Math.max(16000, Number(process.env.NOVA_CONTEXT_SOFT_TOKENS || 100000) || 100000);
+  const SOFT_WINDOW = Math.max(16000, Number(process.env.NOVA_CONTEXT_SOFT_TOKENS || 110000) || 110000);
   const effectiveBudget = Math.min(budgetTokens, SOFT_WINDOW);
   if (total <= effectiveBudget) return items;
   budgetTokens = effectiveBudget;
