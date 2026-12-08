@@ -11,6 +11,8 @@ apps, repos), talks to Nova phone over Tailscale, and can modify/repair its own 
 
 ---
 
+> Full build/fix history for this repo: [SESSION-HISTORY.md](SESSION-HISTORY.md)
+
 ## Quick start
 
 Prereqs: Node.js 20+, `git`, (optional) Ollama, (optional) Tailscale for phone links.

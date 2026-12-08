@@ -1,0 +1,250 @@
+# Nova Powers — Full Session History
+
+This document records everything that was built, fixed, wired, verified, and pushed
+for **Nova Powers** during the working session (terminal CLI, web UI, MCP tool server,
+phone links, memory/vault, self-heal, jobs, and docs). It complements `README.md`
+(which is the how-to-use guide): this file is the *what happened and how it was done* ledger.
+
+Final verified state at time of writing: **smoke test PASS** (26 syntax checks, provider
+chain, `find_app hermes`, MCP health), **61 MCP tools**, git tree clean, both repos pushed.
+
+---
+
+## 1. Starting point & early fixes (pre-git, folded into commit `bc8f2f9`)
+
+The first git commit contains the whole tree as it stood after the early fix pass
+(33 files). That pass included:
+
+### OpenRouter-only terminal
+- Removed OpenAI wiring; OpenRouter is the cloud path, local `/v1` endpoint is the other.
+- Flags: `--openrouter|--or|--cloud`, `--local`, `--model|-m`, `--level`, `--api-base`,
+  `--api-key` (runtime-only, never persisted), `--models [filter]`, `--status`, `--help`, `--ui`.
+- Config source: `~/.nova-cli/config.json`; env overrides `OPENROUTER_API_KEY` /
+  `NOVA_OPENROUTER_API_KEY` / `OPENROUTER_API_BASE`.
+- Session commands: `/models`, `/model`, `/use`, `/openrouter`, `/local`, `/level`,
+  `/status`, `/save`, `/skills`, `/help`, plus `provider …` forms.
+- Bug fixes: missing `writeFileSync` import, provider/model resolution, **no silent
+  fallback to local when OpenRouter was explicitly selected**, unknown-arg errors,
+  slash/provider commands no longer recorded as chat turns, removed chat-hijacking
+  shortcuts and mojibake text.
+- `127.0.0.1:17660` web UI auto-start **disabled by default**; starts only with `--ui`
+  or `NOVA_POWERS_UI=1`. Confirmed not listening when off.
+
+### Folded steps/thoughts + diffs (CLI + web UI)
+- `runSisterRequest` emits `onStep` events (thought/action/result with diff, path, summary).
+- Web UI (`nova-powers-ui.mjs` `/api/chat`) collects and returns `steps`.
+- UI page renders steps as **collapsed `<details>`** (click to expand) and diffs for edits.
+- Later replaced with OpenCode-style rendering (commit `8993b31`, below).
+
+### Tool hardening (`nova-tools.mjs`)
+- `run_command`: cwd/timeout/shell, exitCode, stdout/stderr, timedOut, durationMs.
+- `read_file`: directories + line ranges with line numbers. `list_dir`, `glob`, `grep`
+  (ripgrep with JS-scan fallback).
+- `write_file`: mkdir + diff. `edit_file`: **unique-match safe by default**
+  (`replaceAll` opt-in), always diffed.
+- `web_fetch` added; `search_web` hardened.
+- Debug set: `debug_run`/`repro` (logged run + parsed error locations), `verify`,
+  `parse_error_locations`, `read_window`, `doctor`/`env_info`, `git` (dangerous-command
+  guard), secret redaction (`_redact`).
+- Session plan/todo and `delegate`/`subtask` dispatch wired in `nova-powers.mjs`.
+
+### Self-heal / rebuild (`nova-self-heal.mjs`)
+- Rewritten: dynamic `.mjs` source list, inspect-all, `rebuild` (optional npm install),
+  `status`, snapshots/journal under `~/.nova-cli/self-heal/`, rollback on bad repair.
+- Wired into `nova-powers.mjs` as `self_heal` actions status/inspect/repair/rollback/rebuild/startup.
+- Honest limit: source-level only — repaired code loads on process restart.
+
+## 2. Phone → Nova Powers workshop (MCP over Tailscale)
+
+- Nova-Powers MCP server (`nova-powers-mcp.mjs`, port **17658**) exposes
+  `nova_powers_task` for Nova phone. Patched from forced-local-only to:
+  - same Nova-Powers config/model selection as terminal/UI (OpenRouter or local),
+  - optional `model`, `level`, `localOnly`, later `mode=workshop|chat|phone_help`,
+  - shared-memory context injected (SisterMind recap + digest from `~/.nova-cli`),
+  - workshop instructions (inspect/edit PC files, run tools).
+- Pairing/stream prep done without printing secrets:
+  - NOVA1 pair code saved to `~/.nova-cli/pair-code.txt` (matches server record),
+  - MCP token copied to `Desktop\NOVA-POWERS-MCP-TOKEN.txt` (and clipboard),
+  - stream server started on **17655** after first failing on missing
+    `NOVA_STREAM_SECRET_HASH` (supplied from `pairing.json`, never printed),
+  - Tailscale Serve mapped: `https://desktop-tsl2l30.tail90a916.ts.net/mcp`
+    → `http://127.0.0.1:17658/mcp` (tailnet-only). Getting there required enabling
+    Serve on the tailnet (link emitted by the CLI) and re-running after an
+    etag-mismatch race; final `serve status` verified both `/` and `/mcp` proxies.
+- Hookup runbook saved on Desktop: `NOVA-POWERS-PHONE-HOOKUP.md` (updated through the
+  session with repo-verified facts, modes, and troubleshooting).
+
+### MCP as tool server (not assistant endpoint)
+Per owner direction — *“Nova Powers connected to Nova as an MCP tool server, not as my
+assistant or chat endpoint… Nova should choose when to call tools, receive results, and
+answer herself. Don't redirect messages or switch my active model. Show available tools
+and keep approval for consequential actions”* — implemented and verified live:
+- `initialize` instructions rewritten to that exact separation.
+- Tools: `nova_powers_status` (read-only discovery), `nova_powers_models`
+  (PC-side model list; never changes phone model), then direct tools per capability,
+  plus the `nova_powers_task` wrapper.
+- **Approval gate server-side:** action/command/file/phone/browser/system tools refuse
+  without `approved:true`; read-only tools pass. Accompanying scopes verified with both tokens.
+- Catalog grew 3 → 49 → 53 → 54 (`set_model`) → 56 → 57/58/59/60 → **61** (see §8 list).
+  Every terminal executor tool is reachable via MCP (aliases were the only gaps found
+  in the programmatic executor↔catalog diff; canonical tools cover them).
+
+## 3. Model picking, made easy (four generations)
+
+1. **Easy picks:** `/models` printed recommended free/coding/reasoning/cheap-quality
+   picks with free/paid + context-size marks; `/openrouter free` / `/model free` →
+   `openrouter/free`. Web UI `/api/models` gained `isFree`/`recommended`/`picks`.
+2. **Numbered lists:** every model row numbered; `/pick <n>` (and numeric `/model`)
+   select from the last shown list; `/save` persists.
+3. **Web mouse picker:** clickable rows, Easy-pick buttons, OpenRouter/Local pills,
+   Thinking pills, search box, “Using: …” line; Desktop launcher
+   `Nova-Powers UI.cmd`. Fixed a crash in `/api/models` (empty pick slot broke
+   `findIndex` dedupe). UI picker later defaulted to Low and stopped auto-raising level.
+4. **Terminal picker:** type `/models` → interactive picker (↑↓/j/k, PgUp/PgDn,
+   Enter, Esc; mouse where supported). Two failed designs were replaced:
+   raw-stdin listening lost keystrokes to the main readline, and a dedicated
+   readline fought the terminal's own echo (double-typed characters). Final design:
+   **isolated child process in its own console window** (`--nova-model-picker`),
+   items/result via temp files, parent pauses/resumes. Verified with a pipe driver
+   (open → ↓ → Enter → `Model set …` → `/status`) and window-launch detection.
+   Escape hatch `$env:NOVA_POWERS_TERMINAL_ECHO='off'` for double-echo terminals.
+
+## 4. Debugger & verification upgrades (`bc8f2f9` era, wired into dispatch)
+
+- `debug_run`/`repro`, `verify`, `rerun_last`, `last_run`, `debug_note`, `read_window`,
+  `parse_errors`, `doctor`/`env_info`, `git` dispatched in `executeAction` and listed
+  in `list_tools` + prompt.
+- Session debug trail (`sessionDebug`) records last run + notes. **Bug found later:**
+  that object was referenced but never declared (`sessionDebug is not defined` broke
+  run/debug/verify everywhere) — declared and the full chain re-verified (see `f70522a` era audit).
+- Prompt enforces: reproduce → inspect → smallest edit → verify before claiming fixed.
+
+## 5. Conversation mode (not just commands) — `bc8f2f9` era, hardened later
+
+- Default mode is **conversation**: plain replies, no tool blocks, thread remembered
+  (last turns from SisterMind). Task-intent phrasing auto-runs **once** in agent mode.
+- `/agent` (alias `/task`) locks task mode; `/chat` locks conversation; `/chat <text>`
+  one-off; `/mode` shows state. `--chat "<msg>"` one-shot CLI mode added.
+- Later hardened (see §7): cannot-claim-inability rule.
+
+## 6. Commit-by-commit ledger (git history, oldest → newest)
+
+| Commit | What it did (verified at the time) |
+|---|---|
+| `bc8f2f9` | Initial repo snapshot (33 files): OpenRouter CLI, picker generations 1–3, conversation mode, find/launch apps, full MCP server, fallback-chain plumbing, plan/delegate, self-heal/rebuild wiring, debug toolset |
+| `4bd14d4` | **MCP SSE streaming** for `nova_powers_task` (4s keepalives defeat the phone's 30s read timeout; final result as last `data:` event) · **scoped read-only token** (actions refused, reads allowed — verified both ways) · **web UI request queue** (no more 409 rejects) · `smoke-test.mjs` added |
+| `e3cfa72` | **`nova_powers_set_model`** — phone can change PC default model (session, or persistent with `save=true`); approval-gated, read-only token blocked |
+| `236a1aa` | **Context ceiling ~1M tokens:** send-time trimming (980k budget, user-boundary aligned), memory 400→5000 turns, conversation window up, tool-result allowance 8k→32k |
+| `cb0b7ac` | **Context compressor:** over-budget history is *summarized* (incremental, session-cached) instead of dropped; proven 14,191→2,918 tokens with planted facts preserved |
+| `5dda879` | **Speed:** soft 100k-token compress window (1M hard ceiling kept) + LLM fetch timeouts (120s OR / 600s local). Proven 5.02M→98.5k tokens in 3.8s |
+| `f70522a` | Audit fixes: declared missing `sessionDebug`; **repo work** — `install_repo` (clone + npm/pip auto-detect) and `watch_repo`/`repo_events` background poller |
+| `c704c61` | **Permanent memory:** AES-256-GCM **vault** for codes/secrets, `ensureSession` + turn recording in the core loop (MCP/one-shot included), atomic tmp+rename writes. Proven cross-process |
+| `8993b31` | **OpenCode-style steps (CLI + web UI):** `⏺ tool args`, `⎿ ✓/✗ summary · Ns`, `✻ thinking`, colored diffs; UI folded summaries restyled to match |
+| `6f19b82` | **100,000-message limits** (stored turns + conversation window) · **truncated-action salvage** (JSON repair + resend-shorter retry; agent round budget 1200→4000) — fixed raw ````action` blocks leaking as answers |
+| `fe6024b` | **All OpenRouter reasoning levels default to low** (session, calls, MCP, web UI picker; `reasoning.effort` always sent) |
+| `11d5fb5` | **Self-edit proof:** she changed her own soft-window default 100000→110000, recovered from a failed patch by herself, syntax-verified, committed — done *by Nova Powers itself* under owner instruction |
+| `a856af2` | **OpenRouter hard default** (`stealth/tinsel-alpha` in code, not just config) + standing **self-modification authority** prompt (may change any of her own source/settings; inspect→edit→check→smoke→commit→tell user what to restart) |
+| `aec2fda` | **Auto self-heal everywhere:** terminal boot (pre-existing) extended to MCP boot + 5-min periodic + crash-heal-exit, web UI boot, and watchdog pre-start repair |
+| `447c054` | **Memory brief injection:** newest 24 durable facts ride in every system prompt (`[Memory brief …]`) |
+| `03e65d2` | **`auto_learn`** one-call research→skill (docs/GitHub/YouTube/web → synthesize → write → load-verify) · **multi-backend `search_web`** (Bing→Mojeek→DDG-lite→DDG; DuckDuckGo bot-block bypass) · GitHub API leg · MCP direct tools gained a real LLM callback |
+| `b91b661` | **README.md** (setup, pickers, modes, 61 tools, memory/vault, MCP/phone links, ops, troubleshooting, source map) |
+| `19bd919` | **Persistent background jobs:** queue, `/jobs` + `/stop`, concurrent messaging, 100-round budget, per-action error recovery, stall detection (3× same failure → named blocker), boot resume of interrupted jobs · GitHub **visibility/repo-info** actions (token from config/env) |
+
+All commits above are on `origin/master` (remote equals local HEAD) as of this writing.
+
+## 7. Hardening passes (bugs found & fixed during the session)
+
+- **Never-say-no + anti-refusal guard:** prompt rules (never claim inability to execute/
+  launch; on a wall: different method → research docs/GitHub/YouTube → apply workaround →
+  verify) **plus code enforcement** — a refusal with zero tools attempted is auto-retried
+  once with a pushback instruction (both agent loop and conversation mode).
+- **`find_app` → `launch_terminal_app` → verify** workflow (how she pulls up *any* app,
+  e.g. hermes at `AppData\Local\hermes\bin\hermes.exe`): PATH → per-app install roots →
+  Program Files match → shortcuts. Launch uses `cmd start` with `stdio:'ignore'` and
+  resolves on spawn (pipe inheritance made the first version hang forever).
+- **“Open the terminal” refused → fixed:** task-intent routing broadened
+  (pull/bring/show/turn on/start/check/list/find/send…) and “you CAN execute/launch”
+  hard rule added. Proven with the owner's exact phrasing.
+- **Truncated actions leaked as text →** salvage parser + shorter-resend retry + bigger
+  round budget (see `6f19b82`).
+- **Session-debug ReferenceError →** declared + chain re-verified.
+- **`/api/models` crash →** guarded `findIndex` against empty pick slots.
+- **Resumed jobs re-running forever →** interrupted records flip to `resumed` and print a
+  finish line; verified a simulated interruption resumes exactly once.
+- **Search silently empty →** DuckDuckGo captcha diagnosed; multi-backend replacement.
+
+## 8. Current capabilities (HEAD)
+
+- **Models:** default chain `stealth/tinsel-alpha` → `z-ai/glm-5.3-flash` →
+  `meta/muse-ember`, reasoning `low`; local Ollama `qwen3.5:4b` available via `/local`
+  (nothing deleted; OpenRouter is the default everywhere).
+- **61 MCP tools:** status, models, list_tools, read_file, read_window, list_dir, glob,
+  grep, parse_errors, doctor, find_app, install_repo, watch_repo, repo_events,
+  auto_learn, vault, set_model, launch_terminal_app, run_command, debug_run, verify,
+  rerun_last, last_run, debug_note, write_file, edit_file, web_fetch, search_web,
+  research_workaround, open_browser, browser, computer, app_forge, adb_action,
+  phone_debug, phone_link, phone_workshop, droid_phone, git, github, memory, engine,
+  clone, learn, plan, delegate, list_skills, load_skill, verify_syntax, surgical_edit,
+  diagnose_error, audit_code, self_heal, adversarial_swarm, evolve_tool,
+  generate_image, build_video, generate_document, harvest_to_skill,
+  sync_all_to_nova (secret-safe refusal by design), task.
+- **Jobs:** persistent queue (`~/.nova-cli/jobs/`), survive restart/sleep/shutdown and
+  resume on boot; concurrent chat/status/cancel while running; stall detector.
+- **Memory:** atomic durable sessions/facts/notes + boot recap (“last thing we worked
+  on”), memory-brief injection, shared-brain sync to phone, encrypted vault for codes.
+- **Self-modification + auto self-heal:** she edits/verifies/commits her own source on
+  request; broken files auto-roll-back at terminal/MCP/UI boot, every 5 min in MCP,
+  on MCP crash, and at watchdog pre-start.
+- **Repo work:** watch (background poller + events), fix (edit+verify+commit exact
+  files+push), install (clone + deps), visibility/info via API token.
+- **Learning:** `auto_learn` (docs/GitHub/YouTube/web → verified skill in one call);
+  manual path: `research_workaround` → fetch → `harvest_to_skill` → `load_skill`.
+- **Phone:** MCP tool-server separation with approval gate and scoped read-only token,
+  SSE streaming, stream link on 17655 (connected), OpenCode pairing over HTTPS :28443.
+
+## 9. Cross-repo phone work (companion repo `thompsonairon10-nova/nova`)
+
+- **Commit `59c1d51`** (pushed): PC-link frame carrying after hello (`phone-task` →
+  queued chat turn; `phone-tap`/`phone-swipe` execute via accessibility service; other
+  kinds journalled), MCP **`pcjobs` approval gate** in the phone dispatch, **120s MCP
+  read timeout**. Type/screenshot/shell envelope kinds remain journalled-not-executed.
+- **Commit `deb5171`** (pushed): phone `README.md` (connections, pairing, picker, build).
+- Repo cloned/inspected locally to match protocols exactly (NovaLink, NovaMcp,
+  NovaSettingsPicker, NovaOpenCodeLink). Installing the rebuilt APK is an owner/build step.
+
+## 10. Known gaps (also stored in her memory as `gap-*` facts + note “Known gaps 2026-12-08”)
+
+1. Phone APK rebuild/reinstall needed for `59c1d51` to go live on the installed app.
+2. `phone-type` / `phone-screenshot` / `phone-shell` kinds journalled, not executed.
+3. Droid server on phone (`:7071`) not running — owner opens Droid app.
+4. ADB: no authorized device — owner enables/authorizes USB or wireless debugging.
+5. OpenCode pairing codes expire in 5 minutes per mint (HTTPS :28443 route ready).
+6. MCP returns text only (phone caps results at 12k chars) — no image parts to the brain.
+7. Brain ceiling: free-model chain, action-block calling (salvage+retry guarded),
+   sequential rounds, no true subagents/parallel structured calls, text-only model.
+8. GUI control is scripted actions (no visual loop); no DAP/LSP debugger.
+9. One task at a time on MCP task path (queued); terminal↔phone simultaneous edits can race.
+10. Local model cold-load takes minutes on 6GB RAM and unloads idle.
+
+## 11. Operations artifacts (live on this PC; scripts copied into `autostart/` in this repo)
+
+- Autostart/watchdog: `~/.nova-cli/startup/start-nova-powers.ps1` (pre-start heal →
+  stream 17655 + MCP 17658 if ports free; `-Watch` loops 60s) + Startup-folder
+  `NovaPowersServers.cmd`. Copies live in `autostart/` here.
+- Logs: `~/.nova-cli/logs/` · Jobs: `~/.nova-cli/jobs/` · Self-heal: `~/.nova-cli/self-heal/`
+- Firewall rules: `Nova stream 17655`, `Nova OpenCode 28894`, `Nova OpenCode HTTPS 28443`
+- Desktop helpers: `Nova-Powers UI.cmd`, token copies, `NOVA-POWERS-PHONE-HOOKUP.md`,
+  `nova-phone-all.patch`
+- Secrets (never in repos): `~/.nova-cli/config.json` (ApiKey/GitHubToken — token stored
+  there, never printed/committed), MCP tokens, pairing records, vault key.
+
+## 12. Notes on scope decisions made during the session
+
+- Repos left **public** by owner decision (visibility flip attempted once, token scope
+  refused; owner chose public for both repos).
+- Owner's long operating-rules text was prepared as a patch, then the owner said
+  “stop” before it ran; it was **not applied** (its constituent rules that were already
+  in force — never copy credentials, inspect/verify/rollback, debug-first — remain via
+  earlier prompt rules). Recorded here so nothing is silently lost.
+- Node keys (`nodekey:`/`tlpub:`) pasted in chat were treated as sensitive and never
+  committed or used; owner advised to rotate if real.
