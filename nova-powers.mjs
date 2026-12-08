@@ -1239,6 +1239,14 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   conversation.push({ role: 'user', content: input });
   try { SisterMind.ensureSession?.('nova-powers'); } catch {}
   try {
+    if (conversation[0]?.role === 'system' && !String(conversation[0].content || '').includes('[Memory brief')) {
+      const factsObj = JSON.parse(readFileSync(SisterMind.paths.FACTS, 'utf8'));
+      const entries = Object.entries(factsObj && typeof factsObj === 'object' ? factsObj : {}).slice(-24)
+        .map(([k, v]) => `- ${k}: ${String(typeof v?.value === 'string' ? v.value : JSON.stringify(v?.value ?? v)).slice(0, 300)}`);
+      if (entries.length) conversation[0].content += `\n[Memory brief — durable facts from SisterMind (search memory for more)]\n${entries.join('\n')}`;
+    }
+  } catch {}
+  try {
     const rawNow = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
     const turnsNow = Array.isArray(rawNow?.turns) ? rawNow.turns : [];
     if (String(turnsNow[turnsNow.length - 1]?.text || '') !== String(input)) SisterMind.recordTurn('user', input);
