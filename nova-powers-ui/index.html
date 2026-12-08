@@ -28,9 +28,9 @@ function renderDiff(diff){if(!diff) return '';const lines=String(diff).split('\n
 function renderSteps(steps){if(!Array.isArray(steps)||!steps.length) return null;const wrap=document.createElement('div');wrap.className='steps';
   for(const step of steps){const d=document.createElement('details');
     const s=document.createElement('summary');
-    if(step.type==='thought') s.textContent='Thought (step '+(step.round||'?')+')';
-    else if(step.type==='action') s.textContent='Action: '+(step.tool||'tool');
-    else if(step.type==='result') s.textContent=(step.ok===false?'Result (error): ':'Result: ')+(step.tool||'tool');
+    if(step.type==='thought') s.textContent='✻ Thinking (step '+(step.round||'?')+')';
+    else if(step.type==='action'){const inp=step.input||{};const av=String(inp.path||inp.query||inp.cmd||inp.command||inp.url||inp.pattern||inp.name||inp.app||inp.repo||inp.task||inp.model||'').replace(/\s+/g,' ').trim();s.textContent='⏺ '+(step.tool||'tool')+(av?' · '+(av.length>110?av.slice(0,110)+'…':av):'');}
+    else if(step.type==='result') s.textContent='⎿ '+(step.ok===false?'✗ ':'✓ ')+(step.tool||'tool')+(step.summary?' — '+String(step.summary).replace(/\s+/g,' ').trim().slice(0,140):'');
     else s.textContent='Step';
     d.append(s);
     const body=document.createElement('div');body.className='step-body';

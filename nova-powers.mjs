@@ -1818,20 +1818,40 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
     console.log(`${D}(task request — running it in agent mode this once; /agent locks agent mode, /chat locks conversation)${R}`);
   }
 
+  const stepTimers = new Map();
+  const argSummary = (act) => {
+    const v = act?.path || act?.query || act?.cmd || act?.command || act?.url || act?.pattern || act?.name || act?.app || act?.repo || act?.task || act?.model || '';
+    const s = String(v || '').replace(/\s+/g, ' ').trim();
+    return s ? (s.length > 110 ? s.slice(0, 110) + '…' : s) : '';
+  };
   try {
     const reply = await runSisterRequest(input, {
       messages: history,
-      onAction: async act => console.log(`\n${YL}[? Sister Executing: ${act.tool}]${R}`),
+      onAction: async act => {
+        stepTimers.set(act.tool, Date.now());
+        const a = argSummary(act);
+        console.log(`\n${CY}⏺${R} ${B}${act.tool}${R}${a ? ` ${D}${a}${R}` : ''}`);
+      },
       onStep: async step => {
         if (step.type === 'thought' && step.text) {
-          const txt = String(step.text);
-          console.log(`\n${D}[thought/plan] ${txt.slice(0, 600)}${txt.length > 600 ? ' ...' : ''}${R}`);
+          const txt = String(step.text).replace(/\s+/g, ' ').trim();
+          console.log(`\n${D}✻ thinking${R} ${txt.slice(0, 300)}${txt.length > 300 ? ' …' : ''}`);
         }
-        if (step.type === 'result' && step.diff) {
-          const lines = String(step.diff).split('\n');
-          console.log(`\n${MG}[diff] ${step.path || step.tool}${R}\n${lines.slice(0, 120).join('\n')}${lines.length > 120 ? '\n...(diff truncated)' : ''}`);
-        } else if (step.type === 'result' && step.ok === false) {
-          console.log(`\n${RD}[result] ${step.tool}: ${step.summary || 'failed'}${R}`);
+        if (step.type === 'result') {
+          const started = stepTimers.get(step.tool);
+          const dur = started ? ` ${D}· ${((Date.now() - started) / 1000).toFixed(1)}s${R}` : '';
+          const mark = step.ok === false ? `${RD}✗${R}` : `${GR}✓${R}`;
+          const summary = String(step.summary || (step.ok === false ? 'failed' : 'ok')).replace(/\s+/g, ' ').trim();
+          console.log(`  ⎿ ${mark} ${summary.slice(0, 220)}${summary.length > 220 ? ' …' : ''}${dur}`);
+          if (step.diff) {
+            const lines = String(step.diff).split('\n');
+            console.log(`  ${MG}diff ${step.path || step.tool}${R}`);
+            for (const line of lines.slice(0, 40)) {
+              const colored = line.startsWith('+') && !line.startsWith('+++') ? `${GR}${line}${R}` : line.startsWith('-') && !line.startsWith('---') ? `${RD}${line}${R}` : line.startsWith('@@') ? `${CY}${line}${R}` : line;
+              console.log(`    ${colored}`);
+            }
+            if (lines.length > 40) console.log(`    ${D}…(${lines.length - 40} more lines)${R}`);
+          }
         }
       },
       onToolResult: async (act, out) => {
@@ -1841,7 +1861,6 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
         }
       }
     });
-    SisterMind.recordTurn('assistant', reply);
     console.log(`\n${CY}${B}Sister${R} › ${reply}\n`);
   } catch (e) {
     if (history.at(-1)?.role === 'user' && history.at(-1)?.content === input) history.pop();
