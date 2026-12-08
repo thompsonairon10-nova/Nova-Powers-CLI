@@ -481,7 +481,7 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   return plainTrim();
 }
 
-async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low' } = {}) {
+export async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low' } = {}) {
   if (localOnly) {
     const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
     const model = modelOverride || process.env.NOVA_LOCAL_MODEL || cfg.LocalModel || 'qwen3.5:4b';
@@ -545,7 +545,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands. Keep each action compact: for long scripts write a .ps1/.mjs file with write_file first, then run_command it — a huge inline action gets truncated and never executes. For repo checks: first find git repos (folders containing .git under ~/NovaCLI), then git status/log in each with the git tool (cwd set), then verify with each repo own test/build command — never dump giant home-directory listings.
-NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
+NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
 1. run_command: Run any PowerShell, CMD, Bash command on the PC (one-shot commands that finish on their own — NOT interactive TUIs, they hang here)
 1b. Pulling up an app, the way a human would: FIRST find_app(name) to search this PC (PATH, install folders, shortcuts) and get the real executable path. THEN launch_terminal_app with that found PATH (or the plain name if found on PATH). THEN verify it actually opened (computer ps or Get-Process via run_command) and report. Interactive terminal apps (hermes, opencode, python, vim...) open in their OWN new window via launch_terminal_app — never run_command for TUIs (they hang). Never guess paths, and never give up after one try: if find_app finds nothing, research_workaround for how it is installed/launched, then retry.
@@ -1113,6 +1113,76 @@ export async function executeAction(act, requestLLM, localOnly) {
     if (action === 'delete' || action === 'remove' || action === 'forget') return SisterMind.vaultDelete(name);
     return { ok: false, error: `Unsupported vault action: ${act.action}` };
   }
+  if (act.tool === 'auto_learn' || act.tool === 'learn_topic' || act.tool === 'research_and_skill') {
+    const topic = String(act.topic || act.query || act.task || '').trim();
+    if (!topic) return { ok: false, error: 'auto_learn needs a topic.' };
+    const skillName = String(act.skillName || act.skill_name || act.name || topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'learned-skill').trim();
+    const wanted = String(act.source || act.sources || 'auto').toLowerCase();
+    const plan = wanted === 'auto' ? ['official', 'github', 'youtube', 'web'] : [wanted];
+    const queries = { official: topic, github: `site:github.com ${topic}`, youtube: `site:youtube.com ${topic}`, web: topic };
+    const gathered = [];
+    const givenUrls = Array.isArray(act.urls) ? act.urls.map(String).filter(Boolean) : [];
+    for (const u of givenUrls.slice(0, 3)) {
+      try {
+        const fr = await SisterTools.web_fetch(u, { maxChars: 6000 });
+        gathered.push({ source: 'given', url: u, title: '', content: String(fr?.content || fr?.text || fr?.html || '').slice(0, 6000) });
+      } catch {}
+    }
+    if (plan.includes('github')) {
+      try {
+        const apiRes = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(topic)}&per_page=3`, { headers: { 'user-agent': 'nova-powers/1.0', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000) });
+        if (apiRes.ok) {
+          const apiJson = await apiRes.json();
+          for (const repo of (apiJson.items || []).slice(0, 2)) {
+            const url = String(repo.html_url || '');
+            if (!url) continue;
+            let content = String(repo.description || '');
+            try { const fr = await SisterTools.web_fetch(url, { maxChars: 6000 }); content += '\n' + String(fr?.content || fr?.text || fr?.html || ''); } catch {}
+            gathered.push({ source: 'github-api', url, title: String(repo.full_name || ''), content: content.slice(0, 6000) });
+          }
+        }
+      } catch {}
+    }
+    for (const src of plan) {
+      try {
+        const res = await SisterTools.search_web(queries[src]);
+        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+        for (const it of items.slice(0, 2)) {
+          const url = String(it.url || it.link || '');
+          if (!url) continue;
+          let content = '';
+          try {
+            const fr = await SisterTools.web_fetch(url, { maxChars: 6000 });
+            content = String(fr?.content || fr?.text || fr?.html || '');
+          } catch {}
+          gathered.push({ source: src, url, title: String(it.title || ''), content: content.slice(0, 6000) });
+        }
+      } catch {}
+    }
+    const usable = gathered.filter(g => g.url);
+    if (!usable.length) return { ok: false, error: `auto_learn found no sources for "${topic}". Try different wording or specific URLs.` };
+    const bundle = usable.map(g => `## Source (${g.source}): ${g.url}\n${g.title}\n${g.content}`).join('\n\n').slice(0, 60000);
+    let skillMd = '';
+    try {
+      skillMd = String(await requestLLM([
+        { role: 'system', content: 'Turn these sources into a practical SKILL.md for an AI agent with PC tools. Structure: frontmatter (name, description, sources), a title, ## When to use, ## Steps (numbered, concrete commands), ## Pitfalls, ## Verify. Be faithful to the sources; mark anything uncertain. Output ONLY the markdown.' },
+        { role: 'user', content: `Topic: ${topic}\n\n${bundle}` },
+      ], 3500) || '').trim();
+    } catch (e) {
+      return { ok: false, error: `Synthesis failed: ${e?.message || e}`, sources: usable.map(g => g.url) };
+    }
+    if (!skillMd) return { ok: false, error: 'Synthesis returned empty.', sources: usable.map(g => g.url) };
+    if (!skillMd.startsWith('---')) {
+      skillMd = `---\nname: ${skillName}\ndescription: Auto-learned skill: ${topic}\nsources:\n${usable.map(g => `  - ${g.url}`).join('\n')}\ncreated: ${new Date().toISOString()}\n---\n\n` + skillMd;
+    }
+    const skillsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+    try { mkdirSync(skillsDir, { recursive: true }); } catch {}
+    const skillPath = join(skillsDir, `${skillName}.md`);
+    const wr = await SisterTools.write_file(skillPath, skillMd);
+    if (wr && wr.ok === false) return { ok: false, error: wr.error || 'skill write failed', sources: usable.map(g => g.url) };
+    const loaded = SisterTools.load_skill(skillName);
+    return { ok: !!loaded.ok, skill: skillName, path: skillPath, sources: usable.map(g => ({ source: g.source, url: g.url })), loadedVerified: !!loaded.ok, note: 'Skill written and load-verified. Use load_skill whenever this topic comes up.' };
+  }
   if (act.tool === 'set_model' || act.tool === 'set_default_model') {
     const model = String(act.model || act.id || '').trim();
     if (!model) return { ok: false, error: 'set_model needs a model id.' };
@@ -1146,7 +1216,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate' || act.tool === 'subtask') {
     const task = String(act.task || act.prompt || '').trim();
@@ -1164,7 +1234,7 @@ export async function executeAction(act, requestLLM, localOnly) {
   return { ok: false, error: `Unsupported action: ${act.tool}` };
 }
 
-const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk like a person: answer questions, chat, explain, brainstorm. Reply in plain text only — never emit tool/action/code blocks, and never claim you ran anything or changed any file. Keep replies natural and reasonably concise. You can see what was said earlier in this conversation above. If the user asks you to actually do a task on the PC or phone (run, open, pull up, fix, build, search, edit files...), NEVER claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly: 'I can do that — in agent mode. Type /agent and ask again.' Never just tell the user no: when something hits a wall, the workaround path is agent mode plus research (official docs, then GitHub, then YouTube) — offer that path plainly. Do not pretend a task is already done.`;
+const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk like a person: answer questions, chat, explain, brainstorm. Reply in plain text only — never emit tool/action/code blocks, and never claim you ran anything or changed any file. Keep replies natural and reasonably concise. You can see what was said earlier in this conversation above. If the user asks you to actually do a task on the PC or phone (run, open, pull up, fix, build, search, edit files...), NEVER claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly: 'I can do that — in agent mode. Type /agent and ask again.' Never just tell the user no: when something hits a wall, the workaround path is agent mode plus research (official docs, then GitHub, then YouTube) — offer that path plainly. In agent mode, auto_learn does the whole learn-and-save-skill cycle in one call. Do not pretend a task is already done.`;
 
 export async function runConversation(input) {
   const text = String(input || '').trim();

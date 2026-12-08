@@ -102,6 +102,7 @@ function mcpTools() {
     A('nova_powers_install_repo','Clone/install a GitHub repo','Clone owner/name (or github.com URL) into ~/NovaCLI/repos/<name> (or dir), then install deps when detected (npm via package.json, pip via requirements.txt). Set install=none to clone only.',{ url:{type:'string'}, repo:{type:'string'}, dir:{type:'string'}, install:{type:'string',enum:['auto','none','npm','pip']} },[],{needsApproval:true}),
     A('nova_powers_watch_repo','Watch a repo for changes','Start/stop/list background repo watchers (polls git fetch+status+upstream in the MCP process). action=start|stop|events|list.',{ action:{type:'string',enum:['start','stop','events','list']}, repo:{type:'string'}, path:{type:'string'}, id:{type:'string'}, intervalSec:{type:'number'} },['action'],{needsApproval:true}),
     A('nova_powers_repo_events','Repo watcher events (read-only)','Read change events recorded by a watch_repo watcher (new commits, upstream moves, dirty-tree changes).',{ repo:{type:'string'}, path:{type:'string'}, id:{type:'string'} },[]),
+    A('nova_powers_auto_learn','Learn a topic online and save it as a skill','One call: searches official docs/GitHub/YouTube/web for the topic, synthesizes steps, writes the skill file and verifies it loads. Optional urls are fetched first.',{ topic:{type:'string'}, skillName:{type:'string'}, source:{type:'string',enum:['auto','official','github','youtube','web']}, urls:{type:'array',items:{type:'string'}} },['topic'],{needsApproval:true}),
     A('nova_powers_vault','Nova-Powers vault (codes/secrets)','Store/recall codes and secrets in the PC encrypted vault (survives restarts/shutdowns). action=set|get|list|delete with name (+value for set). Values are never listed.',{ action:{type:'string',enum:['set','get','list','delete']}, name:{type:'string'}, value:{type:'string'} },['action'],{needsApproval:true}),
     A('nova_powers_set_model','Set Nova-Powers default model','Change the PC-side default model (session-only, or persistent with save=true). Provider local/openrouter optional. This changes Nova-Powers own model on the PC only — never Nova phone active model.',{ model:{type:'string'}, provider:{type:'string',enum:['local','openrouter']}, save:{type:'boolean'}, persist:{type:'boolean'} },['model'],{needsApproval:true}),
     A('nova_powers_launch_terminal_app','Launch terminal app in new window','Open an interactive terminal app (hermes, opencode, python REPL, etc.) in its OWN new console window and return immediately. Use when the user says pull up/open/launch a terminal app — never run_command for TUIs (they hang).',{ app:{type:'string'}, command:{type:'string'}, args:{type:'array',items:{type:'string'}} },[],{needsApproval:true}),
@@ -306,7 +307,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     }
 
     if (toolName === 'nova_powers_list_tools') {
-      const { executeAction } = await import(pathToFileURL(entry).href);
+      const { executeAction, callLLM } = await import(pathToFileURL(entry).href);
       const r = typeof executeAction === 'function' ? await executeAction({ tool: 'list_tools' }) : { ok:false, error:'executeAction unavailable' };
       return reply({ isError: false, content: [{ type: 'text', text: JSON.stringify({ ok:true, mcpTools: mcpTools().map(x=>({name:x.name, title:x.title})), novaPowersTools: r }, null, 2) }] });
     }
@@ -390,7 +391,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     try {
       const { executeAction } = await import(pathToFileURL(entry).href);
       if (typeof executeAction !== 'function') throw new Error('Nova-Powers executeAction export is unavailable.');
-      const result = await executeAction(action, async () => { throw new Error('No LLM callback available for this direct MCP tool call. Use nova_powers_task for autonomous multi-step work.'); }, undefined);
+      const result = await executeAction(action, typeof callLLM === 'function' ? (items, maxTokens) => callLLM(items, maxTokens, {}) : async () => { throw new Error('No LLM callback available for this direct MCP tool call. Use nova_powers_task for autonomous multi-step work.'); }, undefined);
       const text = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
       return reply({ isError: !!(result && result.ok === false), content: [{ type: 'text', text: String(text).slice(0, 24000) }] });
     } catch (e) {

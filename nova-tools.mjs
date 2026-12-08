@@ -399,24 +399,82 @@ export const SisterTools = {
     return { ok: true, msg: `Launched ${targetUrl} in ${browser}` };
   },
 
-  // 6. search_web
+  // 6. search_web — multi-backend: DDG html bot-blocks often, so try
+  //    Bing, Mojeek, DDG-lite, then DDG html. Same return shape throughout.
   async search_web(query) {
-    try {
-      const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-        headers: { 'user-agent': 'nova-powers/1.0' },
+    const q = String(query || '').trim();
+    if (!q) return { ok: false, error: 'search_web needs a query.' };
+    const decode = (str) => String(str || '')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'")
+      .replace(/&#(\d+);/g, (mm, n) => { try { return String.fromCharCode(Number(n)); } catch { return mm; } })
+      .replace(/\s+/g, ' ').trim();
+    const strip = (str) => decode(String(str || '').replace(/<[^>]+>/g, ' '));
+    const fetchText = async (url) => {
+      const res = await fetch(url, {
+        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'accept-language': 'en-US,en;q=0.9' },
         signal: AbortSignal.timeout(15000),
+        redirect: 'follow',
       });
-      const html = await res.text();
-      const items = parseDuckDuckGoResults(html, 8);
-      if (items.length) {
-        const results = items.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}\n   ${item.snippet}`).join('\n');
-        return { ok: true, query, results, items };
+      return await res.text();
+    };
+    const parseBing = (html) => {
+      const items = [];
+      const blocks = String(html).match(/<li class="b_algo"[\s\S]*?<\/li>/gi) || [];
+      for (const b of blocks.slice(0, 8)) {
+        const m = b.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+        if (!m) continue;
+        const snip = b.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+        let url = decode(m[1]);
+        const um = url.match(/[?&]u=a1([^&]+)/);
+        if (um) { try { url = Buffer.from(um[1], 'base64').toString('utf8'); } catch {} }
+        items.push({ title: strip(m[2]), url, snippet: snip ? strip(snip[1]).slice(0, 300) : '' });
       }
-      const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 4000);
-      return { ok: true, query, results: text, items: [] };
-    } catch (e) {
-      return { ok: false, error: e.message };
+      return items;
+    };
+    const parseMojeek = (html) => {
+      const items = [];
+      const re = /<a[^>]+class="title"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+      let m;
+      while ((m = re.exec(String(html))) && items.length < 8) {
+        const rest = String(html).slice(m.index, m.index + 1200);
+        const snip = rest.match(/<p class="s">([\s\S]*?)<\/p>/i);
+        items.push({ title: strip(m[2]), url: decode(m[1]), snippet: snip ? strip(snip[1]).slice(0, 300) : '' });
+      }
+      return items;
+    };
+    const parseDdglite = (html) => {
+      const items = [];
+      const re = /<a[^>]+href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/gi;
+      let m;
+      while ((m = re.exec(String(html))) && items.length < 8) {
+        const rest = String(html).slice(m.index, m.index + 1500);
+        const snip = rest.match(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\//i);
+        let url = decode(m[1]);
+        const uddg = url.match(/[?&]uddg=([^&]+)/);
+        if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch {} }
+        items.push({ title: strip(m[2]), url, snippet: snip ? strip(snip[1]).slice(0, 300) : '' });
+      }
+      return items;
+    };
+    const backends = [
+      ['bing', `https://www.bing.com/search?q=${encodeURIComponent(q)}&count=8`, parseBing],
+      ['mojeek', `https://www.mojeek.com/search?q=${encodeURIComponent(q)}`, parseMojeek],
+      ['ddglite', `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, parseDdglite],
+      ['ddghtml', `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, (html) => parseDuckDuckGoResults(html, 8)],
+    ];
+    let lastErr = null;
+    for (const [name, url, parser] of backends) {
+      try {
+        const html = await fetchText(url);
+        const items = parser(html).filter(it => it.title && it.url);
+        if (items.length) {
+          const results = items.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}\n   ${item.snippet}`).join('\n');
+          return { ok: true, query: q, backend: name, results, items };
+        }
+      } catch (e) { lastErr = e; }
     }
+    return { ok: false, error: `All search backends returned no results.${lastErr ? ' Last error: ' + lastErr.message : ''}`, query: q, results: '', items: [] };
   },
 
   async web_fetch(url, opts = {}) {
