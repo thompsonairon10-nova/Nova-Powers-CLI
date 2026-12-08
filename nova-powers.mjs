@@ -7,7 +7,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  */
 import { createInterface } from 'node:readline';
 import { execFile } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SisterTools } from './nova-tools.mjs';
@@ -545,7 +545,7 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands. Keep each action compact: for long scripts write a .ps1/.mjs file with write_file first, then run_command it — a huge inline action gets truncated and never executes. For repo checks: first find git repos (folders containing .git under ~/NovaCLI), then git status/log in each with the git tool (cwd set), then verify with each repo own test/build command — never dump giant home-directory listings.
-NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
+NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. Repo settings are yours too: github action=visibility (visibility=private|public) and repo-info work with the token in your config — use them when the owner asks to change a repo's visibility or check its settings. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
 1. run_command: Run any PowerShell, CMD, Bash command on the PC (one-shot commands that finish on their own — NOT interactive TUIs, they hang here)
 1b. Pulling up an app, the way a human would: FIRST find_app(name) to search this PC (PATH, install folders, shortcuts) and get the real executable path. THEN launch_terminal_app with that found PATH (or the plain name if found on PATH). THEN verify it actually opened (computer ps or Get-Process via run_command) and report. Interactive terminal apps (hermes, opencode, python, vim...) open in their OWN new window via launch_terminal_app — never run_command for TUIs (they hang). Never guess paths, and never give up after one try: if find_app finds nothing, research_workaround for how it is installed/launched, then retry.
@@ -1223,7 +1223,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     if (!task) return { ok: false, error: 'delegate requires task/prompt.' };
     const childMessages = [{ role: 'system', content: SYSTEM_PROMPT + '\n\nYou are a focused sub-agent. Complete the delegated task and return a concise result. Use tools if needed.' }];
     try {
-      const result = await runSisterRequest(task, { messages: childMessages, localOnly, allowTools: true });
+      const result = await runSisterRequestInner(task, { messages: childMessages, localOnly, allowTools: true });
       return { ok: true, tool: 'delegate', task, result: String(result).slice(0, 12000) };
     } catch (e) {
       return { ok: false, error: e?.message || String(e), task };
@@ -1301,7 +1301,61 @@ export function salvageActionJson(text) {
   return null;
 }
 
-export async function runSisterRequest(input, { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'low', allowTools = true } = {}) {
+let activeJob = null;
+let jobTail = Promise.resolve();
+function jobsDir() { return join(STORE, 'jobs'); }
+function persistJob(job, status, note = '') {
+  try {
+    mkdirSync(jobsDir(), { recursive: true });
+    const file = join(jobsDir(), job.id + '.json');
+    const tmp = file + '.tmp';
+    writeFileSync(tmp, JSON.stringify({ id: job.id, input: String(job.input || '').slice(0, 2000), status, round: job.round || 0, lastTool: job.lastTool || '', startedAt: job.startedAt, updatedAt: new Date().toISOString(), note: String(note || '').slice(0, 500) }, null, 2), 'utf8');
+    renameSync(tmp, file);
+  } catch {}
+}
+async function runAsJob(input, fn) {
+  const id = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const prev = jobTail;
+  let release;
+  jobTail = new Promise(r => { release = r; });
+  await prev.catch(() => {});
+  const job = { id, input: String(input || '').slice(0, 300), round: 0, lastTool: '', startedAt: new Date().toISOString(), cancelRequested: false };
+  activeJob = job;
+  persistJob(job, 'running');
+  try {
+    const out = await fn(job);
+    persistJob(job, 'done', String(out || '').slice(0, 500));
+    return out;
+  } catch (e) {
+    persistJob(job, 'failed', String(e?.message || e).slice(0, 500));
+    throw e;
+  } finally {
+    if (activeJob === job) activeJob = null;
+    release();
+  }
+}
+export async function resumeInterruptedJobs() {
+  const resumed = [];
+  try {
+    const dir = jobsDir();
+    if (!existsSync(dir)) return resumed;
+    const files = readdirSync(dir).filter(f => f.endsWith('.json')).sort().slice(-3);
+    for (const f of files) {
+      let j;
+      try { j = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
+      if (j?.status !== 'running' || !j.input) continue;
+      persistJob({ id: j.id, input: j.input, startedAt: j.startedAt, round: j.round || 0, lastTool: j.lastTool || '' }, 'resumed');
+      runSisterRequest(j.input, { context: `Resumed after interruption (previous run reached round ${j.round || '?'}, last tool ${j.lastTool || 'none'}). Continue and finish the task.` })
+        .then(out => { try { console.log(`[job ${j.id} resumed and finished] ${String(out || '').slice(0, 200)}`); } catch {} })
+        .catch(() => {});
+      resumed.push(j.id);
+    }
+  } catch {}
+  return resumed;
+}
+
+async function runSisterRequestInner(input, opts = {}) {
+  const { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'low', allowTools = true, _job = null } = opts;
   const conversation = messages || [
     { role: 'system', content: context ? `${SYSTEM_PROMPT}\n\n${context}` : SYSTEM_PROMPT }
   ];
@@ -1346,8 +1400,15 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   let actionsRun = 0;
   let refusalRetried = false;
   let truncationRetried = false;
-  const maxRounds = 10;
+  let lastSig = '';
+  let stallCount = 0;
+  const maxRounds = Math.max(10, Number(process.env.NOVA_MAX_ROUNDS || 100) || 100);
   for (let round = 0; round < maxRounds; round++) {
+    if (_job) {
+      if (_job.cancelRequested) { persistJob(_job, 'cancelled'); return 'Job cancelled by the user.'; }
+      _job.round = round + 1;
+      persistJob(_job, 'running');
+    }
     const reply = await requestLLM(conversation, 4000);
     // Accept both ```action and ```json tool blocks (small local models often emit the latter).
     const actionMatches = [...reply.matchAll(/```(?:action|json)\s*([\s\S]*?)\s*```/g)]
@@ -1404,7 +1465,17 @@ export async function runSisterRequest(input, { messages, context = '', onAction
       await onAction(act);
       await onStep({ type: 'action', round: round + 1, tool: act.tool, input: act });
       actionsRun++;
-      const out = await executeAction(act, requestLLM, localFallbackActive);
+      if (_job) _job.lastTool = act.tool;
+      let out;
+      try { out = await executeAction(act, requestLLM, localFallbackActive); }
+      catch (e) { out = { ok: false, error: e?.message || String(e), tool: act.tool }; }
+      const sig = act.tool + '|' + String(out?.error || out?.summary || out?.msg || '').slice(0, 160);
+      if (sig === lastSig && out?.ok === false) stallCount++; else { stallCount = 0; lastSig = sig; }
+      if (stallCount >= 3) {
+        const msg = `Stopped after repeated failures (${act.tool}: ${String(out?.error || out?.summary || 'failed').slice(0, 300)}). Blocker is named here instead of looping forever — tell me another way to try it.`;
+        conversation.push({ role: 'assistant', content: msg });
+        return msg;
+      }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
@@ -1418,6 +1489,10 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   }
 
   throw new Error(`Sister reached the ${maxRounds}-round tool limit before returning a final answer.`);
+}
+
+export async function runSisterRequest(input, opts = {}) {
+  return runAsJob(input, (job) => runSisterRequestInner(input, { ...opts, _job: job }));
 }
 
 async function handlePhoneCommand(input) {
@@ -1785,6 +1860,23 @@ export async function handleInput(input, rl = null) {
       console.log(`Mode: ${session.converse ? 'chat — conversation only' : 'agent — commands/tools'}${session.converseLock ? ' (locked)' : ''}  ${D}|${R} switch with /chat or /agent`);
       return;
     }
+    if (cmd === 'stop' || cmd === 'cancel') {
+      if (activeJob) { activeJob.cancelRequested = true; console.log(`${YL}Stopping job ${activeJob.id} after this step…${R}`); }
+      else console.log(`${D}No active job.${R}`);
+      return;
+    }
+    if (cmd === 'jobs') {
+      try {
+        const dir = jobsDir();
+        const files = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).sort().slice(-8) : [];
+        if (!files.length && !activeJob) { console.log(`${D}No jobs yet.${R}`); return; }
+        for (const f of files) {
+          try { const j = JSON.parse(readFileSync(join(dir, f), 'utf8')); console.log(` ${j.id} [${j.status}] round ${j.round || 0}${j.lastTool ? ` · last: ${j.lastTool}` : ''} · ${String(j.input || '').slice(0, 80)}`); } catch {}
+        }
+        if (activeJob) console.log(` ${activeJob.id} [running now] round ${activeJob.round || 0} · ${String(activeJob.input || '').slice(0, 80)}`);
+      } catch (e) { console.log(`${RD}Jobs list failed: ${e.message}${R}`); }
+      return;
+    }
     if (cmd === 'models' || cmd === 'm') { await handleProviderCommand('provider models ' + rest, rl); return; }
     if (cmd === 'pick' || cmd === 'choose' || cmd === 'select') { await handleProviderCommand('provider pick ' + rest); return; }
     if (cmd === 'model' || cmd === 'use') { await handleProviderCommand('provider model ' + rest); return; }
@@ -1948,6 +2040,7 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
     return s ? (s.length > 110 ? s.slice(0, 110) + '…' : s) : '';
   };
   try {
+    if (activeJob) console.log(`${D}(queued behind ${activeJob.id} — /jobs to watch, /stop to cancel it)${R}`);
     const reply = await runSisterRequest(input, {
       messages: history,
       onAction: async act => {
@@ -2088,11 +2181,13 @@ ${CY}${B}  +--------------------------------------------------------------+
   // Cross-session memory: archive the previous session and speak the recap.
   const mind = SisterMind.beginSession({ label: 'nova-powers' });
   if (mind.recap) console.log(`${CY}${B}Memory${R}\n${mind.recap}\n`);
+  resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Resuming interrupted job(s): ${ids.join(', ')}${R}`); }).catch(() => {});
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: `${GR}You${R} › ` });
   rl.prompt();
 
-  rl.on('line', async (line) => {
+  rl.on('line', (line) => { handleLine(line).catch(() => {}); });
+  async function handleLine(line) {
     const input = line.trim();
     if (!input) { rl.prompt(); return; }
     if (input === 'exit' || input === 'quit') {
@@ -2100,10 +2195,9 @@ ${CY}${B}  +--------------------------------------------------------------+
       rl.close();
       process.exit(0);
     }
-
     await handleInput(input, rl);
     rl.prompt();
-  });
+  }
 
   rl.on('close', () => { SisterMind.endSession(); });
   process.on('SIGINT', () => { SisterMind.endSession(); process.exit(0); });

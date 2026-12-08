@@ -172,7 +172,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('NOVA_MCP_PORT must be a valid TCP port.');
   const entry = powerEntry();
   if (!existsSync(entry)) throw new Error(`Nova-Powers entry was not found at ${entry}.`);
-  const { runSisterRequest } = await import(pathToFileURL(entry).href);
+  const { runSisterRequest, resumeInterruptedJobs } = await import(pathToFileURL(entry).href);
   const token = getToken();
   const readOnlyToken = getReadOnlyToken();
   const healNow = async (why) => {
@@ -189,6 +189,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     } catch {}
   };
   await healNow('startup');
+  try { resumeInterruptedJobs?.().then(ids => { if (ids?.length && !quiet) process.stdout.write('[Nova-Powers MCP] Resumed interrupted job(s): ' + ids.join(', ') + '\n'); }).catch(() => {}); } catch {}
   const healTimer = setInterval(() => { healNow('periodic').catch(() => {}); }, 5 * 60 * 1000);
   healTimer.unref?.();
   const standaloneMcp = String(process.argv[1] || '').replace(/\\/g, '/').endsWith('nova-powers-mcp.mjs');
@@ -200,6 +201,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     });
   }
   let busy = false;
+  let jobQueueTail = Promise.resolve();
 
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`).pathname;
@@ -320,8 +322,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       const localOnly = typeof args.localOnly === 'boolean' ? args.localOnly : undefined;
       const mode = ['workshop','chat','phone_help'].includes(String(args.mode || '').toLowerCase()) ? String(args.mode).toLowerCase() : 'workshop';
       if (args.approved !== true) return approvalError(toolName);
-      if (busy) return reply({ isError: true, content: [{ type: 'text', text: 'Nova-Powers is already handling a task. Wait for it to finish, then try again.' }] });
-
+      const work = async () => {
       busy = true;
       if (!quiet) process.stdout.write(`[Nova-Powers MCP] Started one authenticated phone request (${mode}).\n`);
       const wantsStream = String(req.headers.accept || '').includes('text/event-stream');
@@ -375,6 +376,10 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
         busy = false;
         if (!quiet) process.stdout.write('[Nova-Powers MCP] Request finished.\n');
       }
+      };
+      const queued = jobQueueTail.then(work, work);
+      jobQueueTail = queued.catch(() => {});
+      return queued;
     }
 
     // Generic direct tool dispatch (full Nova-Powers capability surface)

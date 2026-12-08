@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -54,6 +54,28 @@ async function requireClean(root) {
   if (status.stdout) throw new Error('The working tree has uncommitted changes. Review and commit them before pushing.');
 }
 
+function githubToken() {
+  if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
+  if (process.env.GH_TOKEN) return process.env.GH_TOKEN;
+  try {
+    const c = JSON.parse(readFileSync(path.join(os.homedir(), '.nova-cli', 'config.json'), 'utf8'));
+    return c.GitHubToken || c.GithubToken || '';
+  } catch { return ''; }
+}
+
+async function githubApi(token, method, apiPath, body) {
+  const res = await fetch(`https://api.github.com${apiPath}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'nova-powers' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(30000),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text || '{}'); } catch {}
+  return { ok: res.ok, status: res.status, json, text };
+}
+
 export async function runNovaGitHub(act = {}) {
   const action = String(act.action || 'status').toLowerCase();
   try {
@@ -79,6 +101,24 @@ export async function runNovaGitHub(act = {}) {
       return { ok: true, repositories: JSON.parse(list.stdout || '[]') };
     }
 
+    if (action === 'visibility' || action === 'set-visibility') {
+      const slug = ghRepo(act.remote || act.repository || act.repo);
+      const token = githubToken();
+      if (!token) throw new Error('No GitHub token available (GitHubToken in ~/.nova-cli/config.json or GITHUB_TOKEN env).');
+      const want = String(act.visibility || '').toLowerCase();
+      const priv = want === 'private' || want === 'true' || act.private === true;
+      const r = await githubApi(token, 'PATCH', `/repos/${slug}`, { private: priv });
+      if (!r.ok) throw new Error(`Visibility change failed (${r.status}): ${JSON.stringify(r.json || r.text).slice(0, 300)}`);
+      return { ok: true, repository: slug, private: r.json?.private, visibility: r.json?.private ? 'private' : 'public' };
+    }
+    if (action === 'repo-info' || action === 'info') {
+      const slug = ghRepo(act.remote || act.repository || act.repo);
+      const token = githubToken();
+      if (!token) throw new Error('No GitHub token available (GitHubToken in ~/.nova-cli/config.json or GITHUB_TOKEN env).');
+      const r = await githubApi(token, 'GET', `/repos/${slug}`);
+      if (!r.ok) throw new Error(`Repo info failed (${r.status}): ${JSON.stringify(r.json || r.text).slice(0, 300)}`);
+      return { ok: true, repository: r.json?.full_name || slug, private: r.json?.private, visibility: r.json?.private ? 'private' : 'public', defaultBranch: r.json?.default_branch || '', description: r.json?.description || '' };
+    }
     const root = await repoRoot(act.repo);
     if (action === 'status' || action === 'inspect') {
       const [status, remote, branch, log, diff] = await Promise.all([
