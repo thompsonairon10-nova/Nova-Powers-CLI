@@ -328,6 +328,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
             "This request came from Nova (phone app) via authenticated MCP over the owner's private Tailscale network.",
             "Role: Nova-Powers is a PC MCP tool/workshop backend, not the user's assistant/chat endpoint. Nova remains the active assistant and should answer the user itself using your result.",
             "Do not ask to redirect messages or switch Nova's active model. The optional model arg only selects Nova-Powers' own PC-side model for this task.",
+            "Self-modification of Nova-Powers own source/settings at the owner's request is authorized (the approval gate on the call itself still applies).",
             'Use the same Nova-Powers config/model selection as terminal/UI (same OpenRouter/local model list). Omit model/localOnly to use the configured default.',
             modeText,
             'Shared memory/files are available on this PC under ~/.nova-cli (including shared_brain/memory files) and via memory tools. Use them when helpful.',
