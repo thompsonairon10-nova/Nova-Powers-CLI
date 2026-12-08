@@ -419,6 +419,62 @@ export function trimForContext(items, budgetTokens = CONTEXT_TOKEN_BUDGET) {
   return system ? [system, ...rest.slice(keepFrom)] : rest.slice(keepFrom);
 }
 
+async function summarizeTurns(turns, provider) {
+  const lines = turns.map(m => {
+    const c = String(m?.content ?? '');
+    const head = c.length > 1800 ? c.slice(0, 1800) + '...[truncated]' : c;
+    return `${m?.role || 'user'}: ${head}`;
+  });
+  const joined = lines.join('\n').slice(0, 60000);
+  const sumMessages = [
+    { role: 'system', content: 'Compress the following conversation/tool history into a faithful, compact summary. Preserve: names, numbers, URLs, file paths, decisions, completed actions and their outcomes, open tasks, and user preferences. Tool results: one line each (tool + outcome). Drop chit-chat and repeated content. Output ONLY the summary text.' },
+    { role: 'user', content: joined },
+  ];
+  const text = await callLLM(sumMessages, 2500, provider);
+  return String(text || '').trim();
+}
+
+// Compress instead of drop: when over budget, the oldest turns are
+// summarized (incrementally cached on the session) into one system block;
+// the newest turns always ride along verbatim.
+export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TOKEN_BUDGET) {
+  if (!Array.isArray(items) || !items.length) return items;
+  const est = (msg) => Math.ceil(String(msg?.content ?? '').length / 4) + 4;
+  let total = 0;
+  for (const msg of items) total += est(msg);
+  if (total <= budgetTokens) return items;
+  const hasSystem = items[0]?.role === 'system';
+  const system = hasSystem ? items[0] : null;
+  const rest = hasSystem ? items.slice(1) : items.slice();
+  let acc = system ? est(system) : 0;
+  let keepFrom = rest.length;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    acc += est(rest[i]);
+    if (acc > budgetTokens) { keepFrom = i + 1; break; }
+    if (i === 0) keepFrom = 0;
+  }
+  while (keepFrom > 0 && keepFrom < rest.length && rest[keepFrom].role !== 'user') keepFrom++;
+  if (keepFrom >= rest.length) keepFrom = Math.max(0, rest.length - 1);
+  const dropped = rest.slice(0, keepFrom);
+  const droppedTokens = dropped.reduce((a, m) => a + est(m), 0);
+  const plainTrim = () => (system ? [system, ...rest.slice(keepFrom)] : rest.slice(keepFrom));
+  if (!dropped.length || droppedTokens < 2000) return plainTrim();
+  try {
+    if (!session._ctxSummary || session._ctxSummary.upto > keepFrom) session._ctxSummary = { upto: 0, text: '' };
+    const st = session._ctxSummary;
+    if (keepFrom > st.upto) {
+      const chunk = await summarizeTurns(rest.slice(st.upto, keepFrom), provider);
+      if (chunk) st.text = (st.text ? st.text + '\n' + chunk : chunk).slice(-16000);
+      st.upto = keepFrom;
+    }
+    if (st.text) {
+      const summaryMsg = { role: 'system', content: `[Compressed earlier context — ${keepFrom} earlier message(s) summarized]\n${st.text}` };
+      return [...(system ? [system] : []), summaryMsg, ...rest.slice(keepFrom)];
+    }
+  } catch {}
+  return plainTrim();
+}
+
 async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'medium' } = {}) {
   if (localOnly) {
     const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
@@ -1026,10 +1082,10 @@ export async function runConversation(input) {
       .filter(turn => turn && typeof turn.text === 'string' && turn.text.trim())
       .map(turn => ({ role: turn.role === 'assistant' ? 'assistant' : 'user', content: turn.text }));
   } catch {}
-  const messages = trimForContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs]);
-  if (!historyMsgs.length) messages.push({ role: 'user', content: text });
   const localOnly = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
   const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
+  const messages = await fitContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'medium' });
+  if (!historyMsgs.length) messages.push({ role: 'user', content: text });
   let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'medium' });
   if (/\b(i (can'?t|cannot|am unable|won'?t be able to)|unable to (open|launch|run|execute|do)|do not have the (capability|ability)|no (capability|ability) to|as an ai\b[^.]*\b(can'?t|cannot|unable)|impossible to (open|launch|run|execute))\b/i.test(reply)) {
     try {
@@ -1059,7 +1115,7 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   const allowLocalFallback = session.localOnly !== false && !resolvedLocalOnly;
 
   const requestLLM = async (items, maxTokens) => {
-    const trimmedItems = trimForContext(items);
+    const trimmedItems = await fitContext(items, { localOnly: localFallbackActive, modelOverride: localFallbackActive ? localModel : orModel, level: resolvedLevel });
     if (localFallbackActive) return callLLM(trimmedItems, maxTokens, { localOnly: true, modelOverride: localModel, level: resolvedLevel });
     try { return await callLLM(trimmedItems, maxTokens, { localOnly: false, modelOverride: orModel, level: resolvedLevel }); }
     catch (error) {
