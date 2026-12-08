@@ -8,7 +8,8 @@ import { runSisterRequest } from './nova-powers.mjs';
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.NOVA_POWERS_UI_PORT || 17660);
 const sessions = new Map();
-let busy = false;
+let busyCount = 0;
+let queueTail = Promise.resolve();
 const respond = (res, status, body, type = 'application/json; charset=utf-8') => {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" });
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
@@ -32,7 +33,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && path === '/models-ui.js') return respond(res, 200, readFileSync(join(root, 'nova-powers-ui', 'models-ui.js')), 'text/javascript; charset=utf-8');
   if (req.method === 'GET' && path === '/preview.png') return respond(res, 200, readFileSync(join(root, 'nova-powers-ui', 'preview.png')), 'image/png');
-  if (req.method === 'GET' && path === '/api/status') return respond(res, 200, { ok: true, busy });
+  if (req.method === 'GET' && path === '/api/status') return respond(res, 200, { ok: true, busy: busyCount > 0 });
   if (req.method === 'GET' && path === '/api/models') {
     const configPath = join(process.env.USERPROFILE || '', '.nova-cli', 'config.json');
     let config = {}; try { config = JSON.parse(readFileSync(configPath, 'utf8')); } catch {}
@@ -77,23 +78,27 @@ const server = http.createServer(async (req, res) => {
     if (!record) return respond(res, 400, { error: 'Start a new chat session.' });
     const text = String(input.text || '').trim(), model = String(input.model || '').trim(), level = ['low','medium','high'].includes(input.level) ? input.level : 'medium';
     if (!text || text.length > 8000) return respond(res, 400, { error: 'Enter a message of up to 8,000 characters.' });
-    if (busy) return respond(res, 409, { error: 'Nova-Powers is finishing another request.' });
-    busy = true;
-    try {
-      const actions = [];
-      const steps = [];
-      const answer = await runSisterRequest(text, {
-        messages: record.messages || undefined,
-        model: model === 'local' ? '' : model,
-        localOnly: model === 'local',
-        level,
-        onConversation: conversation => { record.messages = conversation; },
-        onAction: async action => actions.push(String(action.tool || 'tool')),
-        onStep: async step => { steps.push(step); },
-      });
-      return respond(res, 200, { answer, actions, steps });
-    } catch(e) { return respond(res, 500, { error: e?.message || String(e), steps: [] }); }
-    finally { busy = false; }
+    const work = async () => {
+      busyCount++;
+      try {
+        const actions = [];
+        const steps = [];
+        const answer = await runSisterRequest(text, {
+          messages: record.messages || undefined,
+          model: model === 'local' ? '' : model,
+          localOnly: model === 'local',
+          level,
+          onConversation: conversation => { record.messages = conversation; },
+          onAction: async action => actions.push(String(action.tool || 'tool')),
+          onStep: async step => { steps.push(step); },
+        });
+        return respond(res, 200, { answer, actions, steps });
+      } catch(e) { return respond(res, 500, { error: e?.message || String(e), steps: [] }); }
+      finally { busyCount--; }
+    };
+    const queued = queueTail.then(work, work);
+    queueTail = queued.catch(() => {});
+    return queued;
   }
   respond(res, 404, { error: 'Not found.' });
 });
