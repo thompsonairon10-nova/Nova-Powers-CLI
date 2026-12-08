@@ -104,6 +104,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 export async function startNovaPowersUi() {
+  try {
+    const healMod = await import('./nova-self-heal.mjs');
+    const r = await healMod.NovaSelfHeal.startup();
+    if (!r.ok) for (const f of r.findings || []) await healMod.NovaSelfHeal.rollback(f.file).catch(() => {});
+  } catch {}
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid NOVA_POWERS_UI_PORT.');
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   return { server, url: `http://127.0.0.1:${port}/` };

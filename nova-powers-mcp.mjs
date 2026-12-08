@@ -174,6 +174,30 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
   const { runSisterRequest } = await import(pathToFileURL(entry).href);
   const token = getToken();
   const readOnlyToken = getReadOnlyToken();
+  const healNow = async (why) => {
+    try {
+      const healMod = await import(pathToFileURL(path.join(path.dirname(entry), 'nova-self-heal.mjs')).href);
+      const heal = healMod.NovaSelfHeal;
+      const r = await heal.startup();
+      if (!r.ok) {
+        for (const f of r.findings || []) {
+          const rb = await heal.rollback(f.file);
+          if (!quiet) process.stdout.write(`[Nova-Powers MCP] auto-heal (${why}): rolled back ${f.file} — ${JSON.stringify(rb).slice(0, 160)}\n`);
+        }
+      }
+    } catch {}
+  };
+  await healNow('startup');
+  const healTimer = setInterval(() => { healNow('periodic').catch(() => {}); }, 5 * 60 * 1000);
+  healTimer.unref?.();
+  const standaloneMcp = String(process.argv[1] || '').replace(/\\/g, '/').endsWith('nova-powers-mcp.mjs');
+  if (standaloneMcp) {
+    process.on('uncaughtException', async (err) => {
+      try { process.stderr.write(`[Nova-Powers MCP] uncaught: ${err?.message || err}\n`); } catch {}
+      await healNow('crash').catch(() => {});
+      process.exit(1);
+    });
+  }
   let busy = false;
 
   const server = http.createServer(async (req, res) => {
