@@ -1264,7 +1264,14 @@ export async function executeAction(act, requestLLM, localOnly) {
       walk(dir, 2);
       return hits;
     };
-    const has = (name) => { try { return spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0; } catch { return false; } };
+    const has = (name) => {
+      try { if (spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0) return true; } catch {}
+      if (String(name).toLowerCase() === 'go') {
+        const cand = join(process.env.LOCALAPPDATA || '', 'Programs', 'GoZip', 'go', 'bin', 'go.exe');
+        if (exists(cand)) { try { process.env.PATH = [dirname(cand), process.env.PATH || ''].join(';'); } catch {} return true; }
+      }
+      return false;
+    };
     // Auto-bootstrap a missing toolchain once (winget), then the caller retries.
     // winget IDs verified against winget database conventions; installs are
     // per-user silent and refresh PATH for subsequent where.exe checks via
@@ -1288,7 +1295,44 @@ export async function executeAction(act, requestLLM, localOnly) {
       maven: 'Apache.Maven',
       gradle: 'Gradle.Gradle',
     })[step] || '';
+    const ensureGoPortable = async () => {
+      // PRIMARY Go route: official portable ZIP into the user profile.
+      // The GoLang.Go MSI needs admin and can stall under a medium-integrity
+      // winget session (observed exit 1, orphan msiexec); the ZIP needs no
+      // elevation and was proven live (go1.27.4 windows/amd64).
+      const goDir = join(process.env.LOCALAPPDATA || '', 'Programs', 'GoZip');
+      const goExe = join(goDir, 'go', 'bin', 'go.exe');
+      if (exists(goExe)) {
+        try { process.env.PATH = [join(goDir, 'go', 'bin'), process.env.PATH || ''].join(';'); } catch {}
+        return has('go');
+      }
+      log('[compile] bootstrapping go via portable ZIP (per-user, no admin)...');
+      const zipUrl = 'https://go.dev/dl/go1.27.4.windows-amd64.zip';
+      const zipPath = join(process.env.TEMP || '', 'go1.27.4.windows-amd64.zip');
+      const dl = await runStep('go-download', `curl.exe -L --fail --silent --show-error --max-time 600 -o "${zipPath}" "${zipUrl}"`, targetDir, 660000);
+      if (!dl.ok && !exists(zipPath)) return false;
+      const ex = await runStep('go-unzip', `powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${goDir.replace(/'/g, "''")}' -Force"`, targetDir, 600000);
+      if (!ex.ok && !exists(goExe)) return false;
+      try {
+        const binDir = join(goDir, 'go', 'bin');
+        const cur = spawnSync('reg.exe', ['query', 'HKCU\Environment', '/v', 'Path'], { encoding: 'utf8', timeout: 15000 });
+        const mm = String(cur.stdout || '').match(/REG_EXPAND_SZ\s+(.+)/);
+        const curPath = mm ? mm[1].trim() : '';
+        const parts = curPath ? curPath.split(';').filter(Boolean) : [];
+        if (!parts.includes(binDir)) {
+          spawnSync('reg.exe', ['add', 'HKCU\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', [...parts, binDir].join(';'), '/f'], { encoding: 'utf8', timeout: 15000 });
+        }
+        process.env.PATH = [binDir, process.env.PATH || ''].join(';');
+      } catch {}
+      refreshPath();
+      return exists(goExe) && has('go');
+    };
     const ensureTool = async (step, probe) => {
+      if (step === 'go') {
+        if (has('go')) return true;
+        if (await ensureGoPortable()) return true;
+        // FALLBACK only: the MSI route (admin/UAC, can stall when unelevated).
+      }
       if (has(probe)) return true;
       if (step === 'cl') {
         const vs = ['C:\\Program Files\\Microsoft Visual Studio\\2022\\Community', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools'];

@@ -295,8 +295,7 @@ never leave the PC; consequential actions keep approval gates.
   Go, CMake/Ninja, MinGW, MSVC cl, javac/Maven, dotnet, Python/PyInstaller,
   npm) → verified artifact required. Missing toolchains auto-bootstrap once
   via winget (Go, Rust, WinLibs MinGW, VS BuildTools, .NET 8, Maven, Gradle)
-  with registry PATH refresh. Java + Python paths proven live; Go proven via
-  winget bootstrap.
+  with registry PATH refresh. Java + Python paths proven live; Go proven via the portable-ZIP bootstrap (winget MSI route stalled unelevated and was replaced).
 - **Codex bundle conflict resolved:** duplicate `llama-server` instances from
   `Documents\Codex\2026-11-15\new-chat\nova-runtime-bundle` (one wildcard +
   one loopback on :8081) plus the keepalive respawner were the collision.
