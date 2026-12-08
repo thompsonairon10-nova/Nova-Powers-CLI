@@ -928,6 +928,17 @@ export async function executeAction(act, requestLLM, localOnly) {
     if(action==='status')return await NovaSelfHeal.status();
     return await NovaSelfHeal.inspect(act.file);
   }
+  if (act.tool === 'set_model' || act.tool === 'set_default_model') {
+    const model = String(act.model || act.id || '').trim();
+    if (!model) return { ok: false, error: 'set_model needs a model id.' };
+    const provider = String(act.provider || '').toLowerCase();
+    saveSessionSelection({
+      provider: provider === 'local' ? 'local' : provider === 'openrouter' ? 'openrouter' : undefined,
+      model,
+      persist: act.persist === true || act.save === true,
+    });
+    return { ok: true, status: providerStatus() };
+  }
   if (act.tool === 'plan' || act.tool === 'todo') {
     const action = String(act.action || 'set').toLowerCase();
     if (action === 'get' || action === 'show') return { ok: true, plan: sessionPlan };
@@ -950,7 +961,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','set_model','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate' || act.tool === 'subtask') {
     const task = String(act.task || act.prompt || '').trim();
