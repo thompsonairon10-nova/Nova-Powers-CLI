@@ -545,7 +545,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands.
-NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
+NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
 1. run_command: Run any PowerShell, CMD, Bash command on the PC (one-shot commands that finish on their own — NOT interactive TUIs, they hang here)
 1b. Pulling up an app, the way a human would: FIRST find_app(name) to search this PC (PATH, install folders, shortcuts) and get the real executable path. THEN launch_terminal_app with that found PATH (or the plain name if found on PATH). THEN verify it actually opened (computer ps or Get-Process via run_command) and report. Interactive terminal apps (hermes, opencode, python, vim...) open in their OWN new window via launch_terminal_app — never run_command for TUIs (they hang). Never guess paths, and never give up after one try: if find_app finds nothing, research_workaround for how it is installed/launched, then retry.
@@ -1104,6 +1104,15 @@ export async function executeAction(act, requestLLM, localOnly) {
     tick().catch(() => {});
     return { ok: true, watching: id, repo: repoPath, intervalSec, note: 'Polling git fetch+status+upstream in this process while it stays open. Read changes with watch_repo action=events.' };
   }
+  if (act.tool === 'vault') {
+    const action = String(act.action || 'list').toLowerCase();
+    const name = act.name || act.key || '';
+    if (action === 'set' || action === 'store' || action === 'put') return SisterMind.vaultStore(name, act.value ?? act.secret ?? act.code ?? '');
+    if (action === 'get' || action === 'recall' || action === 'read') return SisterMind.vaultRecall(name);
+    if (action === 'list') return SisterMind.vaultList();
+    if (action === 'delete' || action === 'remove' || action === 'forget') return SisterMind.vaultDelete(name);
+    return { ok: false, error: `Unsupported vault action: ${act.action}` };
+  }
   if (act.tool === 'set_model' || act.tool === 'set_default_model') {
     const model = String(act.model || act.id || '').trim();
     if (!model) return { ok: false, error: 'set_model needs a model id.' };
@@ -1137,7 +1146,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','set_model','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate' || act.tool === 'subtask') {
     const task = String(act.task || act.prompt || '').trim();
@@ -1199,6 +1208,12 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   ];
   onConversation(conversation);
   conversation.push({ role: 'user', content: input });
+  try { SisterMind.ensureSession?.('nova-powers'); } catch {}
+  try {
+    const rawNow = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
+    const turnsNow = Array.isArray(rawNow?.turns) ? rawNow.turns : [];
+    if (String(turnsNow[turnsNow.length - 1]?.text || '') !== String(input)) SisterMind.recordTurn('user', input);
+  } catch {}
 
   const resolvedLocalOnly = typeof localOnly === 'boolean' ? localOnly : (session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly);
   const explicitModel = String(model || '').trim();
@@ -1233,6 +1248,7 @@ export async function runSisterRequest(input, { messages, context = '', onAction
     if (thought) await onStep({ type: 'thought', round: round + 1, text: thought.slice(0, 4000) });
     if (!allowTools && actionMatches.length) {
       conversation.push({ role: 'assistant', content: 'Plan mode held the proposed tool action. Switch to Build to run tools.' });
+      try { SisterMind.recordTurn('assistant', 'Plan mode held the proposed tool action. Switch to Build to run tools.'); } catch {}
       return 'Plan mode held the proposed tool action. Switch to Build to run tools.';
     }
     if (actionMatches.length === 0) {
@@ -1245,6 +1261,7 @@ export async function runSisterRequest(input, { messages, context = '', onAction
         continue;
       }
       conversation.push({ role: 'assistant', content: reply });
+      try { SisterMind.recordTurn('assistant', reply); } catch {}
       return reply;
     }
 

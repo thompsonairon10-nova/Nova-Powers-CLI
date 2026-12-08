@@ -14,12 +14,12 @@
  * read one memory rather than two.
  */
 import {
-  existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, readdirSync,
+  existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, readdirSync, renameSync,
 } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 
 const STORE = process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli');
 const MEM = join(STORE, 'memory');
@@ -31,6 +31,8 @@ const CURRENT = join(MEM, 'current-session.json');
 const LAST = join(MEM, 'last-session.json');
 const SESSIONS = join(MEM, 'sessions.jsonl');
 const FACTS = join(MEM, 'facts.json');
+const VAULT_FILE = join(MEM, 'vault.json');
+const VAULT_KEY_FILE = join(STORE, '.vault-key');
 const NOTE_INDEX = join(NOTES, 'index.json');
 const SHARED = join(BRAIN, 'shared-memory.json');
 const MAX_TURNS = 5000; // full session log kept on disk; token budget trims only what is sent to the model
@@ -43,7 +45,9 @@ function readJson(file, fallback) {
 }
 function writeJson(file, value) {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(value, null, 2), 'utf8');
+  const tmp = file + '.tmp';
+  writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  renameSync(tmp, file);
 }
 function clean(text, max = MAX_TURN_CHARS) {
   const s = String(text ?? '').replace(/\r\n/g, '\n').trim();
@@ -403,8 +407,82 @@ function liveSession() {
   return { ok: true, output: `Session ${s.id} · ${s.turns?.length || 0} turns · started ${s.startedISO}` };
 }
 
+// ---------- vault: encrypted-at-rest codes/secrets (AES-256-GCM) ----------
+// The key lives in its own 600-mode file beside the vault; the vault file
+// alone (copied/shared) reveals nothing. Entries survive restarts and
+// shutdowns — every write is atomic via writeJson above.
+
+function vaultKey() {
+  let key = null;
+  try { const raw = readFileSync(VAULT_KEY_FILE, 'utf8').trim(); if (raw) key = Buffer.from(raw, 'base64'); } catch {}
+  if (!key || key.length !== 32) {
+    key = randomBytes(32);
+    writeFileSync(VAULT_KEY_FILE, key.toString('base64') + '\n', { mode: 0o600 });
+  }
+  return key;
+}
+
+function vaultRead() {
+  const v = readJson(VAULT_FILE, null);
+  return v && v.entries && typeof v.entries === 'object' ? v : { version: 1, entries: {} };
+}
+
+function vaultStore(name, secret) {
+  const n = String(name || '').trim().toLowerCase();
+  const s = String(secret ?? '');
+  if (!n) return { ok: false, error: 'vault store needs a name.' };
+  if (!s) return { ok: false, error: 'vault store needs a value.' };
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', vaultKey(), iv);
+  cipher.setAAD(Buffer.from(n, 'utf8'));
+  const data = Buffer.concat([cipher.update(s, 'utf8'), cipher.final()]);
+  const v = vaultRead();
+  v.entries[n] = { iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64'), ts: nowISO() };
+  writeJson(VAULT_FILE, v);
+  return { ok: true, name: n, output: `Stored in vault as "${n}" (encrypted at rest, survives restarts).` };
+}
+
+function vaultRecall(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return { ok: false, error: 'vault recall needs a name.' };
+  const e = vaultRead().entries[n];
+  if (!e) return { ok: false, error: `No vault entry named "${n}".` };
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(e.iv, 'base64'));
+    decipher.setAAD(Buffer.from(n, 'utf8'));
+    decipher.setAuthTag(Buffer.from(e.tag, 'base64'));
+    const value = Buffer.concat([decipher.update(Buffer.from(e.data, 'base64')), decipher.final()]).toString('utf8');
+    return { ok: true, name: n, value };
+  } catch {
+    return { ok: false, error: 'Vault entry could not be decrypted (key changed or file damaged).' };
+  }
+}
+
+function vaultList() {
+  const names = Object.keys(vaultRead().entries).sort();
+  return { ok: true, names, output: names.length ? `Vault entries: ${names.join(', ')}` : 'Vault is empty.' };
+}
+
+function vaultDelete(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return { ok: false, error: 'vault delete needs a name.' };
+  const v = vaultRead();
+  if (!v.entries[n]) return { ok: false, error: `No vault entry named "${n}".` };
+  delete v.entries[n];
+  writeJson(VAULT_FILE, v);
+  return { ok: true, name: n, output: `Deleted vault entry "${n}".` };
+}
+
+/** Guarantee a live session exists (MCP/one-shot paths never call beginSession). */
+function ensureSession(label = '') {
+  const existing = sessionRead();
+  if (existing && Array.isArray(existing.turns)) return { ok: true, existed: true, sessionId: existing.id };
+  return beginSession({ label });
+}
+
 export const SisterMind = {
-  beginSession, recordTurn, endSession, recap, liveSession,
+  beginSession, recordTurn, endSession, recap, liveSession, ensureSession,
+  vaultStore, vaultRecall, vaultList, vaultDelete,
   remember, recall, forget, search,
   note, notes, readNote,
   digest, syncToPhone, importFromPhone, stats,
