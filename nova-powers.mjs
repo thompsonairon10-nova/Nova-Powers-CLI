@@ -442,7 +442,12 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   const est = (msg) => Math.ceil(String(msg?.content ?? '').length / 4) + 4;
   let total = 0;
   for (const msg of items) total += est(msg);
-  if (total <= budgetTokens) return items;
+  // Soft window: compress down to ~100k tokens of recent turns (fast calls);
+  // the 980k budget above remains the hard ceiling if a single turn is huge.
+  const SOFT_WINDOW = Math.max(16000, Number(process.env.NOVA_CONTEXT_SOFT_TOKENS || 100000) || 100000);
+  const effectiveBudget = Math.min(budgetTokens, SOFT_WINDOW);
+  if (total <= effectiveBudget) return items;
+  budgetTokens = effectiveBudget;
   const hasSystem = items[0]?.role === 'system';
   const system = hasSystem ? items[0] : null;
   const rest = hasSystem ? items.slice(1) : items.slice();
@@ -482,6 +487,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(600000),
       // Local Qwen3.5 via llama-server: disable thinking or it burns the token budget on reasoning and returns empty content.
       body: JSON.stringify({ model, messages, max_tokens: maxTokens, chat_template_kwargs: { enable_thinking: false } }),
     });
@@ -520,6 +526,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
           'X-Title': 'Nova Powers CLI',
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(120000),
       });
       if (!res.ok) throw new Error(`OpenRouter request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
       const data = await res.json();
