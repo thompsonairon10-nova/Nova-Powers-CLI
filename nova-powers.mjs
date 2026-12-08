@@ -50,7 +50,7 @@ const session = {
   model: '',       // generic session override (active provider)
   localModel: '',  // session override for local provider
   orModel: '',     // session override for OpenRouter provider
-  level: 'medium',
+  level: 'low',
   provider: '',
   apiBaseOverride: '', // runtime-only, never persisted
   apiKeyOverride: '',  // runtime-only, never persisted
@@ -120,7 +120,7 @@ export function providerStatus() {
 function printProviderStatus(prefix = 'Provider') {
   const s = providerStatus();
   const keyNote = s.provider === 'openrouter' ? `  ${D}|${R} apiKey=${s.hasApiKey ? `set (${s.keySource})` : 'missing'}` : '';
-  const levelNote = s.provider === 'openrouter' ? `  ${D}|${R} level=${session.level || 'medium'}` : '';
+  const levelNote = s.provider === 'openrouter' ? `  ${D}|${R} level=${session.level || 'low'}` : '';
   console.log(`${CY}${prefix}:${R} ${s.provider}  ${D}|${R} model=${s.model}  ${D}|${R} base=${s.base}${keyNote}${levelNote}`);
   if (s.provider === 'openrouter' && s.fallbacks?.length) console.log(`${D}  fallbacks if default fails:${R} ${s.fallbacks.join(' → ')}`);
 }
@@ -481,7 +481,7 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   return plainTrim();
 }
 
-async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'medium' } = {}) {
+async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low' } = {}) {
   if (localOnly) {
     const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
     const model = modelOverride || process.env.NOVA_LOCAL_MODEL || cfg.LocalModel || 'qwen3.5:4b';
@@ -517,7 +517,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
     const attemptModel = chain[attempt];
     try {
       const payload = { model: attemptModel, messages, max_tokens: maxTokens };
-      if (effort && effort !== 'medium') payload.reasoning = { effort };
+      if (effort) payload.reasoning = { effort };
       const res = await fetch(`${base}/chat/completions`, {
         method: 'POST',
         headers: {
@@ -1188,14 +1188,14 @@ export async function runConversation(input) {
   } catch {}
   const localOnly = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
   const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
-  const messages = await fitContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'medium' });
+  const messages = await fitContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
   if (!historyMsgs.length) messages.push({ role: 'user', content: text });
-  let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'medium' });
+  let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low' });
   if (/\b(i (can'?t|cannot|am unable|won'?t be able to)|unable to (open|launch|run|execute|do)|do not have the (capability|ability)|no (capability|ability) to|as an ai\b[^.]*\b(can'?t|cannot|unable)|impossible to (open|launch|run|execute))\b/i.test(reply)) {
     try {
       messages.push({ role: 'assistant', content: reply });
       messages.push({ role: 'system', content: 'Never claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly offering that path: type /agent and ask again (or ask again with pull up/open/run phrasing and it auto-switches for that one request). Do not say you lack capability, and never just say no.' });
-      reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'medium' });
+      reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low' });
     } catch {}
   }
   try { SisterMind.recordTurn('assistant', reply); } catch {}
@@ -1231,7 +1231,7 @@ export function salvageActionJson(text) {
   return null;
 }
 
-export async function runSisterRequest(input, { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'medium', allowTools = true } = {}) {
+export async function runSisterRequest(input, { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'low', allowTools = true } = {}) {
   const conversation = messages || [
     { role: 'system', content: context ? `${SYSTEM_PROMPT}\n\n${context}` : SYSTEM_PROMPT }
   ];
@@ -1248,7 +1248,7 @@ export async function runSisterRequest(input, { messages, context = '', onAction
   const explicitModel = String(model || '').trim();
   const orModel = explicitModel || session.orModel || session.model || '';
   const localModel = explicitModel || session.localModel || (session.provider === 'local' ? session.model : '') || '';
-  const resolvedLevel = String(level || session.level || 'medium').trim().toLowerCase();
+  const resolvedLevel = String(level || session.level || 'low').trim().toLowerCase();
   let localFallbackActive = resolvedLocalOnly;
   // If the user explicitly selected OpenRouter, do not silently fall back to local.
   const allowLocalFallback = session.localOnly !== false && !resolvedLocalOnly;

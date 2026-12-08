@@ -64,7 +64,7 @@
   panel.append(head, provRow, picksRow, row2, list, more);
   prompt.before(panel);
 
-  let models = [], localName = 'local model', selected = 'openrouter/free', level = 'medium', mode = 'openrouter', serverPicks = [];
+  let models = [], localName = 'local model', selected = 'openrouter/free', level = 'low', mode = 'openrouter', serverPicks = [];
 
   function rowBtn(mainText, badges, subText, sel) {
     const b = document.createElement('button');
@@ -110,7 +110,7 @@
         mode = 'openrouter';
         selected = p.id;
         const m = models.find(x => x.id === selected);
-        if (m && m.level) level = m.level;
+        /* keep chosen level (default low) */
         renderAll();
       };
       picksRow.append(b);
@@ -141,10 +141,10 @@
       if (m.isFree) badges.push('FREE');
       if (m.recommended) badges.push('★ recommended');
       const ctx = m.context ? (' | ' + Math.round(m.context / 1024) + 'k context') : '';
-      const b = rowBtn(m.name || m.id, badges, m.id + ' | ' + (m.level || 'medium') + ' thinking' + ctx, sel);
+      const b = rowBtn(m.name || m.id, badges, m.id + ' | ' + (m.level || 'low') + ' thinking' + ctx, sel);
       b.onclick = () => {
         selected = m.id;
-        if (m.level) level = m.level;
+        /* keep chosen level (default low) */
         renderAll();
       };
       list.append(b);
@@ -174,7 +174,7 @@
     serverPicks = d.picks || [];
     renderAll();
   }).catch(e => {
-    models = [{ id: 'openrouter/free', name: 'OpenRouter Free Router', isFree: true, level: 'medium', context: 0 }];
+    models = [{ id: 'openrouter/free', name: 'OpenRouter Free Router', isFree: true, level: 'low', context: 0 }];
     renderAll();
     const state = document.querySelector('#state');
     if (state) state.textContent = e.message;

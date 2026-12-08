@@ -323,7 +323,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
         const text = await runSisterRequest(task, {
           localOnly,
           model,
-          level: level || 'medium',
+          level: level || 'low',
           context: [
             "This request came from Nova (phone app) via authenticated MCP over the owner's private Tailscale network.",
             "Role: Nova-Powers is a PC MCP tool/workshop backend, not the user's assistant/chat endpoint. Nova remains the active assistant and should answer the user itself using your result.",

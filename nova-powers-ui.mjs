@@ -48,7 +48,7 @@ const server = http.createServer(async (req, res) => {
         for (const model of Array.isArray(data.data) ? data.data : []) {
           if (typeof model.id === 'string' && model.id) {
             const label = `${model.id} ${model.name || ''}`.toLowerCase();
-            const level = /\b(nano|mini|flash|lite|small|\d+b)\b/.test(label) ? 'low' : /\b(pro|max|opus|ultra|70b|100b|405b|reasoner)\b/.test(label) ? 'high' : 'medium';
+            const level = 'low'; // all OpenRouter reasoning levels default to low (owner setting)
             const prompt = Number(model?.pricing?.prompt || 0);
             const completion = Number(model?.pricing?.completion || 0);
             const isFree = /:free($|\/|\?|#)/i.test(model.id) || (prompt === 0 && completion === 0);
@@ -76,7 +76,7 @@ const server = http.createServer(async (req, res) => {
     let input; try { input = await bodyOf(req); } catch(e) { return respond(res, 400, { error: e.message }); }
     const record = session(input.sessionId);
     if (!record) return respond(res, 400, { error: 'Start a new chat session.' });
-    const text = String(input.text || '').trim(), model = String(input.model || '').trim(), level = ['low','medium','high'].includes(input.level) ? input.level : 'medium';
+    const text = String(input.text || '').trim(), model = String(input.model || '').trim(), level = ['low','medium','high'].includes(input.level) ? input.level : 'low';
     if (!text || text.length > 8000) return respond(res, 400, { error: 'Enter a message of up to 8,000 characters.' });
     const work = async () => {
       busyCount++;
