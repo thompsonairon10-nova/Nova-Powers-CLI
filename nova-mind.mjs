@@ -35,7 +35,7 @@ const VAULT_FILE = join(MEM, 'vault.json');
 const VAULT_KEY_FILE = join(STORE, '.vault-key');
 const NOTE_INDEX = join(NOTES, 'index.json');
 const SHARED = join(BRAIN, 'shared-memory.json');
-const MAX_TURNS = 5000; // full session log kept on disk; token budget trims only what is sent to the model
+const MAX_TURNS = 100000; // full session log kept on disk; token budget trims only what is sent to the model
 const MAX_TURN_CHARS = 4000;
 
 const nowISO = () => new Date().toISOString();

@@ -544,7 +544,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
 }
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
-IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands.
+IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands. Keep each action compact: for long scripts write a .ps1/.mjs file with write_file first, then run_command it — a huge inline action gets truncated and never executes. For repo checks: first find git repos (folders containing .git under ~/NovaCLI), then git status/log in each with the git tool (cwd set), then verify with each repo own test/build command — never dump giant home-directory listings.
 NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
 1. run_command: Run any PowerShell, CMD, Bash command on the PC (one-shot commands that finish on their own — NOT interactive TUIs, they hang here)
@@ -1182,7 +1182,7 @@ export async function runConversation(input) {
   try {
     const raw = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
     const turns = Array.isArray(raw?.turns) ? raw.turns : [];
-    historyMsgs = turns.slice(-500)
+    historyMsgs = turns.slice(-100000)
       .filter(turn => turn && typeof turn.text === 'string' && turn.text.trim())
       .map(turn => ({ role: turn.role === 'assistant' ? 'assistant' : 'user', content: turn.text }));
   } catch {}
@@ -1200,6 +1200,35 @@ export async function runConversation(input) {
   }
   try { SisterMind.recordTurn('assistant', reply); } catch {}
   return reply;
+}
+
+export function salvageActionJson(text) {
+  let s = String(text || '').trim();
+  s = s.replace(/```[\s\S]*$/, '').trim();
+  const start = s.indexOf('{');
+  if (start < 0) return null;
+  s = s.slice(start);
+  const tries = [s, s.replace(/\\(?![\"\\/bfnrtu])/g, '\\\\')];
+  for (const cand of tries) {
+    try { const v = JSON.parse(cand); if (v && typeof v === 'object' && 'tool' in v) return v; } catch {}
+  }
+  let inStr = false, esc = false;
+  const stack = [];
+  for (const ch of s) {
+    if (esc) { esc = false; continue; }
+    if (ch === '\\') { if (inStr) esc = true; continue; }
+    if (ch === '"') { inStr = !inStr; continue; }
+    if (!inStr) {
+      if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+      else if (ch === '}' || ch === ']') stack.pop();
+    }
+  }
+  const closers = [...stack].reverse().join('');
+  const base = s + (inStr ? '"' : '') + closers;
+  for (const cand of [base.replace(/\\(?![\"\\/bfnrtu])/g, '\\\\'), base]) {
+    try { const v = JSON.parse(cand); if (v && typeof v === 'object' && 'tool' in v) return v; } catch {}
+  }
+  return null;
 }
 
 export async function runSisterRequest(input, { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'medium', allowTools = true } = {}) {
@@ -1238,14 +1267,30 @@ export async function runSisterRequest(input, { messages, context = '', onAction
 
   let actionsRun = 0;
   let refusalRetried = false;
+  let truncationRetried = false;
   const maxRounds = 10;
   for (let round = 0; round < maxRounds; round++) {
-    const reply = await requestLLM(conversation);
+    const reply = await requestLLM(conversation, 4000);
     // Accept both ```action and ```json tool blocks (small local models often emit the latter).
     const actionMatches = [...reply.matchAll(/```(?:action|json)\s*([\s\S]*?)\s*```/g)]
       .filter(m => { try { return 'tool' in JSON.parse(m[1]); } catch { return /"tool"\s*:/.test(m[1]); } });
     const thought = String(reply || '').replace(/```(?:action|json)[\s\S]*?```/g, '').trim();
     if (thought) await onStep({ type: 'thought', round: round + 1, text: thought.slice(0, 4000) });
+    if (allowTools && actionMatches.length === 0) {
+      const openFence = String(reply || '').match(/```(?:action|json)\s*([\s\S]*)$/);
+      if (openFence) {
+        const salvaged = salvageActionJson(openFence[1]);
+        if (salvaged?.tool) {
+          actionMatches.push({ 1: JSON.stringify(salvaged) });
+        } else if (!truncationRetried) {
+          truncationRetried = true;
+          conversation.push({ role: 'assistant', content: reply });
+          conversation.push({ role: 'system', content: 'Your last action block was truncated or invalid and did NOT run. Resend it much shorter: for long scripts use write_file to create the script file first, then a short run_command. Emit ONE complete action block that fits.' });
+          conversation.push({ role: 'user', content: input });
+          continue;
+        }
+      }
+    }
     if (!allowTools && actionMatches.length) {
       conversation.push({ role: 'assistant', content: 'Plan mode held the proposed tool action. Switch to Build to run tools.' });
       try { SisterMind.recordTurn('assistant', 'Plan mode held the proposed tool action. Switch to Build to run tools.'); } catch {}
