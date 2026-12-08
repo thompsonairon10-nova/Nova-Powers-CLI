@@ -7,7 +7,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  */
 import { createInterface } from 'node:readline';
 import { execFile } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SisterTools } from './nova-tools.mjs';
@@ -42,6 +42,7 @@ function saveConfig(next) {
 const cfg = loadConfig();
 
 const sessionPlan = { goal: '', steps: [] };
+const repoWatchers = new Map(); // watch_repo background pollers (this process lifetime)
 const sessionDebug = { last: null, notes: [] };
 
 const session = {
@@ -544,7 +545,7 @@ async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOve
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands.
-NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal.
+NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
 1. run_command: Run any PowerShell, CMD, Bash command on the PC (one-shot commands that finish on their own — NOT interactive TUIs, they hang here)
 1b. Pulling up an app, the way a human would: FIRST find_app(name) to search this PC (PATH, install folders, shortcuts) and get the real executable path. THEN launch_terminal_app with that found PATH (or the plain name if found on PATH). THEN verify it actually opened (computer ps or Get-Process via run_command) and report. Interactive terminal apps (hermes, opencode, python, vim...) open in their OWN new window via launch_terminal_app — never run_command for TUIs (they hang). Never guess paths, and never give up after one try: if find_app finds nothing, research_workaround for how it is installed/launched, then retry.
@@ -1016,6 +1017,93 @@ export async function executeAction(act, requestLLM, localOnly) {
     if(action==='status')return await NovaSelfHeal.status();
     return await NovaSelfHeal.inspect(act.file);
   }
+  if (act.tool === 'install_repo' || act.tool === 'clone_repo') {
+    const slugRaw = String(act.url || act.remote || act.repo || act.repository || '').trim();
+    const slugMatch = slugRaw.match(/^(?:https:\/\/github\.com\/|git@github\.com:)?([^/\s:]+\/[^/\s]+?)(?:\.git)?\/?$/i);
+    if (!slugMatch || slugMatch[1].includes('..')) return { ok: false, error: 'install_repo needs a GitHub owner/name or a github.com URL.' };
+    const slug = slugMatch[1];
+    const repoName = slug.split('/')[1];
+    const dirRaw = String(act.dir || act.path || '').trim();
+    const dest = dirRaw || join(process.env.USERPROFILE || '', 'NovaCLI', 'repos', repoName);
+    const parent = dirname(dest);
+    if (existsSync(dest)) {
+      const st = await SisterTools.git(['status', '--porcelain'], { cwd: dest, timeout: 20000 });
+      return { ok: false, exists: true, error: `Destination already exists: ${dest}`, clean: st.ok && !String(st.output || '').trim() };
+    }
+    try { mkdirSync(parent, { recursive: true }); } catch {}
+    const cloned = await SisterTools.git(['clone', `https://github.com/${slug}.git`, dest], { cwd: parent, timeout: act.timeout || 600000 });
+    if (!cloned.ok) return { ok: false, slug, dest, error: String(cloned.output || 'git clone failed').slice(-1500) };
+    let installed = 'skipped';
+    const mode = String(act.install || 'auto').toLowerCase();
+    if (mode !== 'none' && mode !== 'skip') {
+      const hasPkg = existsSync(join(dest, 'package.json'));
+      const hasReq = existsSync(join(dest, 'requirements.txt'));
+      if (mode === 'npm' || (mode === 'auto' && hasPkg)) {
+        const r = await SisterTools.run_command('npm install', { cwd: dest, timeout: act.timeout || 900000 });
+        installed = r.ok ? 'npm' : 'npm-failed';
+        if (!r.ok) return { ok: false, slug, dest, installed, error: String(r.stderr || r.output || 'npm install failed').slice(-1500) };
+      } else if (mode === 'pip' || (mode === 'auto' && hasReq)) {
+        const r = await SisterTools.run_command('python -m pip install -r requirements.txt', { cwd: dest, timeout: act.timeout || 900000 });
+        installed = r.ok ? 'pip' : 'pip-failed';
+        if (!r.ok) return { ok: false, slug, dest, installed, error: String(r.stderr || r.output || 'pip install failed').slice(-1500) };
+      } else {
+        installed = 'none-detected';
+      }
+    }
+    return { ok: true, slug, dest, installed, note: 'Cloned' + (installed.startsWith('npm') || installed === 'pip' ? ' and dependencies installed' : '') + '. Verify with the repo own test/build command before claiming it works.' };
+  }
+  if (act.tool === 'watch_repo' || act.tool === 'repo_watch' || act.tool === 'repo_events') {
+    const repoPath = String(act.repo || act.path || act.cwd || '.').trim();
+    const id = String(act.id || repoPath).trim() || repoPath;
+    const action = act.tool === 'repo_events' ? 'events' : String(act.action || 'start').toLowerCase();
+    if (action === 'stop') {
+      const w = repoWatchers.get(id);
+      if (!w) return { ok: false, error: `No watcher '${id}'.` };
+      clearInterval(w.timer);
+      repoWatchers.delete(id);
+      return { ok: true, stopped: id, events: w.events.length };
+    }
+    if (action === 'list') {
+      return { ok: true, watchers: [...repoWatchers.values()].map(w => ({ id: w.id, repo: w.repo, intervalSec: w.intervalSec, events: w.events.length, startedAt: w.startedAt })) };
+    }
+    if (action === 'events' || action === 'status') {
+      const w = repoWatchers.get(id) || [...repoWatchers.values()].find(x => x.repo === repoPath);
+      if (!w) return { ok: false, error: `No watcher for '${id}'. Start one with watch_repo action=start.` };
+      return { ok: true, id: w.id, repo: w.repo, intervalSec: w.intervalSec, events: w.events.slice(-50) };
+    }
+    if (repoWatchers.has(id)) return { ok: false, error: `Watcher '${id}' is already running.` };
+    const intervalSec = Math.min(3600, Math.max(10, Number(act.intervalSec || act.interval || 60) || 60));
+    const w = { id, repo: repoPath, intervalSec, events: [], lastSig: null, startedAt: new Date().toISOString(), timer: null };
+    repoWatchers.set(id, w);
+    const tick = async () => {
+      try {
+        await SisterTools.git(['fetch', '--quiet'], { cwd: repoPath, timeout: 60000 });
+        const headR = await SisterTools.git(['rev-parse', 'HEAD'], { cwd: repoPath, timeout: 15000 });
+        const upR = await SisterTools.git(['rev-parse', '@{upstream}'], { cwd: repoPath, timeout: 15000 });
+        const stR = await SisterTools.git(['status', '--porcelain'], { cwd: repoPath, timeout: 15000 });
+        const head = headR.ok ? String(headR.output || '').trim().slice(0, 12) : '';
+        const upstream = upR.ok ? String(upR.output || '').trim().slice(0, 12) : '';
+        const dirty = stR.ok ? String(stR.output || '').split('\n').filter(Boolean).length : -1;
+        let ahead = null, behind = null;
+        if (head && upstream) {
+          const aR = await SisterTools.git(['rev-list', '--count', `${upstream}..HEAD`], { cwd: repoPath, timeout: 15000 });
+          const bR = await SisterTools.git(['rev-list', '--count', `HEAD..${upstream}`], { cwd: repoPath, timeout: 15000 });
+          ahead = aR.ok ? Number(String(aR.output || '').trim()) : null;
+          behind = bR.ok ? Number(String(bR.output || '').trim()) : null;
+        }
+        const sig = `${head}|${upstream}|${dirty}|${ahead}|${behind}`;
+        if (w.lastSig !== null && sig !== w.lastSig) {
+          w.events.push({ ts: new Date().toISOString(), head, upstream, dirtyFiles: dirty, ahead, behind });
+          if (w.events.length > 200) w.events = w.events.slice(-200);
+        }
+        w.lastSig = sig;
+      } catch {}
+    };
+    w.timer = setInterval(() => { tick().catch(() => {}); }, intervalSec * 1000);
+    try { w.timer.unref?.(); } catch {}
+    tick().catch(() => {});
+    return { ok: true, watching: id, repo: repoPath, intervalSec, note: 'Polling git fetch+status+upstream in this process while it stays open. Read changes with watch_repo action=events.' };
+  }
   if (act.tool === 'set_model' || act.tool === 'set_default_model') {
     const model = String(act.model || act.id || '').trim();
     if (!model) return { ok: false, error: 'set_model needs a model id.' };
@@ -1049,7 +1137,7 @@ export async function executeAction(act, requestLLM, localOnly) {
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','set_model','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','set_model','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate' || act.tool === 'subtask') {
     const task = String(act.task || act.prompt || '').trim();
