@@ -75,11 +75,22 @@ Remove-Item "$env:USERPROFILE\.nova-cli\nova-elevated-runtime.on" -Force
 
 | | |
 |---|---|
-| Version | **226** / `15.5.134` |
+| Version | **227** / `15.5.135` (current; replaces 226) |
 | Size | 21,672,144 bytes |
-| SHA-256 | `f6e32ca735cb5d34b564af955697aae20c177cfa7aa6b881b77241cd55de03a7` |
+| SHA-256 | `d2c9b9b7816757ef57dbb94f9a3e38f565fc0c53081da2c9bd27febe42fffcc5` |
 | URL | `https://desktop-tsl2l30.tail90a916.ts.net:8443/Nova-parity-dev.apk` |
 | Signer | v2/v3 valid; SHA-256 `0602b9af6ecedfcafbe6f2b84d0d7e45c333c6e1ef5a7057d6308b631c8d389b` |
+
+What changed in 227: the Sister turn gate no longer refuses and drops an
+arriving `Sister ...` ask while a Sister run is live. It queues the ask in
+arrival order (bounded at 10) and starts it automatically when the current
+run settles; Stop clears the queue and says how many were dropped. The old
+build posted a notice and then lost the request. Source commit
+`403b981` in `thompsonairon10-nova/nova` (`main`).
+
+Superseded build: **226** / `15.5.134`,
+SHA-256 `f6e32ca735cb5d34b564af955697aae20c177cfa7aa6b881b77241cd55de03a7`
+(21,672,144 bytes, same URL).
 
 The phone fetches through `nova_update` (`mode=fetch`), verifies the staged
 file from itself, then offers the installer; the final install tap is the
