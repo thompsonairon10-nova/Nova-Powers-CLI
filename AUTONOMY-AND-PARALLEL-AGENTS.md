@@ -12,6 +12,7 @@ This is the owner's requested behavior for Sister on the PC. It is a requirement
 8. **Human handoff at a real wall.** A login, permission, sensitive approval, or unclear decision pauses the affected action and explains what the owner needs to do. Other safe jobs may continue. After handback, Sister reads the current state before resuming.
 9. **Crash-safe memory.** Sister keeps durable records of conversations, goals, decisions, learned facts with their sources, active jobs, worker assignments, completed actions, and verification evidence. A crash or restart must not erase them. Before resuming, she reloads the records, checks the real PC state, and continues from the last verified action.
 10. **Memory quality and control.** Sister distinguishes durable facts from guesses and temporary task context; records provenance and timestamps; updates or corrects stale facts; and lets the owner inspect, search, edit, export, and delete memories. Secrets stay in protected PC configuration rather than conversational memory or sync outputs.
+11. **Memory across new sessions.** Starting a new terminal or UI chat must not erase Sister's durable knowledge, active goals, or unfinished jobs. She loads a concise, relevant recap and can retrieve the underlying records when needed. Separate chats keep their own conversation history while sharing the same approved long-term memory; she must not confuse one chat's temporary context with another's.
 
 ## Acceptance checks
 
@@ -23,5 +24,6 @@ This is the owner's requested behavior for Sister on the PC. It is a requirement
 - Confirm that credentials remain on the PC and never appear in worker reports, phone messages, logs, or committed files.
 - Crash during a tool action and during a memory write; after restart, verify the memory store remains readable, the job state is reconstructed, and an already completed action is not repeated.
 - Correct and delete a remembered fact, restart Sister, and verify the correction persists and the deleted fact does not reappear from a summary or worker copy.
+- Start a new terminal session and a new UI session, then verify Sister recalls an approved fact and an unfinished goal, can cite their source records, and does not carry over unrelated private chat text as if it were a fact.
 
 The current autoresponder is a basic text-reply component. This document does not mark the full autonomy and parallel-agent system as complete.
