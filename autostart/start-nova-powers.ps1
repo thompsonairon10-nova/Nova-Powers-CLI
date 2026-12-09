@@ -26,7 +26,10 @@ function Start-ServersOnce {
   }
 
   # Nova-Powers MCP tool server on 17658 (exposed via Tailscale Serve at /mcp).
-  if (Test-PortFree 17658) {
+  # 2026-12-09: when the elevated runtime owns the MCP listener, this
+  # user-level starter skips it (the NOVA1 stream listener above is
+  # untouched and still starts exactly as before).
+  if ((Test-PortFree 17658) -and -not (Test-Path (Join-Path $store 'nova-elevated-runtime.on'))) {
     Start-Process -FilePath 'node' -ArgumentList '"C:\Users\Watson\NovaCLI\nova-terminal\nova-powers-mcp.mjs" start' -WorkingDirectory 'C:\Users\Watson\NovaCLI\nova-terminal' -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDir 'nova-powers-mcp.out.log') -RedirectStandardError (Join-Path $logDir 'nova-powers-mcp.err.log')
   }
 }
