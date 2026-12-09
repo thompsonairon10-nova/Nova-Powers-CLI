@@ -5,7 +5,7 @@ This is the owner's requested behavior for Sister on the PC. It is a requirement
 1. **Autonomous main agent.** Given a goal, Sister plans the work, uses her PC tools, checks the actual results, repairs failures, and continues until the goal is complete or she genuinely needs the owner.
 2. **Continuous background operation.** Work survives a closed terminal, a model failure, and a PC restart. Sister saves every job and resumes from its last verified step.
 3. **Multiple jobs at once.** Sister can work on separate goals concurrently. Each job has its own status, files, logs, progress, and Stop control. A slow or paused job must not block unrelated jobs.
-4. **Self-created parallel workers.** For a large job, Sister can create temporary specialist agents, give each a specific task and scope, and run independent tasks concurrently. She chooses a bounded worker count based on the work and available PC resources.
+4. **Self-created parallel workers.** For a large job, Sister can create temporary specialist agents, give each a specific task and scope, and run independent tasks concurrently. She chooses a bounded worker count based on the work and available PC resources. Each worker receives the same Nova-Powers tool interface and applicable skills as Sister, including `auto_learn`, `list_skills`, `load_skill`, `harvest_to_skill`, and `evolve_tool`; the assigned scope limits what the worker should do, not what tools are falsely claimed to exist.
 5. **Main-agent review.** Sister collects evidence from every worker, verifies its result, integrates the useful work, and decides what to do next. A worker's claim of completion is not proof.
 6. **Isolated work.** Workers may read the same project concurrently. Editing workers use separate workspaces or assigned files. Sister coordinates shared browser tabs, devices, build outputs, and other exclusive resources, and resolves conflicts before integration.
 7. **Worker recovery and control.** Sister detects stuck or failed workers, can stop or replace them, and keeps independent jobs moving. She reports completion only after the final checks pass.
@@ -18,6 +18,7 @@ This is the owner's requested behavior for Sister on the PC. It is a requirement
 
 - Start two independent jobs; both make progress, and stopping one leaves the other running.
 - Start a large job with parallel workers; show each worker's assigned scope, evidence, and result, then show Sister's verification before final completion.
+- Give a worker an unfamiliar topic; verify it can research, create a skill, load that skill, and use its instructions in the delegated task. Confirm the new skill is available to Sister and to a later worker after restart.
 - Restart the terminal and then the PC-side service during active work; jobs and messages recover without repeating already completed consequential actions.
 - Attempt overlapping edits to one file or control of one browser tab; the second worker waits or uses an isolated workspace rather than overwriting the first.
 - Simulate a worker failure and a human-only login; Sister recovers or pauses the affected work while unrelated jobs continue.
