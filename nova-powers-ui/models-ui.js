@@ -64,7 +64,7 @@
   panel.append(head, provRow, picksRow, row2, list, more);
   prompt.before(panel);
 
-  let models = [], localName = 'local model', selected = 'openrouter/free', level = 'low', mode = 'openrouter', serverPicks = [];
+  let models = [], localName = 'local model', selected = 'z-ai/glm-5.3-flash', level = 'low', mode = 'openrouter', serverPicks = [];
 
   function rowBtn(mainText, badges, subText, sel) {
     const b = document.createElement('button');
@@ -90,7 +90,7 @@
   }
 
   function renderUsing() {
-    using.textContent = mode === 'local' ? ('Using: Local | ' + localName) : ('Using: ' + (selected || 'openrouter/free'));
+    using.textContent = mode === 'local' ? ('Using: Local | ' + localName) : ('Using: ' + (selected || 'z-ai/glm-5.3-flash'));
     paintBtn(btnOR, mode === 'openrouter');
     paintBtn(btnLocal, mode === 'local');
     for (const v of ['low', 'medium', 'high']) paintBtn(levelBtns[v], level === v);
@@ -102,9 +102,9 @@
     lbl.textContent = 'Easy picks:';
     lbl.style.cssText = 'color:#aab2bd;font-size:12px;align-self:center';
     picksRow.append(lbl);
-    const listP = (serverPicks && serverPicks.length ? serverPicks : [{ id: 'openrouter/free', name: 'OpenRouter Free', isFree: true }]).slice(0, 4);
+    const listP = (serverPicks && serverPicks.length ? serverPicks : [{ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' }]).slice(0, 4);
     for (const p of listP) {
-      const b = mkBtn(p.id === 'openrouter/free' ? '★ openrouter/free (easiest)' : p.id);
+      const b = mkBtn(p.id === 'z-ai/glm-5.3-flash' ? '★ GLM 5.3 Flash (default)' : p.id === 'openrouter/free' ? 'openrouter/free' : p.id);
       if (mode === 'openrouter' && selected === p.id) paintBtn(b, true);
       b.onclick = () => {
         mode = 'openrouter';
@@ -170,11 +170,11 @@
     if (!r.ok) throw Error(d.error || 'Model list unavailable');
     models = d.models || [];
     localName = d.local || localName;
-    selected = d.selected || 'openrouter/free';
+    selected = d.selected || 'z-ai/glm-5.3-flash';
     serverPicks = d.picks || [];
     renderAll();
   }).catch(e => {
-    models = [{ id: 'openrouter/free', name: 'OpenRouter Free Router', isFree: true, level: 'low', context: 0 }];
+    models = [{ id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', level: 'low', context: 0 }];
     renderAll();
     const state = document.querySelector('#state');
     if (state) state.textContent = e.message;

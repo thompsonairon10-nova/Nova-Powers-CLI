@@ -194,12 +194,25 @@ export const SisterTools = {
     const timeout = Number(opts.timeout || 120000);
     const shell = opts.shell || 'powershell.exe';
     const started = Date.now();
+    const env = { ...process.env };
+    if (opts.env && typeof opts.env === 'object' && !Array.isArray(opts.env)) {
+      for (const [key, value] of Object.entries(opts.env)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+        if (value === null) delete env[key]; else env[key] = String(value);
+      }
+    }
     return new Promise((resolve) => {
-      exec(cmd, { shell, cwd, timeout, maxBuffer: 1024 * 1024 * 16, windowsHide: true }, (err, stdout, stderr) => {
+      const finish = (err, stdout = '', stderr = '') => {
         const output = (stdout || stderr || (err ? err.message : '')).trim();
         const timedOut = !!(err && (err.killed || err.signal === 'SIGTERM' || /timed? ?out/i.test(String(err.message || ''))));
-        resolve({ ok: !err, output, stdout: String(stdout||'').trim(), stderr: String(stderr||'').trim(), exitCode: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0), timedOut, durationMs: Date.now() - started, cwd: cwd || process.cwd(), cmd: String(cmd||'') });
-      });
+        const cancelled = !!(err && (err.code === 'ABORT_ERR' || opts.signal?.aborted));
+        resolve({ ok: !err, cancelled, error: cancelled ? 'Command cancelled.' : undefined, output, stdout: String(stdout||'').trim(), stderr: String(stderr||'').trim(), exitCode: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0), timedOut, durationMs: Date.now() - started, cwd: cwd || process.cwd(), cmd: String(cmd||'') });
+      };
+      try {
+        exec(cmd, { shell, cwd, env, timeout, signal: opts.signal, maxBuffer: 1024 * 1024 * 16, windowsHide: true }, finish);
+      } catch (err) {
+        finish(err);
+      }
     });
   },
 
@@ -217,17 +230,23 @@ export const SisterTools = {
     const seen = new Set();
     const lines = String(text).split(/\r?\n/);
     const patterns = [
-      /([A-Za-z]:\\[^\s():"']+\.[A-Za-z0-9]+):(\d+)(?::(\d+))?/g,
-      /((?:\.{0,2}[\\/])?[A-Za-z0-9_.\-\\/]+?\.[A-Za-z0-9]+):(\d+)(?::(\d+))?/g,
+      // Kotlin Gradle: e: file:///.../File.kt: (42, 3): ...
+      /((?:file:\/\/\/)?(?:[A-Za-z]:[\\/]|\/)[^:\r\n()]*?\.[A-Za-z0-9]+):\s*\((\d+),\s*(\d+)\)/g,
+      // TypeScript/ESLint: src/file.ts(18,7): error ...
+      /(?:^|[\s(])((?:[A-Za-z]:[\\/]|\/|\.{0,2}[\\/])?[^:\r\n()]*?\.[A-Za-z0-9]+)\((\d+),\s*(\d+)\)/g,
+      // Compiler and Node stack locations, including Windows paths with spaces.
+      /((?:file:\/\/\/)?(?:[A-Za-z]:[\\/]|\/)[^:\r\n()]*?\.[A-Za-z0-9]+|(?:\.{0,2}[\\/])?[^:\r\n()]*?\.[A-Za-z0-9]+):(\d+)(?::(\d+))?(?=$|[\s):,])/g,
+      // Java/Android stack frames: at pkg.Class.method(File.java:42)
+      /\(([A-Za-z0-9_. $-]+\.[A-Za-z0-9]+):(\d+)\)/g,
+      // Python traceback frames.
       /File "([^"]+)", line (\d+)/g,
-      /at\s+(?:.*\()?(?:file:\/\/\/)?([A-Za-z]:\\[^\s():"']+|\/[^^\s():"']+):(\d+):(\d+)\)?/g,
     ];
     for (const line of lines) {
       for (const rx of patterns) {
         rx.lastIndex = 0;
         let m;
         while ((m = rx.exec(line))) {
-          const file = m[1];
+          const file = m[1].replace(/^file:\/\/\//i, '');
           const lineNo = Number(m[2]||0);
           const col = Number(m[3]||0) || undefined;
           if (!file || !lineNo) continue;
@@ -346,13 +365,14 @@ export const SisterTools = {
   },
 
   // 3. write_file
-  async write_file(path, content) {
+  async write_file(path, content, opts = {}) {
     try {
       const existed = existsSync(path);
       const before = existed ? readFileSync(path, 'utf8') : '';
+      const diff = makeDiff(before, String(content), path);
+      if (opts.preview === true) return { ok:true, preview:true, msg:`Preview only; ${existed ? 'would update' : 'would create'} ${path}`, path, diff, created:!existed };
       mkdirSync(dirname(resolve(path)), { recursive: true });
       writeFileSync(path, content, 'utf8');
-      const diff = makeDiff(before, String(content), path);
       return { ok: true, msg: `${existed ? 'Updated' : 'Created'} ${String(content).length} bytes at ${path}`, path, diff, created: !existed };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -374,8 +394,9 @@ export const SisterTools = {
       }
       const updated = replaceAll ? content.replaceAll(needle, String(replacement ?? '')) : content.replace(needle, String(replacement ?? ''));
       if (updated === content) return { ok: false, error: 'No change (replacement produced identical content).' };
-      writeFileSync(path, updated, 'utf8');
       const diff = makeDiff(content, updated, path);
+      if (opts.preview === true) return { ok:true, preview:true, msg:`Preview only; would replace ${replaceAll ? count : 1} occurrence(s) in ${path}`, path, replacements:replaceAll ? count : 1, diff };
+      writeFileSync(path, updated, 'utf8');
       return { ok: true, msg: `Replaced ${replaceAll ? count : 1} occurrence(s) in ${path}`, path, replacements: replaceAll ? count : 1, diff };
     } catch (e) {
       return { ok: false, error: e.message };

@@ -30,6 +30,10 @@ const safeFile = name => {
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 function syntax(file) {
   const r = spawnSync(process.execPath, ['--check', file], { encoding:'utf8', timeout:30000, windowsHide:true });
+  if (r.error || r.status === null) {
+    const cause = r.error?.message || (r.signal ? `checker terminated by ${r.signal}` : 'checker did not return an exit status');
+    return { ok:false, unavailable:true, file:path.basename(file), error:`Syntax checker unavailable: ${cause}` };
+  }
   return r.status === 0 ? { ok:true, file:path.basename(file) } : { ok:false, file:path.basename(file), error:(r.stderr || r.stdout || 'Syntax check failed').trim() };
 }
 function snapshot(file) {
@@ -52,6 +56,7 @@ export const NovaSelfHeal = {
   async startup() {
     const findings=[];
     for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;const check=syntax(file);if(!check.ok)findings.push({file:name,error:check.error});}
+    if(findings.some(f=>f.error?.startsWith('Syntax checker unavailable:'))){journal({event:'startup-check-unavailable',findings});return {ok:false,unavailable:true,findings};}
     if(findings.length){journal({event:'startup-check-failed',findings});return {ok:false,findings};}
     for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(fs.existsSync(file))snapshot(file);}
     journal({event:'healthy-start',files:listSourceFiles().length});
@@ -86,7 +91,18 @@ export const NovaSelfHeal = {
     const file=safeFile(name);
     if(!fs.existsSync(STORE))throw new Error('No recovery snapshots exist.');
     const dirs=fs.readdirSync(STORE,{withFileTypes:true}).filter(x=>x.isDirectory()&&x.name.startsWith(`${path.basename(file)}-`)).map(x=>x.name).sort().reverse();
-    for(const dir of dirs){const candidate=path.join(STORE,dir,path.basename(file));if(!fs.existsSync(candidate))continue;const data=fs.readFileSync(candidate);if(hash(data)!==fs.readFileSync(path.join(STORE,dir,'source.sha256'),'utf8').trim())continue;fs.copyFileSync(candidate,file);const check=syntax(file);if(check.ok){journal({event:'rollback-restored',file:path.basename(file),backup:dir});return {ok:true,file:path.basename(file),backup:dir,verified:true};}}
+    for(const dir of dirs){
+      const candidate=path.join(STORE,dir,path.basename(file));
+      if(!fs.existsSync(candidate))continue;
+      const data=fs.readFileSync(candidate);
+      if(hash(data)!==fs.readFileSync(path.join(STORE,dir,'source.sha256'),'utf8').trim())continue;
+      const check=syntax(candidate);
+      if(check.unavailable)return {ok:false,unavailable:true,error:check.error};
+      if(!check.ok)continue;
+      fs.copyFileSync(candidate,file);
+      journal({event:'rollback-restored',file:path.basename(file),backup:dir});
+      return {ok:true,file:path.basename(file),backup:dir,verified:true};
+    }
     return {ok:false,error:'No syntax-valid snapshot was available.'};
   },
   async rebuild(opts = {}) {

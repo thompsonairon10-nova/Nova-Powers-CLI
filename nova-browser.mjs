@@ -58,6 +58,7 @@ const ENGINES = {
 };
 
 let state = null; // { browser, context, page, logs, errors, downloads, engine }
+let humanTakeover = false;
 
 function bundledRoot() {
   return process.env.PLAYWRIGHT_BROWSERS_PATH || join(LOCAL, 'ms-playwright');
@@ -155,8 +156,14 @@ async function ensure(engineName) {
   const logs = [];
   const errors = [];
   const downloads = [];
+  const network = [];
+  const safeNetworkUrl = value => { try { const u = new URL(value); u.search = ''; u.hash = ''; return u.href; } catch { return String(value || '').slice(0, 500); } };
+  const recordNetwork = event => { network.push({ at:new Date().toISOString(), ...event }); if (network.length > 300) network.splice(0, network.length - 300); };
   page.on('console', msg => logs.push({ type: msg.type(), text: msg.text() }));
   page.on('pageerror', err => errors.push(err.message));
+  page.on('request', req => recordNetwork({ type:'request', method:req.method(), url:safeNetworkUrl(req.url()), resource:req.resourceType() }));
+  page.on('response', res => recordNetwork({ type:'response', status:res.status(), url:safeNetworkUrl(res.url()), resource:res.request().resourceType() }));
+  page.on('requestfailed', req => recordNetwork({ type:'request-failed', method:req.method(), url:safeNetworkUrl(req.url()), failure:req.failure()?.errorText || 'request failed' }));
   page.on('download', async dl => {
     const file = join(process.env.TEMP || homedir(), 'nova-downloads', dl.suggestedFilename());
     try {
@@ -168,7 +175,7 @@ async function ensure(engineName) {
     }
   });
   selectedEngine = want.key;
-  state = { browser, context, page, logs, errors, downloads, pw, engine: want.key };
+  state = { browser, context, page, logs, errors, downloads, network, pw, engine: want.key };
   return state;
 }
 
@@ -255,6 +262,44 @@ async function step(page, s) {
 }
 
 export const SisterBrowser = {
+  isTakenOver() { return humanTakeover; },
+  async humanAction({ type, x, y, text = '', key = '', deltaY = 0 } = {}) {
+    if (!humanTakeover) return { ok:false, error:'Take over the browser before sending input.' };
+    if (!state?.browser?.isConnected()) return { ok:false, error:'Browser is no longer open.' };
+    try {
+      const page = state.page;
+      if (type === 'click') await page.mouse.click(Number(x), Number(y));
+      else if (type === 'scroll') await page.mouse.wheel(0, Math.max(-2400, Math.min(2400, Number(deltaY) || 0)));
+      else if (type === 'type') await page.keyboard.insertText(String(text).slice(0, 4000));
+      else if (type === 'press') await page.keyboard.press(String(key).slice(0, 40));
+      else return { ok:false, error:'Unsupported browser handoff input.' };
+      return { ok:true, output:`Human ${type} input sent to the paused browser.` };
+    } catch (error) { return { ok:false, error:error?.message || String(error) }; }
+  },
+  async takeOver(enabled) {
+    if (enabled) {
+      humanTakeover = true;
+      if (state?.page) await state.page.bringToFront().catch(() => {});
+      return { ok: true, takenOver: true, output: 'Browser control is paused for you. Use the visible browser window, then return control here.' };
+    }
+    if (!state?.browser?.isConnected()) return { ok: false, takenOver: true, error: 'Browser is not open; Nova remains paused until a browser page can be re-read.' };
+    try {
+      const page = state.page;
+      const snapshot = await page.evaluate(() => ({
+        title: document.title,
+        url: location.href,
+        text: (document.body?.innerText || '').slice(0, 12000),
+        controls: [...document.querySelectorAll('button,a,input,textarea,select,[role="button"],[role="link"]')].slice(0, 150).map(el => ({
+          tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || '', label: (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || '').trim().slice(0, 160),
+          disabled: Boolean(el.disabled), href: el.tagName === 'A' ? el.href : undefined,
+        })),
+      }));
+      humanTakeover = false;
+      return { ok: true, takenOver: false, snapshot, output: `Fresh page and control snapshot captured for ${snapshot.url}` };
+    } catch (error) {
+      return { ok: false, takenOver: true, error: `Could not verify the page after takeover; Nova remains paused. ${error?.message || error}` };
+    }
+  },
   /** Open (or reuse) the browser and go to a URL. */
   async open(url, options = {}) {
     const opts = typeof url === 'object' && url !== null ? url : { ...options, url };
@@ -368,12 +413,12 @@ export const SisterBrowser = {
     } catch (e) { return { ok: false, error: e.message }; }
   },
 
-  async screenshot(path = '') {
+  async screenshot(path = '', { fullPage = true } = {}) {
     try {
       const st = await ensure();
       const out = isAbsolute(path || '') ? path : join(process.env.TEMP || homedir(), path || `nova-page-${Date.now()}.png`);
       mkdirSync(dirname(out), { recursive: true });
-      await st.page.screenshot({ path: out, fullPage: true });
+      await st.page.screenshot({ path: out, fullPage });
       return { ok: true, path: out, output: `Saved ${out}` };
     } catch (e) { return { ok: false, error: e.message }; }
   },
@@ -428,6 +473,14 @@ export const SisterBrowser = {
     const out = [...st.errors.map(e => `error: ${e}`), ...st.logs.map(l => `${l.type}: ${l.text}`)];
     if (clear) { st.logs.length = 0; st.errors.length = 0; }
     return { ok: true, output: cap(out.join('\n') || '(no console output)') };
+  },
+
+  async network({ clear = false } = {}) {
+    const st = await ensure().catch(() => null);
+    if (!st) return { ok:false, error:'Browser not open.' };
+    const events = [...(st.network || [])];
+    if (clear) st.network.length = 0;
+    return { ok:true, events, output:cap(events.map(e => `${e.type} ${e.method || ''} ${e.status || ''} ${e.url}${e.failure ? ` — ${e.failure}` : ''}`.trim()).join('\n') || '(no network events)') };
   },
 
   async downloads() {
@@ -732,6 +785,10 @@ export const SisterBrowser = {
     try {
       const st = await ensure(browser || undefined);
       for (const [i, s] of steps.entries()) {
+        if (humanTakeover) {
+          report.push(`⏸ ${i + 1}. paused — human browser takeover is active; remaining steps were not dispatched.`);
+          break;
+        }
         const label = s.do || s.action || '?';
         try {
           const result = await step(st.page, s);

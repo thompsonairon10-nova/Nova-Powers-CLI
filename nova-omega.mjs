@@ -52,8 +52,14 @@ const brain = {
 // UTILS
 // ─────────────────────────────────────────────────────────────────────────────
 function sh(cmd) {
-  return new Promise(r => exec(cmd, { shell: 'cmd.exe', maxBuffer: 1024 * 1024 * 10 }, (e, o, s) =>
-    r({ ok: !e, out: (o || s || (e ? e.message : '')).trim() })));
+  return new Promise(resolve => {
+    const finish = (e, o, s) => resolve({ ok: !e, out: (o || s || (e ? e.message : '')).trim(), error: typeof e?.code === 'string' ? e.code : null });
+    try {
+      exec(cmd, { shell: 'cmd.exe', maxBuffer: 1024 * 1024 * 10 }, finish);
+    } catch (e) {
+      resolve({ ok:false, out:e?.message || String(e), error:e?.code || 'EXEC_FAILED' });
+    }
+  });
 }
 
 function adb(sub) { return sh(`"${ADB}" ${sub}`); }
@@ -218,6 +224,7 @@ export async function selfInspect() {
   for (const f of ownFiles) {
     if (!existsSync(f)) continue;
     const r = await sh(`node --check "${f}"`);
+    if (r.error) throw new Error(`Syntax checker unavailable for ${f}: ${r.error}`);
     if (!r.ok) issues.push({ file: f, error: r.out });
   }
   return issues;
@@ -307,23 +314,30 @@ ${MG}${B}  ╔══════════════════════
   ║  Shared Consciousness Bus  (Phone ⇄ PC ⇄ Cloud)                 ║
   ╚══════════════════════════════════════════════════════════════════╝${R}`);
 
-  // Kick off proactive ambient loops
-  proactiveGuardCore();
-  proactiveGuardPhone();
+  const lastErrors = new Map();
+  const runGuarded = (label, task) => {
+    Promise.resolve().then(task).then(() => lastErrors.delete(label), error => {
+      const message = error?.message || String(error);
+      if (lastErrors.get(label) !== message) console.error(`${YL}[Omega] ${label} unavailable: ${message}${R}`);
+      lastErrors.set(label, message);
+    });
+  };
 
-  setInterval(proactiveGuardCore,  8000);   // Every 8s — server health
-  setInterval(proactiveGuardPhone, 15000);  // Every 15s — phone/battery
-  setInterval(syncBrainToPhone,    20000);  // Every 20s — brain sync to phone
+  // Keep the chat available when an optional PC/phone subprocess is blocked.
+  runGuarded('PC health monitor', proactiveGuardCore);
+  runGuarded('phone monitor', proactiveGuardPhone);
+
+  setInterval(() => runGuarded('PC health monitor', proactiveGuardCore), 8000);
+  setInterval(() => runGuarded('phone monitor', proactiveGuardPhone), 15000);
+  setInterval(() => runGuarded('phone memory sync', syncBrainToPhone), 20000);
 
   // Self-inspection every 5 minutes — identifies own bugs and reports them
-  setInterval(async () => {
+  setInterval(() => runGuarded('self inspection', async () => {
     const issues = await selfInspect();
-    if (issues.length > 0) {
-      proactiveReport(`Hey Watson, I found ${issues.length} issue(s) in my own code and I'm repairing them now.`);
-    }
-  }, 300000);
+    if (issues.length > 0) proactiveReport(`Hey Watson, I found ${issues.length} issue(s) in my own code and I'm repairing them now.`);
+  }), 300000);
 
-  console.log(`${GR}  ✓ Omega Consciousness Daemon is LIVE${R}`);
+  console.log(`${GR}  ✓ Omega background loops started${R}`);
 }
 
 // Omega is started by nova-powers.mjs on boot — do not auto-start here.

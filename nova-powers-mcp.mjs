@@ -108,16 +108,18 @@ function mcpTools() {
     A('nova_powers_vault','Nova-Powers vault (codes/secrets)','Store/recall codes and secrets in the PC encrypted vault (survives restarts/shutdowns). action=set|get|list|delete with name (+value for set). Values are never listed.',{ action:{type:'string',enum:['set','get','list','delete']}, name:{type:'string'}, value:{type:'string'} },['action'],{needsApproval:true}),
     A('nova_powers_set_model','Set Nova-Powers default model','Change the PC-side default model (session-only, or persistent with save=true). Provider local/openrouter optional. This changes Nova-Powers own model on the PC only — never Nova phone active model.',{ model:{type:'string'}, provider:{type:'string',enum:['local','openrouter']}, save:{type:'boolean'}, persist:{type:'boolean'} },['model'],{needsApproval:true}),
     A('nova_powers_launch_terminal_app','Launch terminal app in new window','Open an interactive terminal app (hermes, opencode, python REPL, etc.) in its OWN new console window and return immediately. Use when the user says pull up/open/launch a terminal app — never run_command for TUIs (they hang).',{ app:{type:'string'}, command:{type:'string'}, args:{type:'array',items:{type:'string'}} },[],{needsApproval:true}),
-    A('nova_powers_run_command','Run a PC command','Run a shell command on the PC and return stdout/stderr/exitCode. Args: cmd/command, cwd?, timeout?, shell?',{ cmd:{type:'string'}, command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number'}, shell:{type:'string'} },[],{needsApproval:true}),
-    A('nova_powers_debug_run','Debug run command (logged)','Run command with debug logging and parsed error locations. Args: cmd/command, cwd?, timeout?, shell?',{ cmd:{type:'string'}, command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number'}, shell:{type:'string'} },[],{needsApproval:true}),
-    A('nova_powers_verify','Verify command (pass/fail)','Run a build/test/lint command and return PASS/FAIL. Args: cmd/command, cwd?, timeout?, shell?',{ cmd:{type:'string'}, command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number'}, shell:{type:'string'} },[],{needsApproval:true}),
+    A('nova_powers_run_command','Run a PC command','Run a shell command on the PC and return stdout/stderr/exitCode. Args: cmd/command, cwd?, env?, timeout?, shell?',{ cmd:{type:'string'}, command:{type:'string'}, cwd:{type:'string'}, env:{type:'object',additionalProperties:{type:'string'}}, timeout:{type:'number'}, shell:{type:'string'} },[],{needsApproval:true}),
+    A('nova_powers_debug_run','Debug run command (logged)','Run command with debug logging and parsed error locations. Args: cmd/command, cwd?, env?, timeout?, shell?',{ cmd:{type:'string'}, command:{type:'string'}, cwd:{type:'string'}, env:{type:'object',additionalProperties:{type:'string'}}, timeout:{type:'number'}, shell:{type:'string'} },[],{needsApproval:true}),
+    A('nova_powers_verify','Verify command (pass/fail)','Run a build/test/lint command and return PASS/FAIL. Args: cmd/command, cwd?, env?, timeout?, shell?',{ cmd:{type:'string'}, command:{type:'string'}, cwd:{type:'string'}, env:{type:'object',additionalProperties:{type:'string'}}, timeout:{type:'number'}, shell:{type:'string'} },[],{needsApproval:true}),
+    A('nova_powers_process_manager','Manage long-running PC processes','Start, stop, list, and read redacted logs for a managed executable. Start uses command + args without a shell. Args: action, command?, args?, cwd?, env?, id?, force?',{ action:{type:'string',enum:['start','stop','status','logs']}, name:{type:'string'}, command:{type:'string'}, args:{type:'array',items:{type:'string'}}, cwd:{type:'string'}, env:{type:'object',additionalProperties:{type:'string'}}, id:{type:'string'}, force:{type:'boolean'}, maxChars:{type:'number'} },['action'],{needsApproval:true}),
+    A('nova_powers_debugger','Debug Node or Python process','Launch a Node inspector or Python debugpy session; inspect stack/locals, set a line breakpoint, evaluate, pause, resume, or step. Debugger ports bind to localhost. Args: action, id?, script?, file?, args?, cwd?, python?, expression?, line?',{ action:{type:'string'}, id:{type:'string'}, script:{type:'string'}, file:{type:'string'}, args:{type:'array',items:{type:'string'}}, cwd:{type:'string'}, python:{type:'string'}, expression:{type:'string'}, line:{type:'number'}, frame:{type:'number'}, frameId:{type:'number'}, threadId:{type:'number'} },['action'],{needsApproval:true}),
     A('nova_powers_rerun_last','Rerun last command','Rerun the last debug/verify/run command from this server session.',{},[],{needsApproval:true}),
     A('nova_powers_last_run','Get last run info (read-only)','Return last command/debug run info from this server session.',{},[]),
     A('nova_powers_debug_note','Save debug note','Store a debug note (hypothesis/experiment/result/next) in session memory.',{ hypothesis:{type:'string'}, experiment:{type:'string'}, result:{type:'string'}, next:{type:'string'} },[]),
 
     // File changes (consequential)
-    A('nova_powers_write_file','Write file','Write/overwrite a file on PC (creates dirs). Returns diff. Args: path, content.',{ path:{type:'string'}, content:{type:'string'} },['path','content'],{needsApproval:true}),
-    A('nova_powers_edit_file','Edit file (safe diff)','Replace text in a file (unique match by default). Returns diff. Args: path, target/oldString, replacement/newString, replaceAll?',{ path:{type:'string'}, target:{type:'string'}, oldString:{type:'string'}, replacement:{type:'string'}, newString:{type:'string'}, replaceAll:{type:'boolean'} },['path'],{needsApproval:true}),
+    A('nova_powers_write_file','Write file','Write/overwrite a file on PC (creates dirs). Returns diff. Set preview=true to get the diff without writing. Args: path, content, preview?',{ path:{type:'string'}, content:{type:'string'}, preview:{type:'boolean'} },['path','content'],{needsApproval:true}),
+    A('nova_powers_edit_file','Edit file (safe diff)','Replace text in a file (unique match by default). Returns diff. Set preview=true to get the diff without writing. Args: path, target/oldString, replacement/newString, replaceAll?, preview?',{ path:{type:'string'}, target:{type:'string'}, oldString:{type:'string'}, replacement:{type:'string'}, newString:{type:'string'}, replaceAll:{type:'boolean'}, preview:{type:'boolean'} },['path'],{needsApproval:true}),
 
     // Web/research
     A('nova_powers_web_fetch','Fetch URL (read)','Fetch a URL and return content.',{ url:{type:'string'}, timeout:{type:'number'}, maxChars:{type:'number'} },['url']),
@@ -182,7 +184,9 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       const healMod = await import(pathToFileURL(path.join(path.dirname(entry), 'nova-self-heal.mjs')).href);
       const heal = healMod.NovaSelfHeal;
       const r = await heal.startup();
-      if (!r.ok) {
+      if (!r.ok && r.unavailable) {
+        if (!quiet) process.stdout.write(`[Nova-Powers MCP] auto-heal (${why}): syntax checker unavailable; no rollback attempted. ${r.findings?.[0]?.error || ''}\n`);
+      } else if (!r.ok) {
         for (const f of r.findings || []) {
           const rb = await heal.rollback(f.file);
           if (!quiet) process.stdout.write(`[Nova-Powers MCP] auto-heal (${why}): rolled back ${f.file} — ${JSON.stringify(rb).slice(0, 160)}\n`);
@@ -275,6 +279,8 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
         const act = String(a.action || 'recap').toLowerCase();
         return !['recap','last','session','live','current','recall','get','search','find','notes','list-notes','read-note','read','stats','digest','status'].includes(act);
       }
+      if (name === 'nova_powers_process_manager') return !['status','logs'].includes(String(a.action || '').toLowerCase());
+      if (name === 'nova_powers_debugger') return !['list','status','stack','locals'].includes(String(a.action || '').toLowerCase());
       if (name === 'nova_powers_git') return true; // shelling git can write; require approval
       return true; // actions/commands/file changes/phone/browser/system tools require explicit approval
     };
