@@ -10,6 +10,8 @@ This is the owner's requested behavior for Sister on the PC. It is a requirement
 6. **Isolated work.** Workers may read the same project concurrently. Editing workers use separate workspaces or assigned files. Sister coordinates shared browser tabs, devices, build outputs, and other exclusive resources, and resolves conflicts before integration.
 7. **Worker recovery and control.** Sister detects stuck or failed workers, can stop or replace them, and keeps independent jobs moving. She reports completion only after the final checks pass.
 8. **Human handoff at a real wall.** A login, permission, sensitive approval, or unclear decision pauses the affected action and explains what the owner needs to do. Other safe jobs may continue. After handback, Sister reads the current state before resuming.
+9. **Crash-safe memory.** Sister keeps durable records of conversations, goals, decisions, learned facts with their sources, active jobs, worker assignments, completed actions, and verification evidence. A crash or restart must not erase them. Before resuming, she reloads the records, checks the real PC state, and continues from the last verified action.
+10. **Memory quality and control.** Sister distinguishes durable facts from guesses and temporary task context; records provenance and timestamps; updates or corrects stale facts; and lets the owner inspect, search, edit, export, and delete memories. Secrets stay in protected PC configuration rather than conversational memory or sync outputs.
 
 ## Acceptance checks
 
@@ -19,5 +21,7 @@ This is the owner's requested behavior for Sister on the PC. It is a requirement
 - Attempt overlapping edits to one file or control of one browser tab; the second worker waits or uses an isolated workspace rather than overwriting the first.
 - Simulate a worker failure and a human-only login; Sister recovers or pauses the affected work while unrelated jobs continue.
 - Confirm that credentials remain on the PC and never appear in worker reports, phone messages, logs, or committed files.
+- Crash during a tool action and during a memory write; after restart, verify the memory store remains readable, the job state is reconstructed, and an already completed action is not repeated.
+- Correct and delete a remembered fact, restart Sister, and verify the correction persists and the deleted fact does not reappear from a summary or worker copy.
 
 The current autoresponder is a basic text-reply component. This document does not mark the full autonomy and parallel-agent system as complete.
