@@ -1,0 +1,23 @@
+# Nova-Powers autonomy and parallel agents
+
+This is the owner's requested behavior for Sister on the PC. It is a requirements list, not a claim that these capabilities are implemented.
+
+1. **Autonomous main agent.** Given a goal, Sister plans the work, uses her PC tools, checks the actual results, repairs failures, and continues until the goal is complete or she genuinely needs the owner.
+2. **Continuous background operation.** Work survives a closed terminal, a model failure, and a PC restart. Sister saves every job and resumes from its last verified step.
+3. **Multiple jobs at once.** Sister can work on separate goals concurrently. Each job has its own status, files, logs, progress, and Stop control. A slow or paused job must not block unrelated jobs.
+4. **Self-created parallel workers.** For a large job, Sister can create temporary specialist agents, give each a specific task and scope, and run independent tasks concurrently. She chooses a bounded worker count based on the work and available PC resources.
+5. **Main-agent review.** Sister collects evidence from every worker, verifies its result, integrates the useful work, and decides what to do next. A worker's claim of completion is not proof.
+6. **Isolated work.** Workers may read the same project concurrently. Editing workers use separate workspaces or assigned files. Sister coordinates shared browser tabs, devices, build outputs, and other exclusive resources, and resolves conflicts before integration.
+7. **Worker recovery and control.** Sister detects stuck or failed workers, can stop or replace them, and keeps independent jobs moving. She reports completion only after the final checks pass.
+8. **Human handoff at a real wall.** A login, permission, sensitive approval, or unclear decision pauses the affected action and explains what the owner needs to do. Other safe jobs may continue. After handback, Sister reads the current state before resuming.
+
+## Acceptance checks
+
+- Start two independent jobs; both make progress, and stopping one leaves the other running.
+- Start a large job with parallel workers; show each worker's assigned scope, evidence, and result, then show Sister's verification before final completion.
+- Restart the terminal and then the PC-side service during active work; jobs and messages recover without repeating already completed consequential actions.
+- Attempt overlapping edits to one file or control of one browser tab; the second worker waits or uses an isolated workspace rather than overwriting the first.
+- Simulate a worker failure and a human-only login; Sister recovers or pauses the affected work while unrelated jobs continue.
+- Confirm that credentials remain on the PC and never appear in worker reports, phone messages, logs, or committed files.
+
+The current autoresponder is a basic text-reply component. This document does not mark the full autonomy and parallel-agent system as complete.
