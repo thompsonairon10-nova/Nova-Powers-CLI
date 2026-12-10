@@ -934,6 +934,14 @@ function Initialize-LocalBrain($Cfg) {
     # device read + decision are synchronous and journalled; downloads run
     # in the background job above.
     try {
+        # OpenRouter-only (owner order 2026-12-09): the local model was
+        # removed on purpose - never provision, download or warm it.
+        if ($Cfg.Provider -eq "openrouter" -and $Cfg.UseLocalModel -ne $true) {
+            $Cfg.LocalModel = ""
+            $Cfg.LocalReady = "DOWN: local model removed by owner (OpenRouter only)"
+            try { Save-Config $Cfg } catch {}
+            return $Cfg
+        }
         $read = Get-PCDeviceRead $null
         $best = Get-BestLocalModel $read
         $bestId = if ($best) { $best.Id } else { "" }
