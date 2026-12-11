@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, watch } from 'node:
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { exec, spawn } from 'node:child_process';
-import https from 'node:https';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const STORE     = join(homedir(), '.nova-cli');
@@ -68,8 +68,8 @@ function sh(cmd) {
 function adb(sub, serial) { return sh(`"${ADB}"${serial ? ` -s ${serial}` : ''} ${sub}`); }
 
 function proactiveReport(msg) {
-  const stamp = new Date().toLocaleTimeString();
-  console.log(`\n${MG}${B}Sister (Proactive)${R} › ${msg} ${D}[${stamp}]${R}\n`);
+  const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  console.log(`\n${D}[${stamp}]${R} Sister — ${msg}`);
   // Write to shared brain so Nova can read it
   memWrite('last_proactive_report', msg);
   // Push report to phone as text file
@@ -110,7 +110,7 @@ async function speakToNova(text) {
 // ─────────────────────────────────────────────────────────────────────────────
 function probeCoreHealth() {
   return new Promise(r => {
-    const req = https.get('http://127.0.0.1:17658/health', { rejectUnauthorized: false, timeout: 3000 }, res => {
+    const req = http.get('http://127.0.0.1:17658/health', { timeout: 3000 }, res => {
       r(res.statusCode === 200);
     });
     req.on('error', () => r(false));
@@ -349,12 +349,7 @@ export async function adversarialSwarm(task, llmFn) {
 // DAEMON BOOT
 // ─────────────────────────────────────────────────────────────────────────────
 export function startOmegaDaemon() {
-  console.log(`
-${MG}${B}  ╔══════════════════════════════════════════════════════════════════╗
-  ║      NOVA OMEGA CONSCIOUSNESS ENGINE — ALL 4 LEVELS ACTIVE      ║
-  ║  Proactive Daemon · Self-Evolution · Adversarial Swarm          ║
-  ║  Shared Consciousness Bus  (Phone ⇄ PC ⇄ Cloud)                 ║
-  ╚══════════════════════════════════════════════════════════════════╝${R}`);
+  console.log(`${D}Omega daemon started — background monitors active (health, phone, memory sync).${R}`);
 
   const lastErrors = new Map();
   const runGuarded = (label, task) => {
@@ -379,7 +374,6 @@ ${MG}${B}  ╔══════════════════════
     if (issues.length > 0) proactiveReport(`Hey Watson, I found ${issues.length} issue(s) in my own code and I'm repairing them now.`);
   }), 300000);
 
-  console.log(`${GR}  ✓ Omega background loops started${R}`);
 }
 
 // Omega is started by nova-powers.mjs on boot — do not auto-start here.

@@ -259,6 +259,29 @@ function liveThinkFooter(startedAt) {
   console.log(`${isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`}∴ Thought for ${fmtSecs(secs)}${R}`);
 }
 
+// One icon per tool, related to what it does (owner order: every
+// tool call shows its icon, step by step).
+const TOOL_ICONS = {
+  run_command: '💻', debug_run: '🐛', rerun_last: '🔁', verify: '✅', compile_all: '🔨',
+  read_file: '📄', read_window: '📄', write_file: '✏️', edit_file: '🛠️', surgical_edit: '🛠️',
+  list_dir: '📁', glob: '🗂️', search_files: '🔍', grep: '🔍', search_web: '🔍',
+  research_workaround: '🔍', web_fetch: '🌐', open_browser: '🌐', browser: '🌐',
+  list_skills: '📚', load_skill: '📚', harvest_to_skill: '📚',
+  computer: '🖥️', find_app: '🔎', launch_terminal_app: '🚀',
+  adb_action: '📱', phone_link: '📱', phone_debug: '📱', phone_workshop: '🔨',
+  droid_phone: '📱', gather_phone_source: '📱',
+  git: '🌿', github: '🐙', install_repo: '📦', watch_repo: '👁️', repo_events: '👁️',
+  memory: '🧠', vault: '🔐', plan: '🗺️',
+  generate_image: '🎨', build_video: '🎬', generate_document: '📝',
+  self_heal: '🩹', doctor: '🩺', env_info: '🩺', audit_code: '🔎', diagnose_error: '🩺', parse_errors: '🐛',
+  verify_syntax: '✅', adversarial_swarm: '🐝', evolve_tool: '🧬', auto_learn: '🎓', learn: '🎓',
+  delegate: '🤖', delegate_parallel: '🤖', subtask: '🤖',
+  background_run: '⚡', background_task: '⚡', background_jobs: '⚡', background_result: '⚡',
+  debugger: '🐛', debug_note: '📝', last_run: '🔁', process_manager: '⚙️',
+  set_model: '🎛️', list_tools: '🧰', clone: '🧬', engine: '⚙️', sync_all_to_nova: '🔄',
+};
+function toolIcon(tool) { return TOOL_ICONS[String(tool || '')] || '🔧'; }
+
 function printNovaAnswer(reply) {
   const text = String(reply ?? '');
   if (termState.currentRun) termState.currentRun.replyChars += text.length;
@@ -2137,7 +2160,7 @@ function startBackgroundTask(task, { localOnly } = {}) {
         localOnly, allowTools: true, signal: job.controller.signal, workerDepth: 1, recordHistory: false,
         onAction: async act => {
           job.lastTool = String(act.tool || '');
-          console.log(`  ${ELECTRIC}⚡${R} ${DIM_BLUE}[bg ${id}] ⏺ ${act.tool}${R}`);
+          console.log(`  ${ELECTRIC}⚡${R} ${DIM_BLUE}[bg ${id}] ${toolIcon(act.tool)} ${act.tool}${R}`);
         },
         onStep: async () => {},
       });
@@ -2454,7 +2477,7 @@ async function runSisterRequestInner(input, opts = {}) {
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
-      await onStep({ type: 'result', round: round + 1, tool: act.tool, ok: out?.ok !== false, summary: String(summary).slice(0, 1200), diff, path: out?.path || act.path || '' });
+      await onStep({ type: 'result', round: round + 1, tool: act.tool, ok: out?.ok !== false, summary: String(summary).slice(0, 1200), diff, path: out?.path || act.path || '', items: Array.isArray(out?.items) ? out.items.slice(0, 5).map(i => ({ title: String(i.title || ''), url: String(i.url || ''), icon: String(i.icon || '') })) : undefined });
       return { act, out };
     };
     const pushResult = ({ act, out }) => conversation.push({
@@ -2835,7 +2858,7 @@ async function runSlashTool(act, opts = {}) {
   };
   // Live step BEFORE it runs — a long tool must not sit silent.
   const slashStartedAt = Date.now();
-  console.log(`\n${CY}⏺${R} ${B}${act.tool}${R} ${D}running…${R}`);
+  console.log(`\n${toolIcon(act.tool)} ${B}${act.tool}${R} ${D}running…${R}`);
   let out;
   try { out = await executeAction(act, requestLLM, st.local, opts.signal, 0); }
   catch (e) { out = { ok: false, error: e?.message || String(e) }; }
@@ -2846,7 +2869,7 @@ async function runSlashTool(act, opts = {}) {
       if (!termState.currentRun.firstCommand) termState.currentRun.firstCommand = String(act.cmd || act.command || act.tool).slice(0, 60);
     }
   }
-  console.log(`  ⎿ ${out?.ok === false || out?.error ? `${RD}✗${R}` : `${GR}✓${R}`} ${act.tool} ${D}· ${((Date.now() - slashStartedAt) / 1000).toFixed(1)}s${R}`);
+  console.log(`  ⎿ ${out?.ok === false || out?.error ? `${RD}✗${R}` : `${GR}✓${R}`} ${toolIcon(act.tool)} ${act.tool} ${D}· ${((Date.now() - slashStartedAt) / 1000).toFixed(1)}s${R}`);
   const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
   if (diff) {
     for (const line of diff.split('\n').slice(0, 40)) {
@@ -3369,7 +3392,7 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
             if (!termState.currentRun.firstCommand) termState.currentRun.firstCommand = a || act.tool;
           }
         }
-        console.log(`\n${CY}⏺${R} ${B}${act.tool}${R}${a ? ` ${D}${a}${R}` : ''}`);
+        console.log(`\n${toolIcon(act.tool)} ${B}${act.tool}${R}${a ? ` ${D}${a}${R}` : ''}`);
       },
       onStep: async step => {
         if (step.type === 'phase' && step.phase === 'thinking') {
@@ -3401,7 +3424,7 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
           const dur = started ? ` ${D}· ${((Date.now() - started) / 1000).toFixed(1)}s${R}` : '';
           const mark = step.ok === false ? `${RD}✗${R}` : `${GR}✓${R}`;
           const summary = String(step.summary || (step.ok === false ? 'failed' : 'ok')).replace(/\s+/g, ' ').trim();
-          console.log(`  ⎿ ${mark} ${summary.slice(0, 220)}${summary.length > 220 ? ' …' : ''}${dur}`);
+          console.log(`  ⎿ ${mark} ${toolIcon(step.tool)} ${summary.slice(0, 220)}${summary.length > 220 ? ' …' : ''}${dur}`);
           if (step.diff) {
             const lines = String(step.diff).split('\n');
             console.log(`  ${MG}diff ${step.path || step.tool}${R}`);
@@ -3505,7 +3528,7 @@ In-chat commands:
       liveThinkStart('Thinking…');
       const reply = await runSisterRequest(args.prompt, {
         messages: [{ role: 'system', content: SYSTEM_PROMPT }],
-        onAction: async act => { liveThinkClearLine(); console.log(`\n${CY}⏺${R} ${B}${act.tool}${R}`); },
+        onAction: async act => { liveThinkClearLine(); console.log(`\n${toolIcon(act.tool)} ${B}${act.tool}${R}`); },
         onStep: async step => {
           if (step.type === 'phase' && step.phase === 'thinking') { liveThinkStart(`Thinking… round ${step.round || ''}`.trim()); return; }
           liveThinkClearLine();
