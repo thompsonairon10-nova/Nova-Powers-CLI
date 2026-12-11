@@ -1964,7 +1964,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','compile_all','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','delegate_parallel','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','compile_all','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','delegate_parallel','background_run/background_jobs/background_result (detached background subagents)','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate_parallel') {
     if (workerDepth >= 2) return { ok: false, error: 'Parallel worker nesting limit reached.' };
@@ -1990,6 +1990,18 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     } catch (e) {
       return { ok: false, error: e?.message || String(e), task };
     }
+  }
+  if (act.tool === 'background_run' || act.tool === 'background_task') {
+    if (workerDepth >= 1) return { ok: false, error: 'Background jobs cannot spawn nested background jobs; do the work directly.' };
+    const task = String(act.task || act.prompt || act.text || '').trim();
+    if (!task) return { ok: false, error: 'background_run requires task/prompt.' };
+    return startBackgroundTask(task, { localOnly });
+  }
+  if (act.tool === 'background_jobs') return { ok: true, jobs: listBackgroundJobs() };
+  if (act.tool === 'background_result') {
+    const j = bgJobs.get(String(act.id || act.jobId || ''));
+    if (!j) return { ok: false, error: 'Unknown background job id. Use background_jobs to list.' };
+    return { ok: true, id: j.id, status: j.status, task: j.task, startedAt: j.startedAt, result: j.result, error: j.error };
   }
   if (act.tool === 'adversarial_swarm') return await adversarialSwarm(act.task, requestLLM);
   if (act.tool === 'evolve_tool') return await evolveTool(act.name, act.code, act.description || '');
@@ -2096,6 +2108,50 @@ async function runAsJob(input, fn) {
     release();
   }
 }
+// Background subagents (owner order): jobs that run detached while
+// the main conversation stays live. Bypasses the serial runAsJob
+// queue on purpose; capped at 4 concurrent, no nesting (depth>=1
+// cannot spawn). Steps log prefixed [bg <id>]; finish/fail notify
+// in the terminal immediately.
+const bgJobs = new Map();
+function listBackgroundJobs() {
+  return [...bgJobs.values()].map(j => ({ id: j.id, status: j.status, task: j.task, startedAt: j.startedAt, lastTool: j.lastTool || '' }));
+}
+function startBackgroundTask(task, { localOnly } = {}) {
+  const running = [...bgJobs.values()].filter(j => j.status === 'running');
+  if (running.length >= 4) return { ok: false, error: `Background limit reached (4 running: ${running.map(j => j.id).join(', ')}). Wait for one to finish or check background_jobs.` };
+  const id = `bg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const job = { id, task, status: 'running', startedAt: new Date().toISOString(), result: null, error: null, lastTool: '', controller: new AbortController() };
+  bgJobs.set(id, job);
+  while (bgJobs.size > 20) {
+    const oldestDone = [...bgJobs.values()].find(j => j.status !== 'running');
+    if (!oldestDone) break;
+    bgJobs.delete(oldestDone.id);
+  }
+  console.log(`\n${ELECTRIC}⚡${R} ${DIM_BLUE}[bg ${id}] started: ${String(task).slice(0, 120)}${R}`);
+  (async () => {
+    try {
+      const out = await runSisterRequestInner(task, {
+        messages: [{ role: 'system', content: SYSTEM_PROMPT + '\n\nYou are a BACKGROUND sub-agent. Complete only your assigned task and return a concise, concrete result. The owner is chatting with the main agent meanwhile; do not address them directly. Use tools if needed; never claim work you did not do.' }],
+        localOnly, allowTools: true, signal: job.controller.signal, workerDepth: 1, recordHistory: false,
+        onAction: async act => {
+          job.lastTool = String(act.tool || '');
+          console.log(`  ${ELECTRIC}⚡${R} ${DIM_BLUE}[bg ${id}] ⏺ ${act.tool}${R}`);
+        },
+        onStep: async () => {},
+      });
+      job.status = 'done';
+      job.result = String(out || '').slice(0, 12000);
+      console.log(`\n${GR}✓${R} ${ELECTRIC}⚡${R} Background job ${B}${id}${R} finished — fetch with background_result.\n  ${DIM_BLUE}${String(out || '').replace(/\s+/g, ' ').trim().slice(0, 300)}${R}`);
+    } catch (e) {
+      job.status = 'failed';
+      job.error = e?.message || String(e);
+      console.log(`\n${RD}✗${R} ${ELECTRIC}⚡${R} Background job ${B}${id}${R} failed: ${job.error}${R}`);
+    }
+  })();
+  return { ok: true, id, status: 'running', task, msg: `Background job ${id} started. Keep talking — use background_jobs to list, background_result to fetch. You will be notified here when it finishes.` };
+}
+
 export async function resumeInterruptedJobs() {
   const resumed = [];
   try {
@@ -2193,6 +2249,9 @@ const TOOL_DEFS = [
   ['evolve_tool', 'Create and syntax-check a local tool (name, code, description)'],
   ['adversarial_swarm', 'Model-assisted builder/verifier/red-team review (task)'],
   ['delegate', 'Delegate a sub-task to a child agent run (task)'],
+  ['background_run', 'Start a detached background sub-agent job that runs WITHOUT blocking the chat; returns immediately with a job id. Use for long/parallel work while continuing to talk (task)'],
+  ['background_jobs', 'List background jobs and their status'],
+  ['background_result', 'Fetch a finished background job result by id'],
   ['delegate_parallel', 'Run sub-tasks in parallel (tasks)'],
   ['generate_image', 'Generate an image (prompt, filename, style)'],
   ['build_video', 'Build a video (audio, image, filename)'],
