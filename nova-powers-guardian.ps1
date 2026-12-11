@@ -3,7 +3,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $main = Join-Path $root 'nova-powers.mjs'
 $backupRoot = Join-Path $env:USERPROFILE '.nova-cli\self-heal'
 $logPath = Join-Path $backupRoot 'guardian.log'
-$files = @('nova-powers.mjs','nova-powers-ui.mjs','nova-grandmaster.mjs','nova-tools.mjs','nova-search-results.mjs','nova-self-heal.mjs')
+$files = @('nova-powers.mjs','nova-powers-ui.mjs','nova-grandmaster.mjs','nova-tools.mjs','nova-search-results.mjs','nova-self-heal.mjs','nova-logo-art.mjs')
 New-Item -ItemType Directory -Force -Path $backupRoot | Out-Null
 function Write-GuardianLog([string]$text) { Add-Content -LiteralPath $logPath -Value "$(Get-Date -Format o) $text" }
 function Test-Module([string]$path) { & node --check $path 2>$null; return ($LASTEXITCODE -eq 0) }

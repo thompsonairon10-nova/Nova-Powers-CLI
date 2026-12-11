@@ -18,6 +18,23 @@ const checkAsync = async (name, fn) => {
 
 try {
   await checkAsync('core module loads without starting services', async () => { await import('./nova-powers.mjs'); });
+  await checkAsync('terminal theme: banner, logo art, abort detection', async () => {
+    const theme = await import('./nova-powers.mjs');
+    const wide = theme.novaBannerPlainLines(140);
+    assert.equal(wide.length, 5);
+    assert.ok(wide.every(l => l.length > 80 && l.length <= 140), 'banner rows within width');
+    assert.ok(wide[0].includes('█'), 'banner is block art');
+    assert.deepEqual(theme.novaBannerPlainLines(60), ['N O V A - P O W E R S']);
+    assert.deepEqual(theme.novaBannerPlainLines(10), ['NOVA-POWERS']);
+    const { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } = await import('./nova-logo-art.mjs');
+    const strip = s => s.replace(/\x1b\[[0-9;]*m/g, '');
+    assert.ok(NOVA_LOGO_ART_LINES.length >= 10, 'logo art present');
+    assert.ok(NOVA_LOGO_ART_LINES.every(l => strip(l).length === NOVA_LOGO_WIDTH), 'logo lines padded to one width');
+    assert.ok(NOVA_LOGO_ART_LINES.join('').includes('▀'), 'logo uses half-blocks');
+    assert.equal(theme.isAbortError(Object.assign(new Error('x'), { name: 'AbortError' })), true);
+    assert.equal(theme.isAbortError(new Error('Interrupted by a new message.')), true);
+    assert.equal(theme.isAbortError(new Error('model returned no message')), false);
+  });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui.mjs'); });
   const { SisterTools } = await import('./nova-tools.mjs');

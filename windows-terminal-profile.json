@@ -1,0 +1,43 @@
+{
+  "_comment": "Windows Terminal fragment in the Nova logo colours. Paste the 'schemes' entry into settings.json top-level 'schemes' array and the profile into 'profiles.list', then open a 'Nova Powers' tab (or: wt -p \"Nova Powers\"). Colours sampled from the owner logo: deep-space navy bg, ice foreground, electric blue, cyan, violet.",
+  "schemes": [
+    {
+      "name": "Nova Powers",
+      "background": "#02040F",
+      "foreground": "#DBEAFE",
+      "cursorColor": "#00E5FF",
+      "selectionBackground": "#1E3A8A",
+      "selectionForeground": "#F0F9FF",
+      "black": "#0B1120",
+      "red": "#F87171",
+      "green": "#2DD4BF",
+      "yellow": "#C084FC",
+      "blue": "#3B82F6",
+      "purple": "#8B5CF6",
+      "cyan": "#22D3EE",
+      "white": "#DBEAFE",
+      "brightBlack": "#64748B",
+      "brightRed": "#FCA5A5",
+      "brightGreen": "#5EEAD4",
+      "brightYellow": "#D8B4FE",
+      "brightBlue": "#60A5FA",
+      "brightPurple": "#A78BFA",
+      "brightCyan": "#67E8F9",
+      "brightWhite": "#F0F9FF"
+    }
+  ],
+  "profiles": {
+    "list": [
+      {
+        "name": "Nova Powers",
+        "colorScheme": "Nova Powers",
+        "font": {
+          "face": "Cascadia Mono",
+          "size": 12
+        },
+        "startingDirectory": "%USERPROFILE%\\NovaCLI\\nova-terminal",
+        "closeOnExit": false
+      }
+    ]
+  }
+}

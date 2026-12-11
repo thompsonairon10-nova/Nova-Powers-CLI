@@ -108,6 +108,61 @@ Agent runs render OpenCode-style, in terminal and web UI (web UI stays folded un
 - `✻ thinking …` plan lines
 - File edits show colored diffs (`+` green, `−` red, `@@` cyan)
 
+## Terminal look & busy behaviour (Nova theme)
+
+The interactive terminal wears the Nova logo colours (deep-space navy,
+electric blue, ice-cyan, violet) in a Hermes-style layout — this is the
+PC terminal only; the phone APK app is untouched.
+
+- **Boot panel:** `NOVA-POWERS` block banner across the top in the logo
+  gradient, the real Nova logo (truecolour half-blocks from
+  `../NovaBannerArt.ps1`, converted by `make-nova-logo-art.py` into
+  `nova-logo-art.mjs`) in a bordered box at the left, and live
+  Available Tools / MCP Servers / Available Skills beside it. Narrow
+  terminals stack the box above the info instead of wrapping it.
+- **Prompt & answers:** framed `›` prompt (rule above and below your
+  line), dim-italic thinking ending `∴ Thought for Ns`, a `⬢ Nova`
+  answer header between rules, then a run summary
+  (`— 💻 first-command + N commands · 12.3s · ↓ ~tok tok —`) and a
+  status line (`¶ session · ctx ~K/980K · [bar] % · ● live · ⏱ · ↑ t/s`).
+  Token figures are estimates from character counts, marked `~`.
+- **While she works** the prompt reads
+  `⚡ › type to redirect this turn · Tab queues it for after`:
+  - Sending a line **interrupts** the turn by default (tip shown once),
+    aborts the running job/model call, prints
+    `— interrupted · Ns · clock —`, then runs your line.
+  - `/busy queue` — sent lines wait in the queue panel instead
+    (`Queue · N queued · /queue list · Ctrl+R collapse`, Ctrl+R toggles).
+  - `/busy steer` — sent lines inject at the next agent round boundary.
+  - **Tab** while busy queues the typed line without sending it.
+  - `/queue`, `/queue list`, `/queue clear`, `/queue add <text>`, `/stop`.
+  - `/steer <text>` injects now; `/interrupt <text>` stops and runs now.
+  - Ctrl+C while busy stops the turn; at the prompt it exits.
+- **Everything is a `/` command:** `/theme [nova|classic|banner|logo]`,
+  `/banner`, `/logo`, `/clear`, plus slash doors for every tool surface —
+  `/phone`, `/debug`, `/pc`, `/browser`, `/app`, `/memory`, `/engine`,
+  `/droid`, `/tools` (the plain-word shortcuts still work too). `/exit`
+  leaves. `/help` lists them all.
+- **Every tool and skill as a `/` command:** the individual tools run
+  through the same executor the agent loop uses — `/run`, `/test`,
+  `/verify`, `/rerun`, `/read`, `/window`, `/write`, `/edit`, `/ls`,
+  `/glob`, `/grep`, `/parse`, `/doctor`, `/find`, `/launch`, `/open`,
+  `/compile`, `/build`, `/install`, `/watch`, `/events`, `/git`,
+  `/github`, `/download`, `/fetch`, `/search`, `/research`, `/learn`,
+  `/skill <name>`, `/harvest`, `/image`, `/video`, `/document`,
+  `/vault`, `/remember`, `/recall`, `/note`, `/forget`, `/delegate`,
+  `/parallel`, `/swarm`, `/evolve`, `/clone`, `/plan`, `/todo`,
+  `/selfheal`, `/syntax`, `/surgical`, `/diagnose`, `/audit`, `/ps`,
+  `/kill`, `/screenshot`, `/apps`, `/adb`, `/workshop`, `/phonesource`,
+  `/process`, `/debugger`, `/forge`. Pipe-delimited forms take several
+  fields on one line (`/edit <path> | <old> | <new>`); `/help` shows the
+  shapes. Skills load by name with `/skill <name>` (`/skills` lists).
+- **Escape hatches:** `--classic` (or `NOVA_POWERS_CLASSIC=1`, or
+  `NO_COLOR`) turns the theme off; piped/log output is always plain.
+- **Windows Terminal colours:** merge `windows-terminal-profile.json`
+  into your WT `settings.json` (one scheme + one `Nova Powers` profile)
+  and open that tab for the logo-coloured terminal chrome itself.
+
 ## Tools (61 via MCP; same executor in terminal)
 
 Discovery (no approval): `nova_powers_status`, `nova_powers_models`, `nova_powers_list_tools`
