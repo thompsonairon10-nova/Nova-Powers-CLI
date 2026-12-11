@@ -846,13 +846,30 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   return plainTrim();
 }
 
-async function readChatCompletion(res, onToken = null) {
+async function readChatCompletionFull(res, onToken = null) {
   const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+  const toolAcc = new Map(); // index -> {id,name,args}
+  const accTool = (tc, idx) => {
+    const i = Number.isInteger(idx) ? idx : toolAcc.size;
+    const cur = toolAcc.get(i) || { id: tc?.id || '', name: '', args: '' };
+    if (tc?.id) cur.id = tc.id;
+    const fn = tc?.function || {};
+    if (fn.name) cur.name += fn.name;
+    if (typeof fn.arguments === 'string') cur.args += fn.arguments;
+    toolAcc.set(i, cur);
+  };
+  const finishTools = () => [...toolAcc.entries()].sort((a, b) => a[0] - b[0]).map(([, t]) => {
+    let args = {};
+    try { args = t.args ? JSON.parse(t.args) : {}; } catch { args = {}; }
+    return { id: t.id || `call_${Math.random().toString(36).slice(2)}`, name: t.name, arguments: args };
+  }).filter(t => t.name);
   if (!contentType.includes('text/event-stream') || !res.body) {
     const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content;
+    const msg = data?.choices?.[0]?.message;
+    const text = msg?.content;
     if (text && onToken) onToken(String(text));
-    return typeof text === 'string' ? text : '';
+    for (const tc of msg?.tool_calls || []) accTool(tc, undefined);
+    return { text: typeof text === 'string' ? text : '', toolCalls: finishTools() };
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -863,9 +880,10 @@ async function readChatCompletion(res, onToken = null) {
       const raw = line.slice(5).trim();
       if (!raw || raw === '[DONE]') continue;
       let item; try { item = JSON.parse(raw); } catch { continue; }
-      const delta = item?.choices?.[0]?.delta?.content;
-      const text = typeof delta === 'string' ? delta : Array.isArray(delta) ? delta.map(x => x?.text || '').join('') : '';
+      const delta = item?.choices?.[0]?.delta;
+      const text = typeof delta?.content === 'string' ? delta.content : Array.isArray(delta?.content) ? delta.content.map(x => x?.text || '').join('') : '';
       if (text) { answer += text; onToken?.(text); }
+      for (const tc of delta?.tool_calls || []) accTool(tc, tc.index);
     }
   };
   try {
@@ -878,10 +896,13 @@ async function readChatCompletion(res, onToken = null) {
     }
     if (buffer.trim()) consume(buffer);
   } finally { reader.releaseLock(); }
-  return answer;
+  return { text: answer, toolCalls: finishTools() };
+}
+async function readChatCompletion(res, onToken = null) {
+  return (await readChatCompletionFull(res, onToken)).text;
 }
 
-export async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low', signal, onToken } = {}) {
+export async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low', signal, onToken, tools } = {}) {
   const requestSignal = timeoutMs => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   if (localOnly) {
     const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
@@ -906,6 +927,10 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
   const effort = ['low', 'medium', 'high'].includes(String(level || '').toLowerCase()) ? String(level).toLowerCase() : '';
   const payload = { model, messages, max_tokens: maxTokens, stream: true };
   if (effort) payload.reasoning = { effort };
+  // Native tool calling (like a modern coding agent): structured
+  // tool_calls the loop executes directly — no fence-parsing, no
+  // narration-only stops. Callers passing `tools` get {text, toolCalls}.
+  if (Array.isArray(tools) && tools.length) { payload.tools = tools; payload.tool_choice = 'auto'; }
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -918,6 +943,10 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
     signal: requestSignal(120000),
   });
   if (!res.ok) throw new Error(`OpenRouter request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
+  if (Array.isArray(tools) && tools.length) {
+    const full = await readChatCompletionFull(res, onToken);
+    return { text: String(full.text || '').trim(), toolCalls: full.toolCalls || [] };
+  }
   const text = await readChatCompletion(res, onToken);
   if (!text) throw new Error(`Model ${model} returned no message.`);
   return text.trim();
@@ -1026,6 +1055,7 @@ MANDATE OF EXECUTION:
 1. NEVER simulate, mock, stub, or pretend to execute any tool or command.
 2. ALWAYS execute the real live tool block immediately.
 3. If an action is required, output the \\ction\\ block. Never say 'I would do X' or 'Imagine doing X'. Do the action directly.
+3b. NEVER narrate intent without acting in the SAME reply. 'On it', 'Let me check...', 'I'll look into that', 'Working on it' with NO action block is a stopped turn — the owner sees you stop. If you say you will check/fix/run something, the action block that does it MUST be in that same reply.
 4. Real PowerShell commands, real file modifications, real network frames, and real APK signing ONLY.
 
 The editable Android source lives at ${join(dirname(fileURLToPath(import.meta.url)), '..', 'NovaPhoneSource')}.
@@ -2086,6 +2116,105 @@ export async function resumeInterruptedJobs() {
   return resumed;
 }
 
+// Native tool definitions (OpenAI-style) for her agent loop — the
+// model emits structured tool_calls instead of text fences. One
+// shared loose arg pool: executeAction reads the fields each tool
+// needs (cmd, path, query, ...); descriptions carry the specifics.
+const _TOOL_ARG_PROPS = {
+  cmd: { type: 'string', description: 'PowerShell/CMD command to run' },
+  command: { type: 'string' }, cwd: { type: 'string', description: 'Working directory' },
+  timeout: { type: 'number', description: 'Timeout ms' }, shell: { type: 'string' },
+  path: { type: 'string', description: 'File or folder path' }, dir: { type: 'string' },
+  root: { type: 'string', description: 'Search root folder' },
+  pattern: { type: 'string', description: 'Regex pattern (search_files/grep)' },
+  query: { type: 'string' }, url: { type: 'string' },
+  content: { type: 'string', description: 'File content (write_file) or text' },
+  target: { type: 'string', description: 'Exact old text (edit_file) or tool target' },
+  replacement: { type: 'string', description: 'Exact new text (edit_file)' },
+  name: { type: 'string' }, action: { type: 'string', description: 'Sub-action, e.g. status/build/install' },
+  subcmd: { type: 'string' }, task: { type: 'string', description: 'Task text for delegate/phone_link/swarm' },
+  text: { type: 'string' }, code: { type: 'string', description: 'Code for evolve_tool/auto_learn' },
+  repo: { type: 'string' }, app: { type: 'string' }, model: { type: 'string' },
+  level: { type: 'string' }, prompt: { type: 'string' }, filename: { type: 'string' },
+  style: { type: 'string' }, audio: { type: 'string' }, image: { type: 'string' },
+  title: { type: 'string' }, format: { type: 'string' }, source: { type: 'string' },
+  tool: { type: 'string' }, arguments: { type: 'object', description: 'JSON arguments object (droid_phone call)' },
+  steps: { type: 'array', items: {}, description: 'Browser flow steps' },
+  startLine: { type: 'number' }, endLine: { type: 'number' },
+  preview: { type: 'boolean' }, confirm: { type: 'boolean' },
+  browser: { type: 'string' }, pkg: { type: 'string' }, lines: { type: 'number' },
+  key: { type: 'string' }, value: { type: 'string' }, topic: { type: 'string' },
+  template: { type: 'string' }, port: { type: 'number' }, branch: { type: 'string' },
+  message: { type: 'string' }, dest: { type: 'string' }, toolName: { type: 'string' },
+};
+const _mkTool = (name, description) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties: _TOOL_ARG_PROPS, additionalProperties: true } } });
+const TOOL_DEFS = [
+  ['run_command', 'Run a PowerShell/CMD command on this PC (cmd, optional cwd/timeout). One-shot commands only, not interactive TUIs.'],
+  ['read_file', 'Read a file (path, optional startLine/endLine)'],
+  ['read_window', 'Read a window/section of a large file (path + lines)'],
+  ['write_file', 'Create/overwrite a file (path, content; preview:true for diff only)'],
+  ['edit_file', 'Exact surgical replacement in a file (path, target=exact old text, replacement=new text; preview:true for diff only)'],
+  ['surgical_edit', 'Surgical edit with verification (path + target/replacement)'],
+  ['list_dir', 'List a folder: names, types, sizes (path)'],
+  ['list_skills', 'List local skill files'],
+  ['load_skill', 'Load a skill by name (name)'],
+  ['search_files', 'Grep file contents by regex, bounded (pattern, root)'],
+  ['grep', 'Grep file contents (pattern, path/root)'],
+  ['glob', 'Find files by glob pattern (pattern/path)'],
+  ['open_browser', 'Open a URL in a real browser (url, browser)'],
+  ['search_web', 'Web search (query)'],
+  ['research_workaround', 'Focused public research: source official|github|youtube|web + short generic query'],
+  ['web_fetch', 'Fetch a URL page text (url)'],
+  ['adb_action', 'ADB subcommand (subcmd)'],
+  ['phone_debug', 'Real ADB phone debugging (action + args: devices/state/logcat/crash/launch/install/shot/tap/shell/diagnose...)'],
+  ['phone_link', 'Task/action to phone Nova over live link (action: status/pairing/task/tap/swipe/type/shot/shell; text)'],
+  ['phone_workshop', 'PC phone workshop (action: status/build/verify/install)'],
+  ['droid_phone', 'Droid phone MCP control (action: status/tools/call; name + arguments for call)'],
+  ['computer', 'Full PC control (action: exec/ps/kill/services/registry/net/disk/screenshot/windows/keys/click/audio/env/power/apps...)'],
+  ['browser', 'Playwright browser automation (action: open/click/fill/text/shot/evaluate/run flow...)'],
+  ['app_forge', 'Build full-stack apps (action: templates/create/install/build/dev/logs/test/git/files...)'],
+  ['git', 'Git operations in a repo (action + repo/cwd + args)'],
+  ['github', 'GitHub account work (action: auth/repos/clone/status/diff/commit/push/issues/prs; repo)'],
+  ['compile_all', 'Detect project type and build with the right toolchain, auto-installing missing toolchains once (path/project)'],
+  ['debug_run', 'Run a command capturing log + exit code + parsed error locations (cmd)'],
+  ['verify', 'Re-run verification command (cmd)'],
+  ['verify_syntax', 'Syntax-check a source file (path)'],
+  ['audit_code', 'Audit a source file/module (path)'],
+  ['diagnose_error', 'Diagnose an error/log (path/text)'],
+  ['parse_errors', 'Parse compiler/test output into file:line locations (text)'],
+  ['doctor', 'Environment/tooling diagnostics'],
+  ['self_heal', 'Inspect/repair/rollback own Nova-Powers source (action: inspect/repair/rollback; file, target, replacement)'],
+  ['memory', 'SisterMind memory (action: remember/recall/search/note/notes/stats/sync...; key/value/text)'],
+  ['vault', 'Encrypted secret store (action: set/get; name) — confirm by name only, never echo values'],
+  ['plan', 'Session plan steps (action: add/done/clear/set; step/text)'],
+  ['auto_learn', 'Learn a topic once: search, synthesize, write+verify a skill (topic)'],
+  ['learn', 'Learn/save knowledge as a skill (topic)'],
+  ['harvest_to_skill', 'Save researched knowledge as a local skill (name, content)'],
+  ['evolve_tool', 'Create and syntax-check a local tool (name, code, description)'],
+  ['adversarial_swarm', 'Model-assisted builder/verifier/red-team review (task)'],
+  ['delegate', 'Delegate a sub-task to a child agent run (task)'],
+  ['delegate_parallel', 'Run sub-tasks in parallel (tasks)'],
+  ['generate_image', 'Generate an image (prompt, filename, style)'],
+  ['build_video', 'Build a video (audio, image, filename)'],
+  ['generate_document', 'Generate a document (title, content, format, style)'],
+  ['find_app', 'Find an installed app executable by name (name)'],
+  ['launch_terminal_app', 'Launch an interactive app in its own terminal window (path/name)'],
+  ['clone', 'Clone a site/repo/self/dir/file (action + target)'],
+  ['gather_phone_source', 'Sync+map the NovaPhone source repo before phone-source work'],
+  ['install_repo', 'Clone+install a GitHub repo into ~/NovaCLI/repos (repo)'],
+  ['watch_repo', 'Watch a repo for changes (action: start/stop/events; repo)'],
+  ['repo_events', 'Get watched repo events (repo)'],
+  ['list_tools', 'List available tools'],
+  ['set_model', 'Set session model/provider (model)'],
+  ['debugger', 'Node/Python debugger session control (action + args)'],
+  ['debug_note', 'Record a debugging note (text)'],
+  ['last_run', 'Show last debug_run result'],
+  ['rerun_last', 'Re-run the last command'],
+  ['engine', 'Learning/building/debugging/coding/cloning engines (action + target)'],
+  ['process_manager', 'Manage background processes (action: list/stop/start...)'],
+  ['sync_all_to_nova', 'Sync all local state/skills to phone Nova'],
+].map(([n, d]) => _mkTool(n, d));
+
 async function runSisterRequestInner(input, opts = {}) {
   const { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'low', allowTools = true, signal: suppliedSignal, _job = null, workerDepth = 0, recordHistory = true, steerInbox = null, onSteer = null } = opts;
   const signal = suppliedSignal || _job?.controller?.signal;
@@ -2128,6 +2257,7 @@ async function runSisterRequestInner(input, opts = {}) {
 
   let actionsRun = 0;
   let refusalRetried = false;
+  let intentRetries = 0;
   let truncationRetried = false;
   let lastSig = '';
   let stallCount = 0;
@@ -2152,12 +2282,41 @@ async function runSisterRequestInner(input, opts = {}) {
     // Live step: she is thinking again (round boundary). Faces render
     // this the moment it fires — before the model call, not after it.
     try { await onStep({ type: 'phase', phase: 'thinking', round: round + 1, text: 'Thinking…' }); } catch {}
-    const reply = await requestLLM(conversation, 4000);
+    // Native tool calling first (like a modern coding agent): the
+    // model emits structured tool_calls; we execute them directly.
+    // Any failure (provider rejects tools, local model) falls back
+    // to the text ```action protocol below.
+    let reply; let nativeCalls = [];
+    if (allowTools && !localMode) {
+      try {
+        const _provider = { localOnly: false, modelOverride: orModel, level: resolvedLevel, signal, onToken: opts.onToken };
+        const _trimmed = await fitContext(conversation, _provider);
+        throwIfAborted();
+        const _r = await callLLM(_trimmed, 4000, { ..._provider, tools: TOOL_DEFS });
+        reply = _r.text;
+        nativeCalls = Array.isArray(_r.toolCalls) ? _r.toolCalls : [];
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        reply = await requestLLM(conversation, 4000);
+      }
+    } else {
+      reply = await requestLLM(conversation, 4000);
+    }
     // Accept both ```action and ```json tool blocks (small local models often emit the latter).
     const actionMatches = [...reply.matchAll(/```(?:action|json)\s*([\s\S]*?)\s*```/g)]
       .filter(m => { try { return 'tool' in JSON.parse(m[1]); } catch { return /"tool"\s*:/.test(m[1]); } });
     const thought = String(reply || '').replace(/```(?:action|json)[\s\S]*?```/g, '').trim();
     if (thought) await onStep({ type: 'thought', round: round + 1, text: thought.slice(0, 4000) });
+    // Fold native tool_calls into the same execution path as text
+    // blocks (and into the assistant history in the same shape), so
+    // steps/results render identically on every face.
+    if (nativeCalls.length) {
+      for (const c of nativeCalls) {
+        const act = { tool: c.name, ...(c.arguments || {}) };
+        actionMatches.push({ 1: JSON.stringify(act) });
+        reply += `\n\`\`\`action\n${JSON.stringify(act)}\n\`\`\``;
+      }
+    }
     if (allowTools && actionMatches.length === 0) {
       const openFence = String(reply || '').match(/```(?:action|json)\s*([\s\S]*)$/);
       if (openFence) {
@@ -2180,6 +2339,17 @@ async function runSisterRequestInner(input, opts = {}) {
         refusalRetried = true;
         conversation.push({ role: 'assistant', content: reply });
         conversation.push({ role: 'system', content: 'You just refused a task you CAN do with your tools. Never say you cannot execute commands or launch apps. Do the task now: emit a tool action block (launch_terminal_app for interactive apps like hermes/the terminal, run_command for one-shot commands, computer/browser tools as needed). If you are stuck or something errors, use research_workaround (official docs, then GitHub, then YouTube, then web) to find a workaround and apply it. Do not refuse again.' });
+        conversation.push({ role: 'user', content: input });
+        continue;
+      }
+      // Intent-without-action stop (owner-reported): she narrates
+      // "let me check..." and ends the turn having run nothing.
+      // Bounce her back inside the SAME turn to emit the action.
+      if (allowTools && intentRetries < 3 && actionsRun === 0 && reply.length < 600 &&
+          /\b(let me|i'?ll|i will|on it|checking|looking into|looking at|working on it|give me a moment|one moment|hold on|starting now|first,? i|running the check|scanning)\b/i.test(reply)) {
+        intentRetries++;
+        conversation.push({ role: 'assistant', content: reply });
+        conversation.push({ role: 'system', content: 'STOP. You announced the work AGAIN but emitted NO action block, so nothing ran and the owner saw you stop. Your next message MUST start with a ```action block as its first content, e.g. ```action\n{"tool":"run_command","cmd":"<the real command that does the checking>"}\n``` — at most one short thought line before it. No narration-only reply. If you truly cannot act, name the exact blocker instead of announcing.' });
         conversation.push({ role: 'user', content: input });
         continue;
       }
