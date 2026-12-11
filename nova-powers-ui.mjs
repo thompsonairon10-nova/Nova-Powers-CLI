@@ -7,6 +7,7 @@ import { runSisterRequest } from './nova-powers.mjs';
 import { SisterTools } from './nova-tools.mjs';
 import { SisterBrowser } from './nova-browser.mjs';
 import { NovaUiSessions } from './nova-ui-session-store.mjs';
+import { WebSocketServer } from 'ws';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.NOVA_POWERS_UI_PORT || 17660);
@@ -14,6 +15,18 @@ const sessions = new Map();
 const tasks = new Map();
 let busyCount = 0;
 let queueTail = Promise.resolve();
+/* Live steps over WebSocket (owner order, replaces polling/SSE-only
+   narration): every SSE event also fans out to /live WS clients for
+   that session, step-by-step, the moment it happens. */
+const liveWsClients = new Map(); // sessionId -> Set<ws>
+const resSession = new WeakMap(); // SSE res -> sessionId
+function wsSend(sessionId, payload) {
+  const set = liveWsClients.get(sessionId);
+  if (!set) return;
+  const text = JSON.stringify(payload);
+  for (const ws of set) { try { if (ws.readyState === 1) ws.send(text); } catch {} }
+}
+const liveWsServer = new WebSocketServer({ noServer: true });
 const respond = (res, status, body, type = 'application/json; charset=utf-8') => {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" });
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
@@ -28,6 +41,8 @@ function session(id) {
   const record = sessions.get(id); record.last = Date.now(); return record;
 }
 function sendEvent(res, name, data) {
+  const sid = resSession.get(res);
+  if (sid) wsSend(sid, { event: name, data });
   if (res.destroyed || res.writableEnded) return;
   res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 }
@@ -133,6 +148,7 @@ const server = http.createServer(async (req, res) => {
     const cleanupTimer = setTimeout(() => tasks.delete(task.id), 15 * 60_000); cleanupTimer.unref?.();
     res.writeHead(200, { 'content-type':'text/event-stream; charset=utf-8', 'cache-control':'no-store', connection:'keep-alive', 'x-accel-buffering':'no' });
     res.flushHeaders?.();
+    resSession.set(res, input.sessionId);
     sendEvent(res, 'task', { id:task.id, status:task.status });
     res.on('close', () => { if (!res.writableEnded && ['queued','running'].includes(task.status)) task.controller.abort(new DOMException('Client disconnected.', 'AbortError')); });
     let visibleBuffer = '', hidingCode = false;
@@ -195,6 +211,32 @@ const server = http.createServer(async (req, res) => {
     return queued;
   }
   respond(res, 404, { error: 'Not found.' });
+});
+
+/* WebSocket live-steps endpoint: ws://host/live?sessionId=<id> */
+server.on('upgrade', (req, socket, head) => {
+  let url;
+  try { url = new URL(req.url || '/', 'http://127.0.0.1'); } catch { socket.destroy(); return; }
+  if (url.pathname !== '/live') { socket.destroy(); return; }
+  const sid = url.searchParams.get('sessionId') || 'default';
+  liveWsServer.handleUpgrade(req, socket, head, ws => {
+    if (!liveWsClients.has(sid)) liveWsClients.set(sid, new Set());
+    liveWsClients.get(sid).add(ws);
+    try { ws.send(JSON.stringify({ event: 'ready', data: { sessionId: sid } })); } catch {}
+    const keep = setInterval(() => { try { if (ws.readyState === 1) ws.ping(); } catch {} }, 25000);
+    ws.on('message', raw => {
+      try {
+        const msg = JSON.parse(String(raw));
+        if (msg?.type === 'ping') ws.send(JSON.stringify({ event: 'pong', data: {} }));
+      } catch {}
+    });
+    ws.on('close', () => {
+      clearInterval(keep);
+      liveWsClients.get(sid)?.delete(ws);
+      if (liveWsClients.get(sid)?.size === 0) liveWsClients.delete(sid);
+    });
+    ws.on('error', () => {});
+  });
 });
 
 export async function startNovaPowersUi() {

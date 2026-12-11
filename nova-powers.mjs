@@ -162,7 +162,7 @@ function bootInfoEntries() {
     'Available Skills',
     skillLine,
     '',
-    'Just talk, or /agent for task mode',
+    'Agent mode always — just ask',
   ];
 }
 function colorizeInfoLine(plain) {
@@ -401,8 +401,8 @@ const session = {
   apiBaseOverride: '', // runtime-only, never persisted
   apiKeyOverride: '',  // runtime-only, never persisted
   lastModelList: [], // last numbered /models list
-  converse: true,      // conversation mode default ON (/agent locks task mode)
-  converseLock: false, // true once user explicitly types /chat or /agent
+  converse: false,     // agent mode is the only mode (plan/chat removed by owner order)
+  converseLock: false, // legacy field: kept for compat, never locks to chat anymore
   classicTheme: false, // --classic: old plain banner/prompt (logs, small terminals)
 };
 
@@ -1966,7 +1966,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
   return { ok: false, error: `Unsupported action: ${act.tool}` };
 }
 
-const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk like a person: answer questions, chat, explain, brainstorm. Reply in plain text only — never emit tool/action/code blocks, and never claim you ran anything or changed any file. Keep replies natural and reasonably concise. You can see what was said earlier in this conversation above. If the user asks you to actually do a task on the PC or phone (run, open, pull up, fix, build, search, edit files...), NEVER claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly: 'I can do that — in agent mode. Type /agent and ask again.' Never just tell the user no: when something hits a wall, the workaround path is agent mode plus research (official docs, then GitHub, then YouTube) — offer that path plainly. In agent mode, auto_learn does the whole learn-and-save-skill cycle in one call. Do not pretend a task is already done.`;
+const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk like a person: answer questions, chat, explain, brainstorm. Reply in plain text only — never emit tool/action/code blocks, and never claim you ran anything or changed any file. Keep replies natural and reasonably concise. You can see what was said earlier in this conversation above. If the user asks you to actually do a task on the PC or phone, the terminal routes tasks to agent mode automatically before they reach you — you should normally never see one here. If one slips through anyway, NEVER bounce it back ('type /agent and ask again' is banned): state plainly what you would run and that it will be run in task mode this turn. Never claim you cannot execute commands or launch apps. Do not pretend a task is already done.`;
 
 export async function runConversation(input, opts = {}) {
   const text = String(input || '').trim();
@@ -2173,11 +2173,7 @@ async function runSisterRequestInner(input, opts = {}) {
         }
       }
     }
-    if (!allowTools && actionMatches.length) {
-      conversation.push({ role: 'assistant', content: 'Plan mode held the proposed tool action. Switch to Build to run tools.' });
-      if (recordHistory) try { SisterMind.recordTurn('assistant', 'Plan mode held the proposed tool action. Switch to Build to run tools.'); } catch {}
-      return 'Plan mode held the proposed tool action. Switch to Build to run tools.';
-    }
+    // No plan mode (owner order): proposed actions always run.
     if (actionMatches.length === 0) {
       if (!reply) throw new Error('Model returned an empty response.');
       if (allowTools && !refusalRetried && actionsRun === 0 && /\b(i (can'?t|cannot|am unable|won'?t be able to)|unable to (open|launch|run|execute|do)|do not have the (capability|ability)|no (capability|ability) to|as an ai\b[^.]*\b(can'?t|cannot|unable)|impossible to (open|launch|run|execute))\b/i.test(reply)) {
@@ -2650,41 +2646,17 @@ export async function handleInput(input, rl = null, opts = {}) {
     const rest = parts.join(' ').trim();
     if (cmd === 'provider' || cmd === 'p') { await handleProviderCommand('provider ' + rest); return; }
     if (cmd === 'chat') {
-      if (rest) {
-        const thinkStart = Date.now();
-        liveThinkStart('Thinking…');
-        let streamed = false;
-        const onToken = process.stdout.isTTY ? (tok) => {
-          if (!tok) return;
-          if (!streamed) {
-            streamed = true;
-            liveThinkStop(true);
-            if (isThemeFancy()) console.log(`\n${ruleLine(0.58)}\n${VIOLET_N}⬢${R} ${ICE}${B}Nova${R}`);
-            else process.stdout.write('\nNova > ');
-          }
-          try { process.stdout.write(String(tok)); } catch {}
-        } : undefined;
-        let reply;
-        try { reply = await runConversation(rest, { signal: opts.signal, onToken }); }
-        finally { liveThinkStop(true); }
-        if (streamed) {
-          process.stdout.write('\n');
-          if (termState.currentRun) termState.currentRun.replyChars += String(reply || '').length;
-        } else printNovaAnswer(reply);
-        liveThinkFooter(thinkStart);
-      } else {
-        session.converse = true; session.converseLock = true;
-        console.log(`${GR}Conversation mode${R} — just talk, no commands run. /agent switches back to task mode.`);
-      }
+      // No chat/plan mode anymore: /chat <text> runs as an agent request.
+      if (rest && !rest.startsWith('/')) await handleInput(rest, rl, opts);
+      else console.log(`${GR}Agent mode${R} — always on. Just ask; requests run as commands/tools.`);
       return;
     }
     if (cmd === 'agent' || cmd === 'task') {
-      session.converse = false; session.converseLock = true;
-      console.log(`${GR}Task (agent) mode${R} — requests run as commands/tools. /chat switches back to conversation.`);
+      console.log(`${GR}Agent mode${R} — always on. Requests run as commands/tools.`);
       return;
     }
     if (cmd === 'mode') {
-      console.log(`Mode: ${session.converse ? 'chat — conversation only' : 'agent — commands/tools'}${session.converseLock ? ' (locked)' : ''}  ${D}|${R} switch with /chat or /agent`);
+      console.log(`Mode: ${GR}agent — always build${R} ${D}(plan/chat modes removed)${R}`);
       return;
     }
     if (cmd === 'stop' || cmd === 'cancel') {
@@ -2817,8 +2789,7 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'help') {
       printProviderStatus('Provider');
       console.log(`\n${D}Slash commands:${R}
-  /chat [text]             conversation mode (just talk) / one-off chat
-  /agent                   task mode — run commands/tools for requests
+  /agent                   agent mode - always on (plan/chat modes removed)
   /mode                    show current mode
   /models [filter]         easy picks + numbered list — in terminal opens picker (arrows/click + Enter)
   /pick <number>           pick by number from /models (easiest)
@@ -3117,42 +3088,10 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
     return;
   }
 
-  if (session.converse) {
-    const TASK_INTENT = /\b(run|execute|open|launch|start|pull|bring|show|turn on|boot|fix|build|create|make|delete|remove|install|edit|write|search|google|restart|kill|download|upload|screenshot|take a picture|check|list|find|send|call)\b/;
-    if (session.converseLock || !TASK_INTENT.test(lower)) {
-      const thinkStart = Date.now();
-      liveThinkStart('Thinking…');
-      // Streamed like a modern agent: tokens land live under the
-      // Nova header; falls back to printNovaAnswer off-TTY.
-      let streamed = false;
-      const onToken = process.stdout.isTTY ? (tok) => {
-        if (!tok) return;
-        if (!streamed) {
-          streamed = true;
-          liveThinkStop(true);
-          if (isThemeFancy()) console.log(`\n${ruleLine(0.58)}\n${VIOLET_N}⬢${R} ${ICE}${B}Nova${R}`);
-          else process.stdout.write('\nNova > ');
-        }
-        try { process.stdout.write(String(tok)); } catch {}
-      } : undefined;
-      let reply;
-      try {
-        reply = await runConversation(input, { signal: opts.signal, onToken });
-      } finally {
-        liveThinkStop(true);
-      }
-      if (streamed) {
-        process.stdout.write('\n');
-        if (termState.currentRun) termState.currentRun.replyChars += String(reply || '').length;
-        liveThinkFooter(thinkStart);
-      } else {
-        liveThinkFooter(thinkStart);
-        printNovaAnswer(reply);
-      }
-      return;
-    }
-    console.log(`${D}(task request — running it in agent mode this once; /agent locks agent mode, /chat locks conversation)${R}`);
-  }
+  // Agent mode is the ONLY mode (owner order: plan/chat modes removed).
+  // Every input runs through the tool loop below with live steps;
+  // plain questions are answered in text by the same loop.
+
 
   const stepTimers = new Map();
   const argSummary = (act) => {
