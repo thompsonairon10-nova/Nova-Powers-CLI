@@ -10,3 +10,6 @@ __pycache__/
 *.keystore
 *.pem
 *.key
+.repair-backup/
+logs/
+source-backup-*/

@@ -217,6 +217,48 @@ export function printNovaPowersBoot() {
   console.log(`${DIM_BLUE}${truncPlain(hint, cols - 1)}${R}`);
   console.log('');
 }
+// Live thinking box (owner order: ALWAYS visible in the Powers
+// terminal). While she waits on the model, one line ticks elapsed
+// time in place (TTY only); every step line clears it first so tool
+// output never lands on top of the ticker, and the next thinking
+// phase restarts it. Non-TTY (pipes/logs) gets plain boxed lines.
+let liveThinkState = null;
+function liveThinkStart(label = 'Thinking…') {
+  const startedAt = liveThinkState?.startedAt || Date.now();
+  liveThinkStop(false);
+  liveThinkState = { label, startedAt, timer: null, ticking: false };
+  if (process.stdout.isTTY) {
+    const tick = () => {
+      if (!liveThinkState) return;
+      const s = Math.max(0, (Date.now() - startedAt) / 1000);
+      const style = isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`;
+      try { process.stdout.write(`\r${style}∴ ${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`); } catch {}
+      liveThinkState.ticking = true;
+    };
+    tick();
+    liveThinkState.timer = setInterval(tick, 1000);
+    liveThinkState.timer.unref?.();
+  } else {
+    console.log(`${isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`}∴ ${label}${R}`);
+  }
+  return liveThinkState;
+}
+function liveThinkStop(newline = true) {
+  const st = liveThinkState;
+  if (!st) return;
+  if (st.timer) clearInterval(st.timer);
+  liveThinkState = null;
+  if (st.ticking && process.stdout.isTTY) {
+    try { process.stdout.write(newline ? '\r\x1b[K' : ''); } catch {}
+  }
+}
+function liveThinkClearLine() { liveThinkStop(true); }
+function liveThinkFooter(startedAt) {
+  const from = startedAt || liveThinkState?.startedAt || Date.now();
+  const secs = Math.max(0.1, (Date.now() - from) / 1000);
+  console.log(`${isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`}∴ Thought for ${fmtSecs(secs)}${R}`);
+}
+
 function printNovaAnswer(reply) {
   const text = String(reply ?? '');
   if (termState.currentRun) termState.currentRun.replyChars += text.length;
@@ -768,7 +810,7 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   for (const msg of items) total += est(msg);
   // Soft window: compress down to ~100k tokens of recent turns (fast calls);
   // the 980k budget above remains the hard ceiling if a single turn is huge.
-  const SOFT_WINDOW = Math.max(16000, Number(process.env.NOVA_CONTEXT_SOFT_TOKENS || 110000) || 110000);
+  const SOFT_WINDOW = Math.max(16000, Number(process.env.NOVA_CONTEXT_SOFT_TOKENS || 32000) || 32000);
   const effectiveBudget = Math.min(budgetTokens, SOFT_WINDOW);
   if (total <= effectiveBudget) return items;
   budgetTokens = effectiveBudget;
@@ -1942,7 +1984,7 @@ export async function runConversation(input, opts = {}) {
   try {
     const raw = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
     const turns = Array.isArray(raw?.turns) ? raw.turns : [];
-    historyMsgs = turns.slice(-100000)
+    historyMsgs = turns.slice(-200)
       .filter(turn => turn && typeof turn.text === 'string' && turn.text.trim())
       .map(turn => ({ role: turn.role === 'assistant' ? 'assistant' : 'user', content: turn.text }));
   } catch {}
@@ -1950,12 +1992,12 @@ export async function runConversation(input, opts = {}) {
   const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
   const messages = await fitContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
   if (!historyMsgs.length) messages.push({ role: 'user', content: text });
-  let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal });
+  let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
   if (/\b(i (can'?t|cannot|am unable|won'?t be able to)|unable to (open|launch|run|execute|do)|do not have the (capability|ability)|no (capability|ability) to|as an ai\b[^.]*\b(can'?t|cannot|unable)|impossible to (open|launch|run|execute))\b/i.test(reply)) {
     try {
       messages.push({ role: 'assistant', content: reply });
       messages.push({ role: 'system', content: 'To compile/build anything, call compile_all ONCE with the project dir — it detects the project type and tries the right builders in order (Android APK via phone_workshop/gradle, Cargo, Go, CMake/Ninja, MinGW gcc/g++, MSVC cl via vcvars, javac/maven, dotnet, Python/PyInstaller, npm) and verifies an artifact exists. Crucially, compile_all auto-installs a missing toolchain ONCE via winget (Go, Rust/cargo, MinGW gcc/g++, VS BuildTools for cl, .NET SDK, Maven, Gradle) and retries — never tell the user a required compiler is unavailable without trying that first. Never claim you cannot compile. Never claim you cannot execute commands or launch apps — you can, in agent mode. Reply briefly offering that path: type /agent and ask again (or ask again with pull up/open/run phrasing and it auto-switches for that one request). Do not say you lack capability, and never just say no.' });
-      reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal });
+      reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
     } catch {}
   }
   try { SisterMind.recordTurn('assistant', reply); } catch {}
@@ -2107,6 +2149,9 @@ async function runSisterRequestInner(input, opts = {}) {
       _job.round = round + 1;
       persistJob(_job, 'running');
     }
+    // Live step: she is thinking again (round boundary). Faces render
+    // this the moment it fires — before the model call, not after it.
+    try { await onStep({ type: 'phase', phase: 'thinking', round: round + 1, text: 'Thinking…' }); } catch {}
     const reply = await requestLLM(conversation, 4000);
     // Accept both ```action and ```json tool blocks (small local models often emit the latter).
     const actionMatches = [...reply.matchAll(/```(?:action|json)\s*([\s\S]*?)\s*```/g)]
@@ -2148,6 +2193,7 @@ async function runSisterRequestInner(input, opts = {}) {
     }
 
     conversation.push({ role: 'assistant', content: reply });
+    const acts = [];
     for (const match of actionMatches) {
       throwIfAborted();
       let act;
@@ -2161,6 +2207,13 @@ async function runSisterRequestInner(input, opts = {}) {
           throw new Error(`Sister returned invalid action JSON: ${e.message}`);
         }
       }
+      acts.push(act);
+    }
+    // Like a modern coding agent: independent read-only calls in one
+    // reply run in parallel; everything else stays sequential.
+    const parallelReadTools = new Set(['read_file', 'list_skills', 'load_skill', 'list_dir', 'search_files', 'verify_syntax', 'audit_code']);
+    const outputLimit = localMode ? 6000 : 8000;
+    const execOne = async act => {
       await onAction(act);
       await onStep({ type: 'action', round: round + 1, tool: act.tool, input: act });
       actionsRun++;
@@ -2169,22 +2222,34 @@ async function runSisterRequestInner(input, opts = {}) {
       try { out = await executeAction(act, requestLLM, localMode, signal, workerDepth); }
       catch (e) { out = { ok: false, error: e?.message || String(e), tool: act.tool }; }
       throwIfAborted();
-      const sig = act.tool + '|' + String(out?.error || out?.summary || out?.msg || '').slice(0, 160);
-      if (sig === lastSig && out?.ok === false) stallCount++; else { stallCount = 0; lastSig = sig; }
-      if (stallCount >= 3) {
-        const msg = `Stopped after repeated failures (${act.tool}: ${String(out?.error || out?.summary || 'failed').slice(0, 300)}). Blocker is named here instead of looping forever — tell me another way to try it.`;
-        conversation.push({ role: 'assistant', content: msg });
-        return msg;
-      }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
       await onStep({ type: 'result', round: round + 1, tool: act.tool, ok: out?.ok !== false, summary: String(summary).slice(0, 1200), diff, path: out?.path || act.path || '' });
-      const outputLimit = localMode ? 12000 : 32000;
-      conversation.push({
-        role: 'user',
-        content: `TOOL_RESULT (${act.tool}):\n${JSON.stringify(out).slice(0, outputLimit)}`
-      });
+      return { act, out };
+    };
+    const pushResult = ({ act, out }) => conversation.push({
+      role: 'user',
+      content: `TOOL_RESULT (${act.tool}):\n${JSON.stringify(out).slice(0, outputLimit)}`
+    });
+    if (acts.length > 1 && acts.every(a => parallelReadTools.has(a.tool))) {
+      const results = await Promise.all(acts.map(act => execOne(act).catch(e => {
+        throwIfAborted();
+        return { act, out: { ok: false, error: e?.message || String(e), tool: act.tool } };
+      })));
+      for (const r of results) pushResult(r);
+    } else {
+      for (const act of acts) {
+        const { out } = await execOne(act);
+        const sig = act.tool + '|' + String(out?.error || out?.summary || out?.msg || '').slice(0, 160);
+        if (sig === lastSig && out?.ok === false) stallCount++; else { stallCount = 0; lastSig = sig; }
+        if (stallCount >= 3) {
+          const msg = `Stopped after repeated failures (${act.tool}: ${String(out?.error || out?.summary || 'failed').slice(0, 300)}). Blocker is named here instead of looping forever — tell me another way to try it.`;
+          conversation.push({ role: 'assistant', content: msg });
+          return msg;
+        }
+        pushResult({ act, out });
+      }
     }
   }
 
@@ -2539,6 +2604,9 @@ async function runSlashTool(act, opts = {}) {
     const provider = { localOnly: st.local, modelOverride, level: session.level || 'low', signal: opts.signal };
     return callLLM(await fitContext(items, provider), maxTokens, provider);
   };
+  // Live step BEFORE it runs — a long tool must not sit silent.
+  const slashStartedAt = Date.now();
+  console.log(`\n${CY}⏺${R} ${B}${act.tool}${R} ${D}running…${R}`);
   let out;
   try { out = await executeAction(act, requestLLM, st.local, opts.signal, 0); }
   catch (e) { out = { ok: false, error: e?.message || String(e) }; }
@@ -2549,7 +2617,7 @@ async function runSlashTool(act, opts = {}) {
       if (!termState.currentRun.firstCommand) termState.currentRun.firstCommand = String(act.cmd || act.command || act.tool).slice(0, 60);
     }
   }
-  console.log(`\n${CY}⏺${R} ${B}${act.tool}${R}`);
+  console.log(`  ⎿ ${out?.ok === false || out?.error ? `${RD}✗${R}` : `${GR}✓${R}`} ${act.tool} ${D}· ${((Date.now() - slashStartedAt) / 1000).toFixed(1)}s${R}`);
   const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
   if (diff) {
     for (const line of diff.split('\n').slice(0, 40)) {
@@ -2583,8 +2651,27 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'provider' || cmd === 'p') { await handleProviderCommand('provider ' + rest); return; }
     if (cmd === 'chat') {
       if (rest) {
-        const reply = await runConversation(rest, { signal: opts.signal });
-        printNovaAnswer(reply);
+        const thinkStart = Date.now();
+        liveThinkStart('Thinking…');
+        let streamed = false;
+        const onToken = process.stdout.isTTY ? (tok) => {
+          if (!tok) return;
+          if (!streamed) {
+            streamed = true;
+            liveThinkStop(true);
+            if (isThemeFancy()) console.log(`\n${ruleLine(0.58)}\n${VIOLET_N}⬢${R} ${ICE}${B}Nova${R}`);
+            else process.stdout.write('\nNova > ');
+          }
+          try { process.stdout.write(String(tok)); } catch {}
+        } : undefined;
+        let reply;
+        try { reply = await runConversation(rest, { signal: opts.signal, onToken }); }
+        finally { liveThinkStop(true); }
+        if (streamed) {
+          process.stdout.write('\n');
+          if (termState.currentRun) termState.currentRun.replyChars += String(reply || '').length;
+        } else printNovaAnswer(reply);
+        liveThinkFooter(thinkStart);
       } else {
         session.converse = true; session.converseLock = true;
         console.log(`${GR}Conversation mode${R} — just talk, no commands run. /agent switches back to task mode.`);
@@ -3033,8 +3120,35 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
   if (session.converse) {
     const TASK_INTENT = /\b(run|execute|open|launch|start|pull|bring|show|turn on|boot|fix|build|create|make|delete|remove|install|edit|write|search|google|restart|kill|download|upload|screenshot|take a picture|check|list|find|send|call)\b/;
     if (session.converseLock || !TASK_INTENT.test(lower)) {
-      const reply = await runConversation(input, { signal: opts.signal });
-      printNovaAnswer(reply);
+      const thinkStart = Date.now();
+      liveThinkStart('Thinking…');
+      // Streamed like a modern agent: tokens land live under the
+      // Nova header; falls back to printNovaAnswer off-TTY.
+      let streamed = false;
+      const onToken = process.stdout.isTTY ? (tok) => {
+        if (!tok) return;
+        if (!streamed) {
+          streamed = true;
+          liveThinkStop(true);
+          if (isThemeFancy()) console.log(`\n${ruleLine(0.58)}\n${VIOLET_N}⬢${R} ${ICE}${B}Nova${R}`);
+          else process.stdout.write('\nNova > ');
+        }
+        try { process.stdout.write(String(tok)); } catch {}
+      } : undefined;
+      let reply;
+      try {
+        reply = await runConversation(input, { signal: opts.signal, onToken });
+      } finally {
+        liveThinkStop(true);
+      }
+      if (streamed) {
+        process.stdout.write('\n');
+        if (termState.currentRun) termState.currentRun.replyChars += String(reply || '').length;
+        liveThinkFooter(thinkStart);
+      } else {
+        liveThinkFooter(thinkStart);
+        printNovaAnswer(reply);
+      }
       return;
     }
     console.log(`${D}(task request — running it in agent mode this once; /agent locks agent mode, /chat locks conversation)${R}`);
@@ -3049,15 +3163,30 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
   let thoughtStartedAt = 0;
   let thoughtDoneAt = 0;
   let thoughtPrinted = false;
+  const turnStartedAt = Date.now();
+  let streamBuf = '';
   try {
     if (activeJob) console.log(`${D}(queued behind ${activeJob.id} — /jobs to watch, /stop to cancel it)${R}`);
+    liveThinkStart('Thinking…');
     const reply = await runSisterRequest(input, {
       messages: history,
+      // Live thought text into the thinking ticker as tokens arrive
+      // (visible preamble only — action JSON stays hidden, like a
+      // real coding agent's collapsed tool-call blocks).
+      onToken: tok => {
+        if (typeof tok !== 'string' || !tok) return;
+        streamBuf += tok;
+        if (streamBuf.length > 20000) streamBuf = streamBuf.slice(-20000);
+        const vis = streamBuf.split('```')[0].replace(/\s+/g, ' ').trim();
+        if (vis && liveThinkState) liveThinkState.label = `Thinking… ${vis.slice(-70)}`;
+      },
       steerInbox: opts.steerInbox || null,
       onSteer: async (t) => {
+        liveThinkClearLine();
         console.log(`${ELECTRIC}⚡${R} ${DIM_BLUE}Steer applied: '${truncPlain(t, 90)}'${R}`);
       },
       onAction: async act => {
+        liveThinkClearLine();
         stepTimers.set(act.tool, Date.now());
         if (thoughtStartedAt && !thoughtDoneAt) thoughtDoneAt = Date.now();
         const a = argSummary(act);
@@ -3071,6 +3200,13 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
         console.log(`\n${CY}⏺${R} ${B}${act.tool}${R}${a ? ` ${D}${a}${R}` : ''}`);
       },
       onStep: async step => {
+        if (step.type === 'phase' && step.phase === 'thinking') {
+          streamBuf = '';
+          if (!thoughtStartedAt) thoughtStartedAt = Date.now();
+          liveThinkStart(`Thinking… round ${step.round || ''}`.trim());
+          return;
+        }
+        liveThinkClearLine();
         if (step.type === 'thought' && step.text) {
           const txt = String(step.text).trim();
           if (!txt) return;
@@ -3106,22 +3242,24 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
         }
       },
       onToolResult: async (act, out) => {
+        liveThinkClearLine();
         if (Array.isArray(out?.items) && out.items.length > 0) {
           const preview = await renderSearchItems(out.items);
           if (preview) console.log(`\n${preview}\n`);
         }
       }
     });
+    liveThinkStop(true);
     if (String(reply || '') === 'Job cancelled by the user.') {
       if (termState.currentRun) termState.currentRun.interrupted = true;
       return;
     }
-    if (thoughtPrinted && isThemeFancy()) {
-      const secs = Math.max(0.1, ((thoughtDoneAt || Date.now()) - thoughtStartedAt) / 1000);
-      console.log(`${ITALIC}${DIM_BLUE}∴ Thought for ${fmtSecs(secs)}${R}`);
-    }
+    // Thinking box always closes, even on pure-tool turns with no
+    // thought text (owner order: always show steps + thinking).
+    liveThinkFooter(thoughtStartedAt || turnStartedAt);
     printNovaAnswer(reply);
   } catch (e) {
+    liveThinkStop(true);
     if (history.at(-1)?.role === 'user' && history.at(-1)?.content === input) history.pop();
     if (isAbortError(e)) {
       if (termState.currentRun) termState.currentRun.interrupted = true;
@@ -3178,20 +3316,38 @@ In-chat commands:
   if (args.chat) {
     if (!args.prompt) { console.error('Usage: --chat "<message>"'); process.exit(2); }
     printProviderStatus('Provider');
-    try { const reply = await runConversation(args.prompt); console.log(`\n${MG}Sister${R} ${reply}\n`); process.exit(0); }
+    try {
+      const thinkStart = Date.now();
+      liveThinkStart('Thinking…');
+      let reply;
+      try { reply = await runConversation(args.prompt); } finally { liveThinkStop(true); }
+      liveThinkFooter(thinkStart);
+      console.log(`\n${MG}Sister${R} ${reply}\n`); process.exit(0);
+    }
     catch (e) { console.error(`Conversation failed: ${e.message}`); process.exit(1); }
   }
   if (args.prompt) {
     printProviderStatus('Provider');
     try {
+      const thinkStart = Date.now();
+      liveThinkStart('Thinking…');
       const reply = await runSisterRequest(args.prompt, {
         messages: [{ role: 'system', content: SYSTEM_PROMPT }],
-        onAction: async act => console.log(`\n[? Sister Executing: ${act.tool}]`),
+        onAction: async act => { liveThinkClearLine(); console.log(`\n${CY}⏺${R} ${B}${act.tool}${R}`); },
+        onStep: async step => {
+          if (step.type === 'phase' && step.phase === 'thinking') { liveThinkStart(`Thinking… round ${step.round || ''}`.trim()); return; }
+          liveThinkClearLine();
+          if (step.type === 'thought' && step.text) console.log(`${ITALIC}${DIM_BLUE}${String(step.text).trim()}${R}`);
+          if (step.type === 'result') console.log(`  ⎿ ${step.ok === false ? `${RD}✗${R}` : `${GR}✓${R}`} ${String(step.summary || '').replace(/\s+/g, ' ').slice(0, 220)}`);
+        },
         onToolResult: async () => {},
       });
+      liveThinkStop(true);
+      liveThinkFooter(thinkStart);
       console.log(`\nSister > ${reply}\n`);
       process.exit(0);
     } catch (e) {
+      liveThinkStop(true);
       console.error(`Sister could not reach her configured model: ${e.message}`);
       process.exit(1);
     }
