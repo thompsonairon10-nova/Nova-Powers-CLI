@@ -65,7 +65,7 @@ function sh(cmd) {
   });
 }
 
-function adb(sub) { return sh(`"${ADB}" ${sub}`); }
+function adb(sub, serial) { return sh(`"${ADB}"${serial ? ` -s ${serial}` : ''} ${sub}`); }
 
 function proactiveReport(msg) {
   const stamp = new Date().toLocaleTimeString();
@@ -152,33 +152,37 @@ async function proactiveGuardPhone() {
   const online = !!serial;
   brain.phoneOnline = online;
 
-  if (online && (brain.lastPhoneState !== 'online' || brain.phoneSerial !== serial)) {
-    let label = serial;
+  // Same phone can appear twice (IP:port + mDNS alias) — announce
+  // once per connection, target the preferred IP serial for shell cmds.
+  const serialsNow = devRes.out.split('\n').filter(l => l.includes('\tdevice')).map(l => l.split('\t')[0].trim());
+  const preferred = serialsNow.find(s => /^\d+\.\d+\.\d+\.\d+:\d+$/.test(s)) || serial;
+  if (online && (brain.lastPhoneState !== 'online' || !brain.phoneSerial)) {
+    let label = preferred;
     try {
       const [model, ver] = await Promise.all([
-        adb('shell getprop ro.product.model'),
-        adb('shell getprop ro.build.VERSION.RELEASE'),
+        adb('shell getprop ro.product.model', preferred),
+        adb('shell getprop ro.build.VERSION.RELEASE', preferred),
       ]);
       const m = model.out.trim(), v = ver.out.trim();
-      if (m) label += ` · ${m}`;
-      if (v) label += ` · Android ${v}`;
+      if (m && !/more than one|error/i.test(m)) label += ` · ${m}`;
+      if (v && !/more than one|error/i.test(v)) label += ` · Android ${v}`;
     } catch {}
     console.log(`${D}[phone] Connected — ADB debugging: ${label}${R}`);
-    brain.phoneSerial = serial;
-    await applyLevel5Armor();
+    brain.phoneSerial = preferred;
+    await applyLevel5Armor(preferred);
     await syncBrainToPhone();
   }
 
   if (online) {
     // Samsung doze fix: silent, once per connection (no report lines).
-    if (brain.whitelistFixedFor !== serial) {
-      const wl = await adb('shell dumpsys deviceidle whitelist');
+    if (brain.whitelistFixedFor !== preferred) {
+      const wl = await adb('shell dumpsys deviceidle whitelist', preferred);
       if (!wl.out.includes('com.nova.agent')) {
-        await adb('shell dumpsys deviceidle whitelist +com.nova.agent');
-        await adb('shell am set-standby-bucket com.nova.agent active');
-        await adb('shell settings put global restricted_bucket_enabled 0');
+        await adb('shell dumpsys deviceidle whitelist +com.nova.agent', preferred);
+        await adb('shell am set-standby-bucket com.nova.agent active', preferred);
+        await adb('shell settings put global restricted_bucket_enabled 0', preferred);
       }
-      brain.whitelistFixedFor = serial;
+      brain.whitelistFixedFor = preferred;
     }
   } else if (brain.lastPhoneState === 'online') {
     console.log(`${D}[phone] Disconnected — ADB debugging${brain.phoneSerial ? `: ${brain.phoneSerial}` : ''}${R}`);
@@ -203,7 +207,7 @@ async function proactiveGuardPhone() {
   brain.lastPhoneState = online ? 'online' : 'offline';
 }
 
-async function applyLevel5Armor() {
+async function applyLevel5Armor(serial) {
   const cmds = [
     'shell /system/bin/device_config put activity_manager max_phantom_processes 2147483647',
     'shell settings put global settings_enable_monitor_phantom_procs false',
@@ -219,7 +223,7 @@ async function applyLevel5Armor() {
     'shell appops set com.nova.agent MANAGE_EXTERNAL_STORAGE allow',
     'shell appops set com.nova.agent SYSTEM_ALERT_WINDOW allow',
   ];
-  for (const c of cmds) await adb(`${c} 2>nul`);
+  for (const c of cmds) await adb(`${c} 2>nul`, serial);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSy
 import { dirname, join, resolve, relative } from 'node:path';
 import { exec, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
 import { parseDuckDuckGoResults } from './nova-search-results.mjs';
 
 const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
@@ -294,9 +295,28 @@ export const SisterTools = {
         resolve({ name, ok: !err, output: String(stdout||stderr||err?.message||'').trim().slice(0, 500) });
       });
     });
-    for (const [name, cmd] of [['node','node -v'],['npm','npm -v'],['git','git --version'],['python','python --version'],['rg','rg --version']]) {
+    for (const [name, cmd] of [['node','node -v'],['npm','npm -v'],['git','git --version'],['rg','rg --version']]) {
       // eslint-disable-next-line no-await-in-loop
       checks.push(await run(name, cmd));
+    }
+    // Python: PATH may resolve the WindowsApps stub (exit-code lies /
+    // opens the Store) ahead of real installs depending on how this
+    // process was launched. Fallback chain: python -> py -3 -> the
+    // standard per-user install path. First success wins.
+    {
+      let pyCheck = await run('python', 'python --version');
+      if (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output)) {
+        const alt = await run('python', 'py -3 --version');
+        if (alt.ok && /^Python 3\./.test(alt.output)) pyCheck = alt;
+      }
+      if (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output)) {
+        const explicit = join(homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python313', 'python.exe');
+        if (existsSync(explicit)) {
+          const alt = await run('python', `"${explicit}" --version`);
+          if (alt.ok) pyCheck = alt;
+        }
+      }
+      checks.splice(3, 0, pyCheck);
     }
     let pkg = null;
     try { pkg = JSON.parse(readFileSync(join(root,'package.json'),'utf8')); } catch {}
