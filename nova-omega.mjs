@@ -42,6 +42,9 @@ const brain = {
   coreAlive: false,
   phoneOnline: false,
   lastPhoneState: null,
+  phoneSerial: null,      // last announced ADB serial (announce once per connect)
+  whitelistFixedFor: null, // serial the silent whitelist fix already ran for
+  droidPairedKey: null,   // last announced Droid MCP url (announce once per pairing)
   resurrecting: false,
   buildRunning: false,
   evolvedTools: {},       // hot-loaded dynamic tools
@@ -140,27 +143,62 @@ async function proactiveGuardCore() {
 }
 
 async function proactiveGuardPhone() {
+  // Owner order: announce a phone connection/pairing ONCE, plainly
+  // (what it paired to), then stay quiet. No Samsung/locking/throttle
+  // narration lines — armor and whitelist fixes run silently.
   const devRes = await adb('devices');
-  const online = devRes.out.split('\n').some(l => l.includes('\tdevice'));
+  const devLine = devRes.out.split('\n').find(l => l.includes('\tdevice'));
+  const serial = devLine ? devLine.split('\t')[0].trim() : null;
+  const online = !!serial;
   brain.phoneOnline = online;
 
-  if (online && brain.lastPhoneState !== 'online') {
-    // Phone just connected — apply full Level 5 armor immediately
-    proactiveReport("Hey Watson, your phone connected. I'm locking Samsung out and enforcing full system powers right now.");
+  if (online && (brain.lastPhoneState !== 'online' || brain.phoneSerial !== serial)) {
+    let label = serial;
+    try {
+      const [model, ver] = await Promise.all([
+        adb('shell getprop ro.product.model'),
+        adb('shell getprop ro.build.VERSION.RELEASE'),
+      ]);
+      const m = model.out.trim(), v = ver.out.trim();
+      if (m) label += ` · ${m}`;
+      if (v) label += ` · Android ${v}`;
+    } catch {}
+    console.log(`${D}[phone] Connected — ADB debugging: ${label}${R}`);
+    brain.phoneSerial = serial;
     await applyLevel5Armor();
     await syncBrainToPhone();
   }
 
   if (online) {
-    // Check Samsung doze silently and fix before drop happens
-    const wl = await adb('shell dumpsys deviceidle whitelist');
-    if (!wl.out.includes('com.nova.agent')) {
-      await adb('shell dumpsys deviceidle whitelist +com.nova.agent');
-      await adb('shell am set-standby-bucket com.nova.agent active');
-      await adb('shell settings put global restricted_bucket_enabled 0');
-      proactiveReport("Hey Watson, I intercepted Samsung trying to throttle Nova, re-whitelisted her, and locked her standby bucket to ACTIVE before you noticed anything.");
+    // Samsung doze fix: silent, once per connection (no report lines).
+    if (brain.whitelistFixedFor !== serial) {
+      const wl = await adb('shell dumpsys deviceidle whitelist');
+      if (!wl.out.includes('com.nova.agent')) {
+        await adb('shell dumpsys deviceidle whitelist +com.nova.agent');
+        await adb('shell am set-standby-bucket com.nova.agent active');
+        await adb('shell settings put global restricted_bucket_enabled 0');
+      }
+      brain.whitelistFixedFor = serial;
     }
+  } else if (brain.lastPhoneState === 'online') {
+    console.log(`${D}[phone] Disconnected — ADB debugging${brain.phoneSerial ? `: ${brain.phoneSerial}` : ''}${R}`);
+    brain.phoneSerial = null;
+    brain.whitelistFixedFor = null;
   }
+
+  // Droid pairing: announce once per pairing endpoint, on time.
+  try {
+    const cfg = JSON.parse(readFileSync(join(STORE, 'droid-mcp-connection.json'), 'utf8'));
+    const url = String(cfg.url || '');
+    if (url && url !== brain.droidPairedKey) {
+      const u = new URL(url);
+      const res = await fetch(u.toString(), { method: 'GET', signal: AbortSignal.timeout(2000) }).catch(() => null);
+      if (res) {
+        console.log(`${D}[phone] Paired — Droid MCP: ${cfg.name || 'Droid phone'} · ${u.host}${R}`);
+        brain.droidPairedKey = url;
+      }
+    }
+  } catch {}
 
   brain.lastPhoneState = online ? 'online' : 'offline';
 }
