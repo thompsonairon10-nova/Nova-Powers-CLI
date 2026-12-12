@@ -7,25 +7,27 @@ import { createHash } from 'node:crypto';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const STORE = path.join(os.homedir(), '.nova-cli', 'self-heal');
-const DEFAULT_SOURCES = new Set(['nova-powers.mjs','nova-powers-ui.mjs','nova-grandmaster.mjs','nova-tools.mjs','nova-search-results.mjs','nova-self-heal.mjs']);
+const DEFAULT_SOURCES = new Set(['nova-powers.mjs','nova-powers-ui/fancy-server.mjs','nova-grandmaster.mjs','nova-tools.mjs','nova-search-results.mjs','nova-self-heal.mjs']);
 
 function listSourceFiles() {
   try {
-    return fs.readdirSync(ROOT, { withFileTypes: true })
+    const names = fs.readdirSync(ROOT, { withFileTypes: true })
       .filter(e => e.isFile() && e.name.endsWith('.mjs'))
       .map(e => e.name)
       .sort();
+    if (fs.existsSync(path.join(ROOT, 'nova-powers-ui', 'fancy-server.mjs'))) names.push('nova-powers-ui/fancy-server.mjs');
+    return names;
   } catch {
     return [...DEFAULT_SOURCES];
   }
 }
 const safeFile = name => {
-  const base = path.basename(String(name || ''));
+  const raw = String(name || '').replaceAll('\\', '/');
   const allowed = new Set(listSourceFiles());
-  if (!base.endsWith('.mjs') || !allowed.has(base) || base !== String(name || '')) {
+  if (!raw.endsWith('.mjs') || !allowed.has(raw)) {
     throw new Error(`Self-repair is limited to Nova-Powers .mjs modules in ${ROOT}.`);
   }
-  return path.join(ROOT, base);
+  return path.join(ROOT, raw);
 };
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 function syntax(file) {
@@ -45,7 +47,7 @@ function snapshot(file) {
   return dir;
 }
 function snapshotDirs(name) {
-  try { return fs.readdirSync(STORE,{withFileTypes:true}).filter(e=>e.isDirectory()&&e.name.startsWith(`${name}-`)).map(e=>e.name).sort(); } catch { return []; }
+  try { return fs.readdirSync(STORE,{withFileTypes:true}).filter(e=>e.isDirectory()&&e.name.startsWith(`${path.basename(name)}-`)).map(e=>e.name).sort(); } catch { return []; }
 }
 function latestSnapshotHash(name) {
   const dirs = snapshotDirs(name);
@@ -58,7 +60,7 @@ function pruneSnapshots(keep = 10) {
     const byFile = new Map();
     for (const e of fs.readdirSync(STORE,{withFileTypes:true})) {
       if (!e.isDirectory()) continue;
-      const name = known.find(n => e.name.startsWith(`${n}-`));
+      const name = known.find(n => e.name.startsWith(`${path.basename(n)}-`));
       if (!name) continue;
       if (!byFile.has(name)) byFile.set(name, []);
       byFile.get(name).push(e.name);

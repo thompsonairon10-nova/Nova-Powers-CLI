@@ -36,7 +36,7 @@ try {
     assert.equal(theme.isAbortError(new Error('model returned no message')), false);
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
-  await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui.mjs'); });
+  await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui/fancy-server.mjs'); });
   const { SisterTools, defaultShell, isGodMode } = await import('./nova-tools.mjs');
   check('diagnostic parser extracts file, line, and column', () => {
     const locations = SisterTools.parse_error_locations('src\\app.ts:18:7: error TS1005');

@@ -359,7 +359,7 @@ opencode pair --url https://desktop-tsl2l30.tail90a916.ts.net:28443
 | `nova-mind.mjs` | SisterMind: sessions, facts, notes, vault, shared brain |
 | `nova-self-heal.mjs` | Source inspect/repair/rollback/rebuild + snapshots |
 | `nova-powers-mcp.mjs` | MCP tool server (SSE, scoped tokens, approval gate) |
-| `nova-powers-ui.mjs` + `nova-powers-ui/` | Web UI server + page (click picker, folded steps/diffs) |
+| `nova-powers-ui/fancy-server.mjs` + `nova-powers-ui/` assets | Web UI server + page (click picker, folded steps/diffs) |
 | `nova-phone-bridge.mjs` | Stream/outbox bridge to Nova phone |
 | `nova-github.mjs` | GitHub actions (status/commit/branch + visibility/repo-info API) |
 | `smoke-test.mjs` | `node smoke-test.mjs` — syntax + chain + find_app + MCP health |
