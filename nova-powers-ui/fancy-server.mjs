@@ -57,10 +57,41 @@ const server = http.createServer(async (req, res) => {
   const path = new URL(req.url || '/', 'http://127.0.0.1').pathname;
   // No origin permit (owner): the pane is the terminal UI itself.
   if (req.method === 'GET' && path === '/') {
-    const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script></body>');
+    const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script><script src="/vendor/elevenlabs-client.js"></script><script type="module" src="/live-voice-ui.js"></script></body>');
     return respond(res, 200, page, 'text/html; charset=utf-8');
   }
   if (req.method === 'GET' && path === '/models-ui.js') return respond(res, 200, readFileSync(join(root, 'models-ui.js')), 'text/javascript; charset=utf-8');
+  if (req.method === 'GET' && path === '/live-voice-ui.js') return respond(res, 200, readFileSync(join(root, 'live-voice-ui.js')), 'text/javascript; charset=utf-8');
+  if (req.method === 'GET' && path === '/vendor/elevenlabs-client.js') { try { return respond(res, 200, readFileSync(join(root, '..', 'node_modules', '@elevenlabs', 'client', 'dist', 'lib.iife.js')), 'text/javascript; charset=utf-8'); } catch { return respond(res, 404, { error: 'ElevenLabs client not installed (run npm install in Nova-Powers-CLI)' }); } }
+  if (req.method === 'GET' && path === '/api/elevenlabs/live-voice/session') {
+    const apiKey = process.env.ELEVENLABS_API_KEY || '';
+    if (!apiKey) return respond(res, 500, { error: 'ElevenLabs key not configured (start the UI with --env-file from Nova-Powers-CLI/.env)' });
+    let agentId = '';
+    try { agentId = JSON.parse(readFileSync(join(root, '..', 'elevenlabs-live-voice.json'), 'utf8')).agent_id || ''; } catch {}
+    if (!agentId) return respond(res, 500, { error: 'Live voice agent not configured (elevenlabs-live-voice.json missing agent_id)' });
+    try {
+      const r = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, { headers: { 'xi-api-key': apiKey, 'accept': 'application/json' } });
+      const b = await r.json().catch(() => null);
+      if (!r.ok || !b?.signed_url) return respond(res, 502, { error: 'ElevenLabs signed-url request failed', status: r.status, detail: String(b?.detail?.message || b?.detail || '').slice(0, 200) });
+      return respond(res, 200, { signedUrl: b.signed_url });
+    } catch (e) { return respond(res, 502, { error: 'ElevenLabs signed-url request failed', detail: String(e?.message || e).slice(0, 200) }); }
+  }
+  if (req.method === 'POST' && path === '/api/elevenlabs/tts') {
+    let text = '';
+    try { text = String((await bodyOf(req)).text || '').trim(); } catch { return respond(res, 400, { error: 'Invalid JSON body' }); }
+    if (!text) return respond(res, 400, { error: 'text is required' });
+    if (text.length > 2000) return respond(res, 400, { error: 'text too long (max 2000 chars)' });
+    const apiKey = process.env.ELEVENLABS_API_KEY || '';
+    if (!apiKey) return respond(res, 500, { error: 'ElevenLabs key not configured (start the UI with --env-file from Nova-Powers-CLI/.env)' });
+    let voiceId = 'ufIE5LzEQaxC6o6nZyLw';
+    try { voiceId = JSON.parse(readFileSync(join(root, '..', 'elevenlabs-live-voice.json'), 'utf8')).voice_id || voiceId; } catch {}
+    try {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, { method: 'POST', headers: { 'xi-api-key': apiKey, 'accept': 'audio/mpeg', 'content-type': 'application/json' }, body: JSON.stringify({ text, model_id: 'eleven_flash_v2', voice_settings: { stability: 0.5, similarity_boost: 0.8 } }) });
+      if (!r.ok) { const b = await r.json().catch(() => null); return respond(res, 502, { error: 'ElevenLabs TTS request failed', status: r.status, detail: String(b?.detail?.message || b?.detail || '').slice(0, 200) }); }
+      const audio = Buffer.from(await r.arrayBuffer());
+      return respond(res, 200, audio, 'audio/mpeg');
+    } catch (e) { return respond(res, 502, { error: 'ElevenLabs TTS request failed', detail: String(e?.message || e).slice(0, 200) }); }
+  }
   if (req.method === 'GET' && path === '/preview.png') return respond(res, 200, readFileSync(join(root, 'preview.png')), 'image/png');
   if (req.method === 'GET' && path === '/api/status') return respond(res, 200, { ok: true, busy: busyCount > 0, queued: [...tasks.values()].filter(t=>t.status==='queued').length, running: [...tasks.values()].filter(t=>t.status==='running').length });
   if (req.method === 'GET' && path === '/api/session/latest') {

@@ -1,0 +1,11 @@
+{
+  "agent_id": "agent_6801m9n4cqvwf328dpyqq61nwtyw",
+  "agent_name": "Nova Powers Live Voice",
+  "voice_name": "Veda Sky - Sweet, Real & Interactive",
+  "voice_id": "ufIE5LzEQaxC6o6nZyLw",
+  "shared_voice_id": "ufIE5LzEQaxC6o6nZyLw",
+  "tts_model_id": "eleven_flash_v2",
+  "llm": "gemini-3.5-flash",
+  "created_with_key": "REST Nova-Powers key ending 6661",
+  "created_via": "ElevenLabs CLI voices share (OAuth) + agents create, key server-side only"
+}
