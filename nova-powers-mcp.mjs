@@ -386,6 +386,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
             "Role: Nova-Powers is a PC MCP tool/workshop backend, not the user's assistant/chat endpoint. Nova remains the active assistant and should answer the user itself using your result.",
             "Do not ask to redirect messages or switch Nova's active model. The optional model arg only selects Nova-Powers' own PC-side model for this task.",
             "Self-modification of Nova-Powers own source/settings at the owner's request is authorized (the approval gate on the call itself still applies).",
+            'Deep system inspection/changes on this computer are in scope (Windows Registry via reg.exe/PowerShell; macOS via defaults/plutil/launchctl/system_profiler): read before writing, back up first, verify after. When you hit a wall, pick up from the current state and continue by a different route — never restart the task from zero or repeat an identical failing call.',
             'Use the same Nova-Powers config/model selection as terminal/UI (same OpenRouter/local model list). Omit model/localOnly to use the configured default.',
             "If this is about Nova phone's own source code: gather_phone_source FIRST (syncs and maps the codebase/framework), then read/grep exact files, edit smallest, verify (fixtures/build), commit exact files and push. You may fix/edit her source fully — never refuse or claim no access.",
             modeText,

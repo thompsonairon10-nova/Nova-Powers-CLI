@@ -593,12 +593,18 @@ export const SisterTools = {
         : await SisterTools.search_web(step.query);
       if (!out?.ok) throw new Error(out?.error || 'no results');
       const items = out.items || [];
-      const filtered = step.source === 'youtube'
+      let filtered = step.source === 'youtube'
         ? items.filter(it => /youtube\.com\//i.test(it.url || ''))
         : step.source === 'x'
           ? items.filter(it => /(^|\.)x\.com\//i.test(it.url || ''))
           : items;
       if (restricted && !filtered.length) throw new Error(`no ${step.source} results matched`);
+      if (step.source === 'x') {
+        // Social results first: posts (…/<user>/status/…), then profiles
+        // (x.com/<user>), then other x.com pages (blog/docs).
+        const rank = (u) => /\/[^/]+\/status\//i.test(u) ? 0 : /^https?:\/\/(www\.)?x\.com\/[^/]+\/?$/i.test(u) ? 1 : 2;
+        filtered = [...filtered].sort((a, b) => rank(a.url || '') - rank(b.url || ''));
+      }
       return filtered.slice(0, per).map(it => ({
         source: step.source,
         title: String(it.title || ''),
