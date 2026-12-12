@@ -14,18 +14,22 @@
  * read one memory rather than two.
  */
 import {
-  existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, readdirSync, renameSync,
+  existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, readdirSync, renameSync, statSync,
 } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const STORE = process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli');
 const MEM = join(STORE, 'memory');
 const NOTES = join(MEM, 'notes');
 const BRAIN = join(STORE, 'shared_brain');
-for (const dir of [MEM, NOTES, BRAIN]) mkdirSync(dir, { recursive: true });
+const JOURNAL_DIR = join(STORE, 'journal');
+const REPO_ROOT = dirname(fileURLToPath(import.meta.url));
+const GOVERNING_DOCS = ['SOUL.md', 'AUTHORITY.md', 'WORK_LOOP.md', 'SECURITY.md'];
+for (const dir of [MEM, NOTES, BRAIN, JOURNAL_DIR]) mkdirSync(dir, { recursive: true });
 
 const CURRENT = join(MEM, 'current-session.json');
 const LAST = join(MEM, 'last-session.json');
@@ -39,6 +43,96 @@ const MAX_TURNS = 100000; // full session log kept on disk; token budget trims o
 const MAX_TURN_CHARS = 4000;
 
 const nowISO = () => new Date().toISOString();
+
+function redactJournalText(value) {
+  return String(value ?? '')
+    .replace(/(authorization\s*[:=]\s*(?:bearer|basic)\s+)[^\s"']+/gi, '$1[redacted]')
+    .replace(/((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|password|passwd|secret|client[_-]?secret)\s*[:=]\s*)[^\s"',}]+/gi, '$1[redacted]')
+    .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
+    .replace(/\b(?:ghp|github_pat)_[A-Za-z0-9_]{8,}\b/g, '[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\-/]{8,}/g, 'Bearer [redacted]')
+    .slice(0, 400);
+}
+
+function sanitizeJournalValue(value, key = '', depth = 0) {
+  if (/key|token|secret|password|passwd|credential|authorization/i.test(key)) return '[redacted]';
+  if (typeof value === 'string') return redactJournalText(value);
+  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 4) return undefined;
+  if (Array.isArray(value)) return value.slice(0, 20).map(v => sanitizeJournalValue(v, key, depth + 1));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value).slice(0, 40)) {
+      const sanitized = sanitizeJournalValue(v, k, depth + 1);
+      if (sanitized !== undefined) out[k] = sanitized;
+    }
+    return out;
+  }
+  return undefined;
+}
+
+/** Append one redacted execution-journal event (JSONL under ~/.nova-cli/journal). */
+function journal(event = {}) {
+  try {
+    mkdirSync(JOURNAL_DIR, { recursive: true });
+    const ts = nowISO();
+    const entry = { ts, ...(sanitizeJournalValue(event && typeof event === 'object' ? event : {}) || {}) };
+    if (!entry.ts) entry.ts = ts;
+    const file = join(JOURNAL_DIR, `${entry.ts.slice(0, 10)}.jsonl`);
+    appendFileSync(file, JSON.stringify(entry) + '\n', 'utf8');
+    return { ok: true, file, entry };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+}
+
+function journalRecent(limit = 20) {
+  const max = Math.max(1, Math.min(200, Number(limit) || 20));
+  try {
+    const today = join(JOURNAL_DIR, `${nowISO().slice(0, 10)}.jsonl`);
+    const lines = existsSync(today) ? readFileSync(today, 'utf8').split('\n').filter(Boolean) : [];
+    const entries = lines.slice(-max).map(line => {
+      try { return JSON.parse(line); } catch { return null; }
+    }).filter(Boolean);
+    return { ok: true, count: entries.length, entries, output: entries.map(e => JSON.stringify(e)).join('\n') || '(journal empty)' };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e), entries: [] };
+  }
+}
+
+const governingCache = new Map();
+
+function governingExcerpt(fileName) {
+  const file = join(REPO_ROOT, fileName);
+  try {
+    const st = statSync(file);
+    const cached = governingCache.get(fileName);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached.text;
+    const raw = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    const marked = raw.match(/<!-- runtime-excerpt:start -->\n([\s\S]*?)\n<!-- runtime-excerpt:end -->/);
+    const text = (marked ? marked[1] : raw).trim();
+    governingCache.set(fileName, { mtimeMs: st.mtimeMs, size: st.size, text });
+    return text;
+  } catch {
+    return '';
+  }
+}
+
+/** Load capped governing-doc excerpts for prompt context; mtime-reloaded, absent docs are skipped. */
+function governingContext({ maxChars = 7000 } = {}) {
+  const totalCap = Math.max(1000, Number(maxChars) || 7000);
+  const perDoc = Math.max(600, Math.floor(totalCap / GOVERNING_DOCS.length));
+  const parts = [];
+  const loaded = [];
+  for (const name of GOVERNING_DOCS) {
+    const excerpt = governingExcerpt(name);
+    if (!excerpt) continue;
+    loaded.push(name);
+    parts.push(`## ${name}\n${excerpt.slice(0, perDoc)}`);
+  }
+  const text = parts.join('\n\n').slice(0, totalCap);
+  return { ok: true, loaded, chars: text.length, text, output: text };
+}
 
 function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -486,9 +580,10 @@ function ensureSession(label = '') {
 
 export const SisterMind = {
   beginSession, recordTurn, endSession, recap, liveSession, ensureSession,
+  governingContext, journal, journalRecent,
   vaultStore, vaultRecall, vaultList, vaultDelete,
   remember, recall, forget, search,
   note, notes, readNote,
   digest, syncToPhone, importFromPhone, stats,
-  paths: { MEM, NOTES, BRAIN, CURRENT, LAST, SESSIONS, FACTS, SHARED },
+  paths: { MEM, NOTES, BRAIN, JOURNAL_DIR, REPO_ROOT, CURRENT, LAST, SESSIONS, FACTS, SHARED },
 };

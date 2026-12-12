@@ -1177,7 +1177,7 @@ function protectedSecretPath(value) {
 }
 
 function readdirSafe(dir) { try { return readdirSync(dir, { withFileTypes: false }); } catch { return []; } }
-export async function executeAction(act, requestLLM, localOnly, signal, workerDepth = 0) {
+async function executeActionInner(act, requestLLM, localOnly, signal, workerDepth = 0) {
   if (['run_command', 'debug_run', 'verify', 'rerun_last'].includes(act.tool)) {
     const cmdText = String(act.cmd || act.command || '');
     if (act.approved !== true && act.confirm !== true && destructiveCommandText(cmdText)) {
@@ -1473,6 +1473,8 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     if (action === 'sync' || action === 'push') return await SisterMind.syncToPhone();
     if (action === 'import' || action === 'pull') return await SisterMind.importFromPhone();
     if (action === 'stats' || action === 'status') return SisterMind.stats();
+    if (action === 'governing' || action === 'docs' || action === 'governing-docs') return SisterMind.governingContext({ maxChars: act.maxChars || 7000 });
+    if (action === 'journal' || action === 'journal-tail' || action === 'journal_tail') return SisterMind.journalRecent(act.limit || 20);
     return { ok: false, error: `Unsupported memory action: ${act.action}` };
   }
   if (act.tool === 'engine' || act.tool === 'engines') {
@@ -2175,6 +2177,36 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
   return { ok: false, error: `Unsupported action: ${act.tool}` };
 }
 
+// Execution journal wrapper: every dispatched action gets one redacted
+// JSONL event (tool, cwd/path, exit state, duration, approval state).
+// Journaling is best-effort and never changes the action result.
+export async function executeAction(act, requestLLM, localOnly, signal, workerDepth = 0) {
+  const startedAt = Date.now();
+  const finish = (result, error = '') => {
+    try {
+      SisterMind.journal?.({
+        kind: 'action',
+        tool: String(act?.tool || 'unknown'),
+        ok: typeof result?.ok === 'boolean' ? result.ok : !error,
+        exitCode: Number.isFinite(result?.exitCode) ? result.exitCode : undefined,
+        durationMs: Date.now() - startedAt,
+        cwd: String(act?.cwd || act?.path || process.cwd()).slice(0, 300),
+        command: SisterTools._redact(String(act?.cmd || act?.command || '')).slice(0, 300) || undefined,
+        path: act?.path ? String(act.path).slice(0, 300) : undefined,
+        needsApproval: result?.needsApproval === true || undefined,
+        error: error ? SisterTools._redact(String(error)).slice(0, 300) : undefined,
+      });
+    } catch {}
+    return result;
+  };
+  try {
+    return finish(await executeActionInner(act, requestLLM, localOnly, signal, workerDepth));
+  } catch (e) {
+    finish(null, e?.message || String(e));
+    throw e;
+  }
+}
+
 const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk like a person: answer questions, chat, explain, brainstorm. Reply in plain text only — never emit tool/action/code blocks, and never claim you ran anything or changed any file. Keep replies natural and reasonably concise. You can see what was said earlier in this conversation above. If the user asks you to actually do a task on the PC or phone, the terminal routes tasks to agent mode automatically before they reach you — you should normally never see one here. If one slips through anyway, NEVER bounce it back ('type /agent and ask again' is banned): state plainly what you would run and that it will be run in task mode this turn. Never claim you cannot execute commands or launch apps. Do not pretend a task is already done. If asked how deep you can go on a computer: deep system settings are in scope on every computer you run on — Windows Registry (reg/PowerShell) and macOS defaults/plists/launchctl — inspect first, back up, verify after; never claim they are off-limits. When work hits a wall you pick up from the current state and continue by another route; you never stop or restart from zero.`;
 
 // Never-say-no guard (owner order, all surfaces — terminal, conversation,
@@ -2244,7 +2276,9 @@ export async function runConversation(input, opts = {}) {
   } catch {}
   const localOnly = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
   const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
-  const messages = await fitContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
+  let governingText = '';
+  try { governingText = SisterMind.governingContext?.({ maxChars: 3500 })?.text || ''; } catch {}
+  const messages = await fitContext([{ role: 'system', content: governingText ? `${CONVERSE_SYSTEM}\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${governingText}` : CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
   if (!historyMsgs.length) messages.push({ role: 'user', content: text });
   let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
   for (let attempt = 0; attempt < 2 && isRefusalReply(reply); attempt++) {
@@ -2506,6 +2540,12 @@ async function runSisterRequestInner(input, opts = {}) {
     { role: 'system', content: context ? `${SYSTEM_PROMPT}\n\n${context}` : SYSTEM_PROMPT }
   ];
   if (conversation.length && conversation[0]?.role !== 'system') conversation.unshift({ role: 'system', content: context ? `${SYSTEM_PROMPT}\n\n${context}` : SYSTEM_PROMPT });
+  try {
+    const gov = SisterMind.governingContext?.()?.text || '';
+    if (gov && conversation[0]?.role === 'system' && !String(conversation[0].content || '').includes('[GOVERNING DOCS')) {
+      conversation[0].content += `\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${gov}`;
+    }
+  } catch {}
   onConversation(conversation);
   conversation.push({ role: 'user', content: input });
   try { SisterMind.ensureSession?.('nova-powers'); } catch {}
@@ -2957,6 +2997,8 @@ async function handleMemoryCommand(input) {
   else if (cmd === 'sync' || cmd === 'push') res = await SisterMind.syncToPhone();
   else if (cmd === 'import' || cmd === 'pull') res = await SisterMind.importFromPhone();
   else if (cmd === 'stats' || cmd === 'status') res = SisterMind.stats();
+  else if (cmd === 'governing' || cmd === 'docs') res = SisterMind.governingContext({ maxChars: Number(parts[0]) || 7000 });
+  else if (cmd === 'journal') res = SisterMind.journalRecent(Number(parts[0]) || 20);
   else if (cmd === 'digest') res = { ok: true, output: JSON.stringify(SisterMind.digest(), null, 2) };
   else res = SisterMind.recap();
   printResult('Memory', res);
@@ -3828,6 +3870,11 @@ In-chat commands:
   // Cross-session memory: archive the previous session and speak the recap.
   const mind = SisterMind.beginSession({ label: 'nova-powers' });
   if (mind.recap) console.log(`${CY}${B}Memory${R}\n${mind.recap}\n`);
+  try {
+    const gov = SisterMind.governingContext?.();
+    if (gov?.loaded?.length) console.log(`${CY}${B}Governing docs${R}\nLoaded: ${gov.loaded.join(', ')} (${gov.chars} chars)\n`);
+    SisterMind.journal?.({ kind: 'boot', surface: 'terminal-cli', governingLoaded: gov?.loaded || [], sessionId: mind.sessionId || '' });
+  } catch {}
   resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Resuming interrupted job(s): ${ids.join(', ')}${R}`); }).catch(() => {});
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: normalPromptStr() });
