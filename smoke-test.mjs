@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 const temp = mkdtempSync(join(tmpdir(), 'nova-powers-smoke-'));
 process.env.NOVA_UI_HISTORY_HOME = join(temp, 'ui-sessions');
+process.env.NOVA_SKILLS_DIR = join(temp, 'skills');
 let failures = 0;
 const check = (name, fn) => {
   try { fn(); console.log(`PASS ${name}`); }
@@ -46,10 +47,26 @@ try {
     const blocker = theme.professionalBlocker();
     assert.ok(!/sorry|as an ai|can '?t|cannot/i.test(blocker), 'blocker line carries no refusal language');
     assert.match(blocker, /nothing was changed/i);
+    const listed = await theme.executeAction({ tool: 'list_tools' }, async () => { throw new Error('no llm needed'); });
+    for (const raw of listed.tools || []) {
+      const base = String(raw).split('/')[0].split(' ')[0].split('(')[0].trim();
+      if (base) assert.notEqual(theme.toolIcon(base), '🔧', `tool ${base} needs a related icon`);
+    }
+    assert.equal(theme.toolIcon('search_resources'), '🔍');
+    assert.equal(theme.toolIcon('remote_connect'), '🌐');
+    assert.equal(theme.toolIcon('absorb_skill'), '📚');
+    assert.equal(theme.spinnerFrame(0), theme.SPINNER_FRAMES[0]);
+    assert.notEqual(theme.spinnerFrame(0), theme.spinnerFrame(80));
+    assert.equal(theme.spinnerFrame(800), theme.SPINNER_FRAMES[0]);
+    assert.equal(theme.planFlowLine({ steps: [] }), '');
+    const flow = theme.planFlowLine({ steps: [{ id: 1, text: 'Write file', done: true }, { id: 2, text: 'Verify', done: false }, { id: 3, text: 'Report', done: false }] });
+    assert.match(flow, /^1\/3 done · 2 remaining/);
+    assert.match(flow, /☑ 1\. Write file ✓/);
+    assert.match(flow, /▶ 2\. Verify/);
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui/fancy-server.mjs'); });
-  const { SisterTools, defaultShell, isGodMode, resourceSearchPlan } = await import('./nova-tools.mjs');
+  const { SisterTools, defaultShell, isGodMode, resourceSearchPlan, parseSkillFrontmatter, skillSearchPlan, parseTailscaleStatus, parseAdbDevices } = await import('./nova-tools.mjs');
   check('diagnostic parser extracts file, line, and column', () => {
     const locations = SisterTools.parse_error_locations('src\\app.ts:18:7: error TS1005');
     assert.equal(locations[0]?.file, 'src\\app.ts');
@@ -133,6 +150,45 @@ try {
     assert.deepEqual(plan.map(p => p.source), ['web', 'youtube', 'github', 'x']);
     assert.match(plan[1].query, /^site:youtube\.com /);
     assert.match(plan[3].query, /^site:x\.com /);
+  });
+  check('skill frontmatter + search plan parsers', () => {
+    const parsed = parseSkillFrontmatter('---\nname: demo-skill\ndescription: "Demo skill"\nversion: 1.0.0\n---\n# Body\n');
+    assert.equal(parsed.meta.name, 'demo-skill');
+    assert.equal(parsed.meta.description, 'Demo skill');
+    assert.match(parsed.body, /# Body/);
+    assert.deepEqual(skillSearchPlan('video tools').map(s => s.source), ['local', 'github', 'web']);
+    const ts = parseTailscaleStatus(JSON.stringify({ Self: { HostName: 'mac', DNSName: 'mac.tailnet.ts.net.', OS: 'macOS', TailscaleIPs: ['100.1.1.1'] }, Peer: { x: { HostName: 'pc', DNSName: 'pc.tailnet.ts.net.', OS: 'windows', Online: true, TailscaleIPs: ['100.1.1.2'] } } }));
+    assert.equal(ts.self.dns, 'mac.tailnet.ts.net');
+    assert.equal(ts.peers[0].online, true);
+    assert.deepEqual(parseAdbDevices('List of devices attached\nemulator-5554\tdevice\n192.168.1.9:5555\toffline\n'), [
+      { serial: 'emulator-5554', state: 'device' },
+      { serial: '192.168.1.9:5555', state: 'offline' },
+    ]);
+  });
+  await checkAsync('form sensitivity + card rendering', async () => {
+    const b = await import('./nova-browser.mjs');
+    assert.equal(b.isSensitiveField({ label: 'Password', type: 'password' }), true);
+    assert.equal(b.isSensitiveField({ label: 'Email', type: 'email' }), false);
+    assert.equal(b.isSensitiveField({ label: 'Card number', type: 'text', autocomplete: 'cc-number' }), true);
+    const txt = b.buildFormCardText({ title: 'Checkout', url: 'https://example.test/pay', fields: [
+      { label: 'Name', type: 'text', value: 'Ada', filled: true, needsApproval: false },
+      { label: 'Password', type: 'password', value: '••••••', filled: false, needsApproval: true },
+    ] });
+    assert.match(txt, /FORM CARD/);
+    assert.match(txt, /needs your approval/);
+  });
+  await checkAsync('skill absorb + session harvest + local search round-trip', async () => {
+    const incoming = join(temp, 'incoming-skill.md');
+    writeFileSync(incoming, '---\nname: incoming-skill\ndescription: "Absorbed in smoke"\n---\n# Incoming\nDo the thing.\n', 'utf8');
+    const absorbed = await SisterTools.absorb_skill(incoming);
+    assert.equal(absorbed.ok, true);
+    assert.equal(absorbed.name, 'incoming-skill');
+    assert.match(SisterTools.load_skill('incoming-skill').skill || '', /Absorbed in smoke/);
+    const harvested = await SisterTools.harvest_session_skill('session-route-test', { description: 'Route taken in smoke', steps: ['Read the input', 'Transform it', 'Verify by reading back'], tools_used: ['read_file', 'write_file'] });
+    assert.equal(harvested.ok, true);
+    assert.match(SisterTools.load_skill('session-route-test').skill || '', /## Route/);
+    const found = await SisterTools.search_skills('session route', { localOnly: true });
+    assert.ok((found.results || []).some(r => r.name === 'session-route-test'), 'local search finds harvested skill');
   });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {

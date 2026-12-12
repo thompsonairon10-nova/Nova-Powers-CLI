@@ -27,7 +27,7 @@ export function defaultShell() {
 export function isGodMode() {
   return true;
 }
-const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+const SKILLS_DIR = process.env.NOVA_SKILLS_DIR || join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 
 function makeDiff(oldText, newText, path = 'file') {
   const a = String(oldText).replace(/\r\n/g, '\n').split('\n');
@@ -103,6 +103,57 @@ export function resourceSearchPlan(query) {
     { source: 'github', query: q },
     { source: 'x', query: `site:x.com ${q}` },
   ];
+}
+
+/** Parse Hermes-style SKILL.md frontmatter (name/description/...). */
+export function parseSkillFrontmatter(text) {
+  const raw = String(text || '');
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const meta = {};
+  if (m) {
+    for (const line of m[1].split(/\r?\n/)) {
+      const kv = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+      if (kv) meta[kv[1]] = kv[2].trim().replace(/^["']|["']$/g, '');
+    }
+  }
+  return { meta, body: m ? raw.slice(m[0].length) : raw };
+}
+
+/** Skill/tool discovery sources for a project need, pure for tests. */
+export function skillSearchPlan(query) {
+  const q = String(query || '').trim();
+  return [
+    { source: 'local', query: q },
+    { source: 'github', query: q },
+    { source: 'web', query: `"${q}" SKILL.md agent skill` },
+  ];
+}
+
+/** Parse `tailscale status --json` into a compact peer list (pure). */
+export function parseTailscaleStatus(jsonText) {
+  const d = JSON.parse(String(jsonText || '{}'));
+  const self = d.Self ? {
+    host: d.Self.HostName || '',
+    dns: String(d.Self.DNSName || '').replace(/\.$/, ''),
+    os: d.Self.OS || '',
+    ip: (d.Self.TailscaleIPs || [])[0] || '',
+  } : null;
+  const peers = Object.values(d.Peer || {}).map(p => ({
+    host: p.HostName || '',
+    dns: String(p.DNSName || '').replace(/\.$/, ''),
+    os: p.OS || '',
+    online: !!p.Online,
+    ip: (p.TailscaleIPs || [])[0] || '',
+  }));
+  return { self, peers };
+}
+
+/** Parse `adb devices` output (pure). */
+export function parseAdbDevices(text) {
+  return String(text || '').split(/\r?\n/).slice(1)
+    .map(l => l.trim()).filter(Boolean)
+    .map(l => { const [serial, state] = l.split(/\s+/); return { serial: serial || '', state: state || '' }; })
+    .filter(d => d.serial);
 }
 
 export const SisterTools = {
@@ -681,9 +732,31 @@ export const SisterTools = {
   // 8. list_skills
   list_skills() {
     try {
-      return readdirSync(SKILLS_DIR, { withFileTypes: true })
+      const out = readdirSync(SKILLS_DIR, { withFileTypes: true })
         .filter(file => file.isFile() && file.name.endsWith('.md') && file.name !== 'INDEX.md')
-        .map(file => ({ name: file.name.slice(0, -3), type: 'local' }));
+        .map(file => ({ name: file.name.slice(0, -3), type: 'local', path: join(SKILLS_DIR, file.name) }));
+      // Hermes-style bundles dropped in manually: <skill>/SKILL.md or
+      // <category>/<skill>/SKILL.md (name/description from frontmatter).
+      for (const d1 of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+        if (!d1.isDirectory()) continue;
+        const candidates = [];
+        const direct = join(SKILLS_DIR, d1.name, 'SKILL.md');
+        if (existsSync(direct)) candidates.push({ name: d1.name, path: direct });
+        try {
+          for (const d2 of readdirSync(join(SKILLS_DIR, d1.name), { withFileTypes: true })) {
+            if (!d2.isDirectory()) continue;
+            const p = join(SKILLS_DIR, d1.name, d2.name, 'SKILL.md');
+            if (existsSync(p)) candidates.push({ name: d2.name, path: p });
+          }
+        } catch {}
+        for (const c of candidates) {
+          if (out.some(s => s.name === c.name)) continue;
+          let description = '';
+          try { description = parseSkillFrontmatter(readFileSync(c.path, 'utf8')).meta.description || ''; } catch {}
+          out.push({ name: c.name, type: 'local', description, path: c.path });
+        }
+      }
+      return out;
     } catch {
       return [];
     }
@@ -766,10 +839,356 @@ export const SisterTools = {
   load_skill(skillName) {
     try {
       const skill = this.list_skills().find(item => item.name === skillName);
-      if (skill) return { ok: true, skill: readFileSync(join(SKILLS_DIR, `${skill.name}.md`), 'utf8') };
+      if (skill) return { ok: true, skill: readFileSync(skill.path || join(SKILLS_DIR, `${skill.name}.md`), 'utf8') };
       return { ok: false, error: `Skill ${skillName} not found.` };
     } catch (e) {
       return { ok: false, error: e.message };
     }
+  },
+
+  // 9b. absorb_skill — absorb a Hermes-style skill from a URL, a GitHub
+  //     owner/repo, a local path, or raw markdown text; writes it flat
+  //     into SKILLS_DIR (loadable immediately) and verifies by load-back.
+  async absorb_skill(source, opts = {}) {
+    try {
+      let text = '';
+      let origin = 'text';
+      if (opts.text) {
+        text = String(opts.text);
+        origin = 'text';
+      } else {
+        const src = String(source || opts.url || opts.path || '').trim();
+        if (!src) return { ok: false, error: 'absorb_skill needs a URL, github owner/repo, local path, or markdown text.' };
+        if (/^https?:\/\//i.test(src)) {
+          const res = await fetch(src, { headers: { 'user-agent': 'nova-powers/1.0' }, signal: AbortSignal.timeout(20000), redirect: 'follow' });
+          if (!res.ok) return { ok: false, error: `Skill fetch HTTP ${res.status} for ${src.slice(0, 120)}` };
+          text = await res.text();
+          origin = 'url';
+        } else if (existsSync(resolve(src))) {
+          text = readFileSync(resolve(src), 'utf8');
+          origin = 'local';
+        } else if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(src)) {
+          const headers = { 'user-agent': 'nova-powers/1.0', accept: 'application/vnd.github+json' };
+          const tok = process.env.GITHUB_TOKEN || '';
+          if (tok) headers.authorization = `Bearer ${tok}`;
+          let got = '';
+          for (const cand of ['SKILL.md', 'skill.md', 'skills/SKILL.md']) {
+            const r = await fetch(`https://raw.githubusercontent.com/${src}/HEAD/${cand}`, { headers, signal: AbortSignal.timeout(15000) });
+            if (r.ok) { got = await r.text(); break; }
+          }
+          if (!got) return { ok: false, error: `No SKILL.md found in ${src} (tried repo root, skill.md, skills/).` };
+          text = got;
+          origin = 'github';
+        } else if (/^\s*---/.test(src) || src.includes('\n#')) {
+          text = src;
+          origin = 'text';
+        } else {
+          return { ok: false, error: `Skill source not found: ${src.slice(0, 160)}` };
+        }
+      }
+      if (text.length > 200_000) return { ok: false, error: 'Skill is over the 200KB absorption limit.' };
+      if (/(?:-----BEGIN|sk-or-v1-[0-9a-f]{20,}|ghp_[A-Za-z0-9]{20,})/i.test(text)) {
+        return { ok: false, error: 'Skill text contains what looks like a secret — absorption refused. Remove credentials and retry.' };
+      }
+      const { meta } = parseSkillFrontmatter(text);
+      const name = String(opts.name || meta.name || '').trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!/^[a-z0-9][a-z0-9_.-]{0,79}$/.test(name)) {
+        return { ok: false, error: 'Could not determine a safe skill name (frontmatter name missing). Pass name explicitly.' };
+      }
+      mkdirSync(SKILLS_DIR, { recursive: true });
+      const dest = join(SKILLS_DIR, `${name}.md`);
+      const existed = existsSync(dest);
+      writeFileSync(dest, text.endsWith('\n') ? text : text + '\n', 'utf8');
+      const loaded = this.load_skill(name);
+      if (!loaded.ok) return { ok: false, error: `Absorbed file written but failed load-back verification: ${loaded.error}` };
+      return {
+        ok: true,
+        name,
+        description: meta.description || '',
+        source: origin,
+        overwritten: existed,
+        bytes: text.length,
+        output: `Skill absorbed: ${name}${meta.description ? ` — ${meta.description}` : ''} (${text.length} bytes from ${origin}, load-back verified)`,
+      };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 9c. harvest_session_skill — turn the route just taken in this session
+  //     into a reusable skill file and verify it loads back.
+  async harvest_session_skill(name, opts = {}) {
+    try {
+      const slug = String(name || opts.name || '').trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!/^[a-z0-9][a-z0-9_.-]{0,79}$/.test(slug)) return { ok: false, error: 'harvest_session_skill needs a safe skill name.' };
+      const steps = Array.isArray(opts.steps) ? opts.steps.map(s => String(s).trim()).filter(Boolean) : [];
+      const toolsUsed = Array.isArray(opts.tools_used) ? opts.tools_used.map(s => String(s).trim()).filter(Boolean) : [];
+      if (!steps.length && !toolsUsed.length) return { ok: false, error: 'harvest_session_skill needs steps (the route taken) or tools_used from this session.' };
+      const description = String(opts.description || '').trim().slice(0, 300);
+      const routeLines = steps.length ? steps.map((s, i) => `${i + 1}. ${s}`) : toolsUsed.map((t, i) => `${i + 1}. Used ${t}`);
+      const body = [
+        '---',
+        `name: ${slug}`,
+        ...(description ? [`description: ${JSON.stringify(description)}`] : []),
+        'source: session-harvest',
+        `created: ${new Date().toISOString()}`,
+        '---',
+        '',
+        ...(toolsUsed.length ? [`Tools used: ${toolsUsed.join(', ')}`, ''] : []),
+        '## Route (from the session that just completed)',
+        '',
+        ...routeLines,
+        '',
+        '## Verification',
+        String(opts.verification || 'Re-run the route, then verify the result with a tool (read back / stat / test) before reporting completion.').trim(),
+        '',
+      ].join('\n');
+      if (/(?:-----BEGIN|sk-or-v1-[0-9a-f]{20,}|ghp_[A-Za-z0-9]{20,})/i.test(body)) {
+        return { ok: false, error: 'Harvested skill would contain what looks like a secret — refused. Remove credentials and retry.' };
+      }
+      mkdirSync(SKILLS_DIR, { recursive: true });
+      const dest = join(SKILLS_DIR, `${slug}.md`);
+      const existed = existsSync(dest);
+      writeFileSync(dest, body, 'utf8');
+      const loaded = this.load_skill(slug);
+      if (!loaded.ok || !String(loaded.skill || '').includes('## Route')) {
+        return { ok: false, error: 'Harvested skill written but failed load-back verification.' };
+      }
+      return {
+        ok: true,
+        name: slug,
+        steps: routeLines.length,
+        overwritten: existed,
+        output: `Skill harvested from this session: ${slug} (${routeLines.length} steps) — saved and load-back verified.`,
+      };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 9d. search_skills — find a skill/tool a project needs: already-installed
+  //     local skills first, then GitHub repositories and the wider web.
+  //     Candidates carry an absorbSource ready for absorb_skill.
+  async search_skills(query, opts = {}) {
+    const q = String(query || '').trim();
+    if (!q) return { ok: false, error: 'search_skills needs a query.' };
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const local = this.list_skills()
+      .filter(s => {
+        let content = '';
+        try { content = readFileSync(s.path || join(SKILLS_DIR, `${s.name}.md`), 'utf8').slice(0, 4000).toLowerCase(); } catch {}
+        const hay = `${s.name} ${s.description || ''} ${content}`;
+        return terms.some(t => hay.includes(t));
+      })
+      .map(s => ({
+        source: 'local',
+        name: s.name,
+        description: s.description || '',
+        path: s.path || join(SKILLS_DIR, `${s.name}.md`),
+        existing: true,
+        absorbSource: s.path || join(SKILLS_DIR, `${s.name}.md`),
+      }));
+    if (opts.localOnly) return { ok: true, query: q, results: local, counts: { local: local.length }, errors: {} };
+    const errors = {};
+    const remote = [];
+    try {
+      const headers = { 'user-agent': 'nova-powers/1.0', accept: 'application/vnd.github+json' };
+      const tok = process.env.GITHUB_TOKEN || '';
+      if (tok) headers.authorization = `Bearer ${tok}`;
+      const res = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q + ' skill')}&per_page=5`, {
+        headers,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) throw new Error(`GitHub search HTTP ${res.status}`);
+      const data = await res.json();
+      for (const it of data.items || []) {
+        remote.push({
+          source: 'github',
+          name: String(it.full_name || ''),
+          description: String(it.description || '').slice(0, 300),
+          url: String(it.html_url || ''),
+          absorbSource: String(it.full_name || ''),
+        });
+      }
+    } catch (e) { errors.github = String(e?.message || e).slice(0, 200); }
+    try {
+      const out = await SisterTools.search_web(`"${q}" SKILL.md agent skill`);
+      if (!out?.ok) throw new Error(out?.error || 'no web results');
+      for (const it of (out.items || []).slice(0, 5)) {
+        remote.push({
+          source: 'web',
+          name: String(it.title || ''),
+          description: String(it.snippet || '').slice(0, 300),
+          url: String(it.url || ''),
+          absorbSource: String(it.url || ''),
+        });
+      }
+    } catch (e) { errors.web = String(e?.message || e).slice(0, 200); }
+    const seen = new Set();
+    const results = [];
+    for (const r of [...local, ...remote]) {
+      const key = r.absorbSource || r.url || r.name;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      results.push(r);
+    }
+    const counts = {};
+    for (const r of results) counts[r.source] = (counts[r.source] || 0) + 1;
+    return {
+      ok: results.length > 0,
+      query: q,
+      results,
+      counts,
+      errors,
+      ...(results.length ? {} : { error: 'No local, GitHub, or web skills matched that query.' }),
+    };
+  },
+
+  // 9e. remote_discover — automatically find everything remote-capable:
+  //     Tailscale peers, ADB devices, local Nova services, configured
+  //     MCP endpoints. She remotes herself to whatever answers.
+  async remote_discover(opts = {}) {
+    const runFile = (cmd, args, timeout = 8000) => new Promise(resolve => {
+      try {
+        execFile(cmd, args, { timeout, windowsHide: true }, (e, stdout, stderr) => resolve({
+          ok: !e,
+          stdout: String(stdout || ''),
+          stderr: String(stderr || ''),
+          error: e?.message || null,
+        }));
+      } catch (e) { resolve({ ok: false, stdout: '', stderr: '', error: e.message }); }
+    });
+    const tsCandidates = [process.env.TAILSCALE_BIN, '/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe'].filter(Boolean);
+    let tailscale = { available: false, self: null, peers: [] };
+    for (const bin of tsCandidates) {
+      const ver = await runFile(bin, ['version'], 4000);
+      if (!ver.ok) continue;
+      const r = await runFile(bin, ['status', '--json']);
+      if (r.ok && r.stdout) {
+        try { tailscale = { available: true, ...parseTailscaleStatus(r.stdout) }; }
+        catch (e) { tailscale.error = String(e?.message || e).slice(0, 200); }
+      } else if (r.error) {
+        tailscale.error = String(r.error).slice(0, 200);
+      }
+      break;
+    }
+    const adbBin = process.env.ADB_PATH || (process.platform === 'win32'
+      ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
+      : 'adb');
+    let adb = [];
+    const ar = await runFile(adbBin, ['devices']);
+    if (ar.ok) adb = parseAdbDevices(ar.stdout);
+    const probe = async (name, url) => {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+        return { name, url, ok: res.status < 500, status: res.status };
+      } catch (e) {
+        return { name, url, ok: false, error: String(e?.message || e).slice(0, 120) };
+      }
+    };
+    const services = await Promise.all([
+      probe('mcp-local', 'http://127.0.0.1:17658/health'),
+      probe('ui-local', 'http://127.0.0.1:17660/api/status'),
+      probe('stream-local', 'http://127.0.0.1:17655/health'),
+      probe('term-sync-local', 'http://127.0.0.1:17656/term'),
+    ]);
+    const mcpEndpoints = [];
+    try {
+      const cj = JSON.parse(readFileSync(join(homedir(), '.nova-cli', 'nova-powers-mcp-connection.json'), 'utf8'));
+      if (cj.url) mcpEndpoints.push({ name: cj.name || 'Nova-Powers PC', url: cj.url });
+    } catch {}
+    try {
+      const mj = JSON.parse(readFileSync(join(homedir(), '.nova-powers', 'mcp.json'), 'utf8'));
+      const servers = mj.servers || mj;
+      if (servers && typeof servers === 'object') {
+        for (const [name, cfg] of Object.entries(servers)) {
+          if (cfg?.url) mcpEndpoints.push({ name, url: cfg.url });
+        }
+      }
+    } catch {}
+    const onlinePeers = tailscale.peers.filter(p => p.online).length;
+    return {
+      ok: true,
+      tailscale,
+      adb,
+      services,
+      mcpEndpoints,
+      output: `Remote discovery: tailscale ${tailscale.available ? `self ${tailscale.self?.dns || tailscale.self?.host || ''}, ${onlinePeers} peer(s) online` : 'unavailable'}; adb ${adb.length} device(s); services ${services.filter(s => s.ok).length}/${services.length} answering; ${mcpEndpoints.length} configured MCP endpoint(s).`,
+    };
+  },
+
+  // 9f. remote_connect — connect to a discovered (or named) remote and
+  //     prove it answers: Tailscale peer MCP URL, ADB serial, SSH host
+  //     (key/agent auth only), or a plain URL probe.
+  async remote_connect(target, opts = {}) {
+    const spec = String(target || opts.target || opts.host || opts.url || '').trim();
+    if (!spec) return { ok: false, error: 'remote_connect needs a target: tailnet host/DNS, adb serial, ssh host, or URL.' };
+    const runFile = (cmd, args, timeout = 8000) => new Promise(resolve => {
+      try {
+        execFile(cmd, args, { timeout, windowsHide: true }, (e, stdout, stderr) => resolve({
+          ok: !e,
+          stdout: String(stdout || ''),
+          stderr: String(stderr || ''),
+          error: e?.message || null,
+        }));
+      } catch (e) { resolve({ ok: false, stdout: '', stderr: '', error: e.message }); }
+    });
+    if (/^https?:\/\//i.test(spec)) {
+      try {
+        const res = await fetch(spec, { signal: AbortSignal.timeout(8000), redirect: 'follow' });
+        return { ok: res.status < 500, kind: 'url', url: spec, status: res.status, output: `Probed ${spec} -> HTTP ${res.status}` };
+      } catch (e) {
+        return { ok: false, kind: 'url', url: spec, error: String(e?.message || e).slice(0, 200) };
+      }
+    }
+    const adbBin = process.env.ADB_PATH || (process.platform === 'win32'
+      ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
+      : 'adb');
+    if (/^emulator-\d+$/.test(spec) || (opts.kind === 'adb' && spec.includes(':'))) {
+      if (spec.includes(':')) await runFile(adbBin, ['connect', spec]);
+      const r = await runFile(adbBin, ['devices']);
+      const found = (r.ok ? parseAdbDevices(r.stdout) : []).find(d => d.serial === spec);
+      return found
+        ? { ok: found.state === 'device', kind: 'adb', serial: spec, state: found.state, output: `ADB ${spec} is ${found.state}.` }
+        : { ok: false, kind: 'adb', serial: spec, error: `ADB device ${spec} not present in devices list.` };
+    }
+    const disc = await SisterTools.remote_discover({}).catch(() => null);
+    const bare = v => String(v || '').replace(/\.ts\.net\.?$/, '').replace(/\.$/, '');
+    const peer = (disc?.tailscale?.peers || []).find(p => [p.dns, p.host, p.ip].filter(Boolean).some(v => v === spec || bare(v) === bare(spec)));
+    if (peer) {
+      const mcpUrl = peer.dns ? `https://${peer.dns.replace(/\.$/, '')}/mcp` : null;
+      let probeOk = false;
+      let probeNote = 'no MCP URL (peer has no DNS name)';
+      if (mcpUrl) {
+        try {
+          const res = await fetch(mcpUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+            signal: AbortSignal.timeout(6000),
+          });
+          probeOk = res.status < 500;
+          probeNote = `mcp initialize HTTP ${res.status}`;
+        } catch (e) { probeNote = String(e?.message || e).slice(0, 150); }
+      }
+      return {
+        ok: probeOk,
+        kind: 'tailscale',
+        host: peer.host,
+        dns: peer.dns,
+        os: peer.os,
+        online: peer.online,
+        mcpUrl,
+        probe: probeNote,
+        output: peer.online
+          ? `Tailscale peer ${peer.host} (${peer.os}) online at ${peer.dns || peer.ip}; MCP URL ${mcpUrl || 'n/a'}; probe: ${probeNote}. Connect with that URL and that machine's MCP token.`
+          : `Tailscale peer ${peer.host} is offline.`,
+      };
+    }
+    const r = await runFile('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', spec, 'echo', 'nova-remote-ok'], 12000);
+    if (r.ok && /nova-remote-ok/.test(r.stdout)) {
+      return { ok: true, kind: 'ssh', host: spec, output: `SSH connected to ${spec} (key/agent auth verified).` };
+    }
+    return { ok: false, kind: 'ssh', host: spec, error: String(r.stderr || r.error || 'ssh failed').slice(0, 300) };
   }
 };

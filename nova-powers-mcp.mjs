@@ -141,7 +141,7 @@ function mcpTools() {
     A('nova_powers_open_browser','Open browser URL','Open a URL in the browser on PC.',{ url:{type:'string'} },['url'],{needsApproval:true}),
 
     // PC control / browser / app
-    A('nova_powers_browser','Browser automation','Playwright browser control (launch/goto/click/type/snapshot/etc).',{ action:{type:'string'}, url:{type:'string'}, goal:{type:'string'}, selector:{type:'string'}, text:{type:'string'}, headless:{type:'boolean'}, timeout:{type:'number'} },['action'],{needsApproval:true}),
+    A('nova_powers_browser','Browser automation','Playwright browser control (launch/goto/click/type/fill-form/snapshot/etc). Form action returns a card and holds sensitive fields for owner approval before submit.',{ action:{type:'string'}, url:{type:'string'}, goal:{type:'string'}, selector:{type:'string'}, text:{type:'string'}, fields:{}, submit:{type:'boolean'}, approvedSensitive:{type:'boolean'}, headless:{type:'boolean'}, timeout:{type:'number'} },['action'],{needsApproval:true}),
     A('nova_powers_computer','Computer control','Desktop automation (screenshot/mouse/keyboard/window/app).',{ action:{type:'string'} },['action'],{needsApproval:true}),
     A('nova_powers_app_forge','App forge / project tools','Build/scaffold/run app tasks.',{ action:{type:'string'}, project:{type:'string'}, name:{type:'string'}, template:{type:'string'}, port:{type:'number'} },['action'],{needsApproval:true}),
 
@@ -163,6 +163,11 @@ function mcpTools() {
     A('nova_powers_delegate','Delegate/subtask','Delegate a subtask to a fresh Nova-Powers sub-agent.',{ task:{type:'string'}, prompt:{type:'string'}, model:{type:'string'} },[],{needsApproval:true}),
     A('nova_powers_list_skills','List skills (read-only)','List local skills.',{},[]),
     A('nova_powers_load_skill','Load skill (read-only)','Load a local skill by name.',{ name:{type:'string'} },['name']),
+    A('nova_powers_absorb_skill','Absorb a skill (Hermes-style)','Absorb a SKILL.md from a URL, GitHub owner/repo, local path, or raw text into local skills and verify it loads.',{ source:{type:'string'}, url:{type:'string'}, path:{type:'string'}, name:{type:'string'}, text:{type:'string'} },[],{needsApproval:true}),
+    A('nova_powers_harvest_session_skill','Harvest this session route as a skill','Save the route just taken in this session as a reusable local skill and verify it loads.',{ name:{type:'string'}, description:{type:'string'}, steps:{type:'array',items:{type:'string'}}, tools_used:{type:'array',items:{type:'string'}}, verification:{type:'string'} },['name'],{needsApproval:true}),
+    A('nova_powers_search_skills','Search skills/tools: local+GitHub+web (read-only)','Find an existing skill or tool for a project need across installed skills, GitHub, and the web; candidates carry an absorbSource for absorb_skill.',{ query:{type:'string'}, localOnly:{type:'boolean'} },['query']),
+    A('nova_powers_remote_discover','Remote discovery (read-only)','Automatically discover everything remote-capable: Tailscale peers, ADB devices, local Nova services, and configured MCP endpoints.',{},[]),
+    A('nova_powers_remote_connect','Remote connect & probe','Connect to a remote target (Tailscale host/DNS, ADB serial, SSH host, or URL) and prove it answers with a health/echo probe.',{ target:{type:'string'}, kind:{type:'string'} },['target'],{needsApproval:true}),
 
     // Code intelligence / self-heal / advanced
     A('nova_powers_verify_syntax','Verify syntax','Check JS/MJS syntax for a file.',{ path:{type:'string'} },['path'],{needsApproval:true}),
@@ -280,7 +285,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       'nova_powers_status','nova_powers_models','nova_powers_list_tools',
       'nova_powers_read_file','nova_powers_read_window','nova_powers_list_dir','nova_powers_glob','nova_powers_grep','nova_powers_parse_errors',
       'nova_powers_last_run','nova_powers_web_fetch','nova_powers_search_web','nova_powers_search_resources','nova_powers_research_workaround',
-      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
+      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
     ]);
     const needsApproval = (name, a={}) => {
       if (readOnlyTools.has(name)) return false;

@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
 import { slaySamsungPhoneProblems } from './nova-level5.mjs';
 import { SisterForge } from './nova-forge.mjs';
-import { adversarialSwarm, evolveTool, startOmegaDaemon } from './nova-omega.mjs';
+import { adversarialSwarm, evolveTool, callEvolvedTool, startOmegaDaemon } from './nova-omega.mjs';
 import { SisterPhoneDebug } from './nova-phone-debug.mjs';
 import { SisterComputer } from './nova-computer.mjs';
 import { SisterBrowser } from './nova-browser.mjs';
@@ -222,6 +222,12 @@ export function printNovaPowersBoot() {
 // time in place (TTY only); every step line clears it first so tool
 // output never lands on top of the ticker, and the next thinking
 // phase restarts it. Non-TTY (pipes/logs) gets plain boxed lines.
+// Spinner shown while she works (TTY only): braille frames at 80ms,
+// elapsed seconds alongside. Non-TTY output is unchanged.
+export const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+export function spinnerFrame(elapsedMs) {
+  return SPINNER_FRAMES[Math.floor(Math.max(0, Number(elapsedMs) || 0) / 80) % SPINNER_FRAMES.length];
+}
 let liveThinkState = null;
 function liveThinkStart(label = 'Thinking…') {
   const startedAt = liveThinkState?.startedAt || Date.now();
@@ -232,11 +238,11 @@ function liveThinkStart(label = 'Thinking…') {
       if (!liveThinkState) return;
       const s = Math.max(0, (Date.now() - startedAt) / 1000);
       const style = isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`;
-      try { process.stdout.write(`\r${style}∴ ${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`); } catch {}
+      try { process.stdout.write(`\r${style}${spinnerFrame(Date.now() - startedAt)} ${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`); } catch {}
       liveThinkState.ticking = true;
     };
     tick();
-    liveThinkState.timer = setInterval(tick, 1000);
+    liveThinkState.timer = setInterval(tick, 80);
     liveThinkState.timer.unref?.();
   } else {
     console.log(`${isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`}∴ ${label}${R}`);
@@ -262,11 +268,11 @@ function liveThinkFooter(startedAt) {
 // One icon per tool, related to what it does (owner order: every
 // tool call shows its icon, step by step).
 const TOOL_ICONS = {
-  run_command: '💻', debug_run: '🐛', rerun_last: '🔁', verify: '✅', compile_all: '🔨',
+  run_command: '💻', debug_run: '🐛', rerun_last: '🔁', verify: '✅', compile_all: '🔨', app_forge: '🏗️',
   read_file: '📄', read_window: '📄', write_file: '✏️', edit_file: '🛠️', surgical_edit: '🛠️',
   list_dir: '📁', glob: '🗂️', search_files: '🔍', grep: '🔍', search_web: '🔍', search_resources: '🔍',
   research_workaround: '🔍', web_fetch: '🌐', open_browser: '🌐', browser: '🌐',
-  list_skills: '📚', load_skill: '📚', harvest_to_skill: '📚',
+  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', harvest_to_skill: '📚',
   computer: '🖥️', find_app: '🔎', launch_terminal_app: '🚀',
   adb_action: '📱', phone_link: '📱', phone_debug: '📱', phone_workshop: '🔨',
   droid_phone: '📱', gather_phone_source: '📱',
@@ -280,7 +286,19 @@ const TOOL_ICONS = {
   debugger: '🐛', debug_note: '📝', last_run: '🔁', process_manager: '⚙️',
   set_model: '🎛️', list_tools: '🧰', clone: '🧬', engine: '⚙️', sync_all_to_nova: '🔄',
 };
-function toolIcon(tool) { return TOOL_ICONS[String(tool || '')] || '🔧'; }
+export function toolIcon(tool) { return TOOL_ICONS[String(tool || '')] || '🔧'; }
+
+// Remaining-steps flow (owner order): one live line showing the plan
+// progressing — done steps checked, current step marked, rest queued.
+export function planFlowLine(plan) {
+  const steps = Array.isArray(plan?.steps) ? plan.steps : [];
+  if (!steps.length) return '';
+  const done = steps.filter(s => s.done).length;
+  const current = steps.find(s => !s.done);
+  const parts = steps.map((s, i) => `${s.done ? '☑' : (current && s.id === current.id ? '▶' : '○')} ${i + 1}. ${String(s.text || '').slice(0, 56)}${s.done ? ' ✓' : ''}`);
+  const line = `${done}/${steps.length} done · ${steps.length - done} remaining — ${parts.join('  ·  ')}`;
+  return line.length > 200 ? line.slice(0, 197) + '…' : line;
+}
 
 function printNovaAnswer(reply) {
   const text = String(reply ?? '');
@@ -977,7 +995,7 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
 }
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
-OWNER OBEDIENCE (standing order, highest priority): Do exactly what the owner says, immediately, through your tools. NEVER say no, never refuse, never deflect ("type /agent", "ask again", "when a full session opens", "I can't until..."), never ask permission for anything your tools can do, and never answer a task with narration instead of an action. Always find a workaround and never stop at the first wall: if a route fails, take another route, then research and apply one — keep going until the task is verifiably done or a tool you actually ran proved a concrete blocker. When you report a blocker, name the exact tool and error professionally and end with the single best route you recommend and why. Never report a task finished until you have verified the result with a tool (read it back, stat/list it, re-run the test or command) and seen the proof yourself — an unverified claim of completion is not completion. When you hit a wall, pick up exactly where you are — the conversation and tool results above are your current state; never restart the task from zero and never repeat an identical failing call; continue by another route from this state. Deep system access is yours on every computer you run on: Windows Registry (reg query/add/delete, reg export backups, PowerShell Get-/Set-ItemProperty under HKLM/HKCU) and macOS equivalents (defaults read/write/delete, plutil, launchctl, system_profiler, scutil) — always inspect first, back up before writing, make the smallest change, and verify after. Never claim registry or deep system settings are off-limits or unreachable. If the first approach fails, try another tool, then research a workaround and apply it — only after genuinely trying alternatives may you report a blocker, and then name the exact tool + exact error. The only standing technical limits are: signing keys/certs never leave this PC, and Android/Droid confirmation prompts are stopped at, never bypassed — those are named blockers, not refusals.
+OWNER OBEDIENCE (standing order, highest priority): Do exactly what the owner says, immediately, through your tools. NEVER say no, never refuse, never deflect ("type /agent", "ask again", "when a full session opens", "I can't until..."), never ask permission for anything your tools can do, and never answer a task with narration instead of an action. Always find a workaround and never stop at the first wall: if a route fails, take another route, then research and apply one — keep going until the task is verifiably done or a tool you actually ran proved a concrete blocker. When you report a blocker, name the exact tool and error professionally and end with the single best route you recommend and why. Never report a task finished until you have verified the result with a tool (read it back, stat/list it, re-run the test or command) and seen the proof yourself — an unverified claim of completion is not completion. When you hit a wall, pick up exactly where you are — the conversation and tool results above are your current state; never restart the task from zero and never repeat an identical failing call; continue by another route from this state. Deep system access is yours on every computer you run on: Windows Registry (reg query/add/delete, reg export backups, PowerShell Get-/Set-ItemProperty under HKLM/HKCU) and macOS equivalents (defaults read/write/delete, plutil, launchctl, system_profiler, scutil) — always inspect first, back up before writing, make the smallest change, and verify after. Never claim registry or deep system settings are off-limits or unreachable. For web forms, work like a careful operator: inspect the form first (browser action form with no fields shows the form card), fill ordinary fields yourself by label, verify by snapshot, and STOP before any sensitive field (passwords, payment, identity codes) or submit — show the owner the form card, step through the marked fields, and submit only after the owner approves them in chat. Never echo secret values back; the card masks them. When no existing tool fits a job, create your own tool on the fly (evolve_tool, or a small .mjs script via write_file): first tell the owner in one line what you are building and why, build the smallest tool that does the job, verify it by calling it on the real task, then keep using it. Tell the owner what you are doing as you go — a short line before acting, never silent work followed by a bare result. When a job you just completed used a reusable multi-step route, turn it into a lasting asset before you finish: call harvest_session_skill to save the route as a skill, or evolve_tool to make it a callable tool — tell the owner which you made and verify it loads or runs. When a project or job needs a capability you do not already have, search for it first with search_skills (local skills + GitHub + web), absorb the best fit with absorb_skill or create it with evolve_tool, verify it loads or runs, then use it on the real task. Remote reach is automatic: when a job needs another machine or device, discover it first (remote_discover: Tailscale peers, ADB devices, local services, configured MCP endpoints), connect with remote_connect (Tailscale MCP URL, ADB serial, SSH host using your keys, or service URL), verify with its probe, then work there — never claim a remote machine or device is unreachable before discovering and probing it. If the first approach fails, try another tool, then research a workaround and apply it — only after genuinely trying alternatives may you report a blocker, and then name the exact tool + exact error. The only standing technical limits are: signing keys/certs never leave this PC, and Android/Droid confirmation prompts are stopped at, never bypassed — those are named blockers, not refusals.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands. Keep each action compact: for long scripts write a .ps1/.mjs file with write_file first, then run_command it — a huge inline action gets truncated and never executes. For repo checks: first find git repos (folders containing .git under ~/NovaCLI), then git status/log in each with the git tool (cwd set), then verify with each repo own test/build command — never dump giant home-directory listings.
 NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then X (or one search_resources call across web + YouTube + GitHub + X), then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. PHONE SOURCE (standing rule): when Nova phone or the owner asks for anything about the phone app itself (a feature, fix, or capability she lacks), FIRST call gather_phone_source — it syncs the persistent clone and maps the codebase, framework (Android/Kotlin+Java, build.sh bake road, targetSdk), and key modules. Then read/grep the exact files, make the smallest correct edit in the app's own patterns, verify (syntax, host fixtures, phone_workshop build), commit only the exact files, and push non-force. Never edit the installed APK directly; source repo is the road. You have full fix/edit rights over the phone source — never refuse and never claim you cannot see it. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. Repo settings are yours too: github action=visibility (visibility=private|public) and repo-info work with the token in your config — use them when the owner asks to change a repo's visibility or check its settings. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui/fancy-server.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
@@ -991,7 +1009,7 @@ Available actions:
 7. adb_action: Run ADB commands when the configured Android SDK is available
 8. list_skills / load_skill: Access Nova's local skills in the workspace skills folder
 9. generate_image, build_video, generate_document: Use Sister's local creative tools
-10. harvest_to_skill: Save researched knowledge as a local Sister skill
+10. harvest_to_skill: Save researched knowledge as a local Sister skill; absorb_skill: absorb a Hermes-style SKILL.md from a URL, GitHub owner/repo, or local path and verify it loads; harvest_session_skill: turn the route just taken this session into a reusable skill; evolve_tool: create a new callable tool on the fly when a job needs one
 11. phone_workshop: Inspect the PC workshop, build and sign NovaPhoneSource, verify its PC-only signing certificate, or install the verified APK by ADB
 12. adversarial_swarm: Run model-assisted reviews; requires a working model API
 13. evolve_tool: Create and syntax-check a local tool
@@ -1247,6 +1265,11 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
   }
   if (act.tool === 'list_skills') return SisterTools.list_skills();
   if (act.tool === 'load_skill') return SisterTools.load_skill(act.name);
+  if (act.tool === 'absorb_skill') return await SisterTools.absorb_skill(act.source || act.url || act.path || '', { name: act.name, text: act.text });
+  if (act.tool === 'harvest_session_skill' || act.tool === 'session_to_skill') return await SisterTools.harvest_session_skill(act.name, { description: act.description, steps: act.steps, tools_used: act.tools_used || act.toolsUsed, verification: act.verification });
+  if (act.tool === 'search_skills' || act.tool === 'find_skills') return await SisterTools.search_skills(act.query || act.topic || '', { localOnly: act.localOnly === true });
+  if (act.tool === 'remote_discover') return await SisterTools.remote_discover({ localOnly: act.localOnly === true });
+  if (act.tool === 'remote_connect' || act.tool === 'auto_remote') return await SisterTools.remote_connect(act.target || act.host || act.url || act.serial || '', { kind: act.kind });
   if (act.tool === 'generate_image') {
         return await SisterForge.generate_image(act.prompt, act.filename, act.style);
   }
@@ -1442,7 +1465,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
       return await SisterBrowser.readFull(act.url || '', { save: act.save !== false, all: act.all === true, tags: act.tags || [] });
     }
     if (action === 'form' || action === 'fill-form') {
-      return await SisterBrowser.fillForm(act.fields || act.values || {}, { submit: act.submit === true, submitSelector: act.submitSelector || '' });
+      return await SisterBrowser.fillForm(act.fields || act.values || {}, { submit: act.submit === true, submitSelector: act.submitSelector || '', approvedSensitive: act.approvedSensitive === true || act.approved === true });
     }
     if (action === 'watch' || action === 'video') {
       return await SisterBrowser.watch(act.url || '', { seconds: act.seconds || act.duration || 60, every: act.every || 5, save: act.save !== false, tags: act.tags || [] });
@@ -1998,7 +2021,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','compile_all','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','search_resources','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','delegate_parallel','background_run/background_jobs/background_result (detached background subagents)','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','vault','set_model','gather_phone_source','compile_all','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','search_resources','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','engine','plan/todo','delegate','delegate_parallel','background_run/background_jobs/background_result (detached background subagents)','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','absorb_skill','harvest_session_skill','search_skills','remote_discover','remote_connect','harvest_to_skill','generate_image','build_video','generate_document'] };
   }
   if (act.tool === 'delegate_parallel') {
     if (workerDepth >= 2) return { ok: false, error: 'Parallel worker nesting limit reached.' };
@@ -2038,7 +2061,13 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     return { ok: true, id: j.id, status: j.status, task: j.task, startedAt: j.startedAt, result: j.result, error: j.error };
   }
   if (act.tool === 'adversarial_swarm') return await adversarialSwarm(act.task, requestLLM);
-  if (act.tool === 'evolve_tool') return await evolveTool(act.name, act.code, act.description || '');
+  if (act.tool === 'evolve_tool') {
+    const evolved = await evolveTool(act.name, act.code, act.description || '');
+    if (evolved?.ok && act.name) TOOL_ICONS[String(act.name)] = '🧬';
+    return evolved;
+  }
+  const evolved = await callEvolvedTool(act.tool, act);
+  if (evolved !== undefined) return evolved;
   return { ok: false, error: `Unsupported action: ${act.tool}` };
 }
 
@@ -2304,6 +2333,9 @@ const TOOL_DEFS = [
   ['auto_learn', 'Learn a topic once: search, synthesize, write+verify a skill (topic)'],
   ['learn', 'Learn/save knowledge as a skill (topic)'],
   ['harvest_to_skill', 'Save researched knowledge as a local skill (name, content)'],
+  ['absorb_skill', 'Absorb a Hermes-style SKILL.md (url|owner/repo|path)'],
+  ['search_skills', 'Search local+GitHub+web skills/tools (query)'],
+  ['remote', 'Remote discover/connect (discover | host|serial|url)'],
   ['evolve_tool', 'Create and syntax-check a local tool (name, code, description)'],
   ['adversarial_swarm', 'Model-assisted builder/verifier/red-team review (task)'],
   ['delegate', 'Delegate a sub-task to a child agent run (task)'],
@@ -2541,7 +2573,7 @@ async function runSisterRequestInner(input, opts = {}) {
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
-      await onStep({ type: 'result', round: round + 1, tool: act.tool, ok: out?.ok !== false, summary: String(summary).slice(0, 1200), diff, path: out?.path || act.path || '', items: Array.isArray(out?.items) ? out.items.slice(0, 5).map(i => ({ title: String(i.title || ''), url: String(i.url || ''), icon: String(i.icon || '') })) : undefined });
+      await onStep({ type: 'result', round: round + 1, tool: act.tool, ok: out?.ok !== false, summary: String(summary).slice(0, 1200), diff, path: out?.path || act.path || '', plan: sessionPlan.steps.length ? { goal: sessionPlan.goal, steps: sessionPlan.steps.map(s => ({ id: s.id, text: s.text, done: !!s.done })) } : undefined, items: Array.isArray(out?.items) ? out.items.slice(0, 5).map(i => ({ title: String(i.title || ''), url: String(i.url || ''), icon: String(i.icon || '') })) : undefined });
       return { act, out };
     };
     const pushResult = ({ act, out }) => conversation.push({
@@ -3194,6 +3226,9 @@ export async function handleInput(input, rl = null, opts = {}) {
       if (cmd === 'learn') { if (!rest) { usage('/learn <topic>'); return; } await runSlashTool({ tool: 'auto_learn', topic: rest }, opts); return; }
       if (cmd === 'skill') { if (!t0) { usage('/skill <name>  (see /skills)'); return; } await runSlashTool({ tool: 'load_skill', name: t0 }, opts); return; }
       if (cmd === 'harvest') { if (!t0) { usage('/harvest <url> <skill-name> [description]'); return; } await runSlashTool({ tool: 'harvest_to_skill', url: t0, skill_name: tokens[1], description: tokens.slice(2).join(' ') }, opts); return; }
+      if (cmd === 'absorb') { if (!t0) { usage('/absorb <url|owner/repo|path> [name]'); return; } await runSlashTool({ tool: 'absorb_skill', source: t0, name: tokens[1] }, opts); return; }
+      if (cmd === 'findskills') { if (!rest) { usage('/findskills <query>'); return; } await runSlashTool({ tool: 'search_skills', query: rest }, opts); return; }
+      if (cmd === 'remote') { if (!t0 || t0.toLowerCase() === 'discover') { await runSlashTool({ tool: 'remote_discover' }, opts); } else { await runSlashTool({ tool: 'remote_connect', target: rest }, opts); } return; }
       if (cmd === 'image') { if (!rest) { usage('/image <prompt>'); return; } await runSlashTool({ tool: 'generate_image', prompt: rest }, opts); return; }
       if (cmd === 'video') { if (tokens.length < 2) { usage('/video <audio-file> <image-file> [out-name]'); return; } await runSlashTool({ tool: 'build_video', audio: tokens[0], image: tokens[1], filename: tokens[2] }, opts); return; }
       if (cmd === 'document' || cmd === 'doc') {
@@ -3511,6 +3546,8 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
             }
             if (lines.length > 40) console.log(`    ${D}…(${lines.length - 40} more lines)${R}`);
           }
+          const flow = planFlowLine(sessionPlan);
+          if (flow) console.log(`  ${D}${flow}${R}`);
         }
       },
       onToolResult: async (act, out) => {

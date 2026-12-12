@@ -37,11 +37,11 @@ const ENGINES = {
   webkit: { kind: 'webkit', label: 'Playwright WebKit', bundled: true },
   chrome: {
     kind: 'chromium', label: 'Google Chrome', channel: 'chrome',
-    paths: [`${LOCAL}\\Google\\Chrome\\Application\\chrome.exe`, `${PF}\\Google\\Chrome\\Application\\chrome.exe`, `${PF86}\\Google\\Chrome\\Application\\chrome.exe`],
+    paths: [`${LOCAL}\\Google\\Chrome\\Application\\chrome.exe`, `${PF}\\Google\\Chrome\\Application\\chrome.exe`, `${PF86}\\Google\\Chrome\\Application\\chrome.exe`, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
   },
   edge: {
     kind: 'chromium', label: 'Microsoft Edge', channel: 'msedge',
-    paths: [`${PF86}\\Microsoft\\Edge\\Application\\msedge.exe`, `${PF}\\Microsoft\\Edge\\Application\\msedge.exe`, `${LOCAL}\\Microsoft\\Edge\\Application\\msedge.exe`],
+    paths: [`${PF86}\\Microsoft\\Edge\\Application\\msedge.exe`, `${PF}\\Microsoft\\Edge\\Application\\msedge.exe`, `${LOCAL}\\Microsoft\\Edge\\Application\\msedge.exe`, '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
   },
   brave: {
     kind: 'chromium', label: 'Brave', channel: 'brave',
@@ -61,7 +61,10 @@ let state = null; // { browser, context, page, logs, errors, downloads, engine }
 let humanTakeover = false;
 
 function bundledRoot() {
-  return process.env.PLAYWRIGHT_BROWSERS_PATH || join(LOCAL, 'ms-playwright');
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'ms-playwright');
+  if (process.platform === 'linux') return join(homedir(), '.cache', 'ms-playwright');
+  return join(LOCAL, 'ms-playwright');
 }
 
 function bundledInstalled(name) {
@@ -75,13 +78,27 @@ function bundledInstalled(name) {
 function resolveEngine(name) {
   // No explicit engine means "whatever is already selected", never the
   // startup default — otherwise a single action (text, click, shot) would
-  // silently swap engines and land on a fresh about:blank tab.
-  const key = String(name || selectedEngine || process.env.NOVA_BROWSER_ENGINE || 'edge').toLowerCase();
-  const spec = ENGINES[key];
-  if (!spec) return null;
-  if (spec.bundled) return { key, ...spec, installed: bundledInstalled(spec.kind) };
-  const found = (spec.paths || []).find(p => existsSync(p));
-  return { key, ...spec, executablePath: found || '', installed: Boolean(found) };
+  // silently swap engines and land on a fresh about:blank tab. When no
+  // engine was explicitly requested and the selected/default one is not
+  // installed on this machine (e.g. Edge on a Mac), fall back to the
+  // first installed engine instead of failing every browser action.
+  const requested = String(name || '').toLowerCase();
+  const key = requested || selectedEngine || process.env.NOVA_BROWSER_ENGINE || 'edge';
+  const build = (k) => {
+    const spec = ENGINES[k];
+    if (!spec) return null;
+    if (spec.bundled) return { key: k, ...spec, installed: bundledInstalled(spec.kind) };
+    const found = (spec.paths || []).find(p => existsSync(p));
+    return { key: k, ...spec, executablePath: found || '', installed: Boolean(found) };
+  };
+  const want = build(key);
+  if (!want) return null;
+  if (requested || want.installed) return want;
+  for (const k of ['chromium', 'chrome', 'edge', 'brave', 'firefox', 'webkit', 'opera', 'system-firefox']) {
+    const alt = build(k);
+    if (alt?.installed) return alt;
+  }
+  return want;
 }
 
 let selectedEngine = String(process.env.NOVA_BROWSER_ENGINE || 'edge').toLowerCase();
@@ -259,6 +276,46 @@ async function step(page, s) {
     default:
       throw new Error(`Unknown step "${s.do}". Use goto, click, fill, press, wait, text, title, screenshot, evaluate, select, check, hover, scroll, back, reload, url.`);
   }
+}
+
+/** Sensitive form field? (passwords, payment, identity codes.) */
+export function isSensitiveField(f = {}) {
+  const hay = `${f.label || ''} ${f.name || ''} ${f.field || ''} ${f.selector || ''} ${f.type || ''} ${f.autocomplete || ''}`.toLowerCase();
+  return String(f.type || '').toLowerCase() === 'password'
+    || /password|passcode|passwd|\bpin\b|one[- ]?time|\botp\b|cc-|credit|card\s*(number|no)|cvv|cvc|security code|ssn|social security|bank account|routing/.test(hay);
+}
+
+/** Render the form card she steps the owner through (values pre-masked). */
+export function buildFormCardText(card) {
+  const lines = [`FORM CARD — ${card.title || 'Web form'} (${card.url || ''})`];
+  for (const f of card.fields || []) {
+    const mark = f.needsApproval ? '⏸ needs your approval' : f.filled ? '✓' : '○';
+    lines.push(`${mark} ${f.label}${f.value ? `: ${f.value}` : ''}`);
+  }
+  if (card.submitted) lines.push('Submitted — verified on the resulting page.');
+  else if (card.submitReady) lines.push('Ready to submit — say "submit it" and I will.');
+  else lines.push('Step through this card with me: approve or correct the marked fields, then I will finish and submit.');
+  return lines.join('\n');
+}
+
+async function enumerateFormControls(page) {
+  try {
+    return await page.evaluate(() => {
+      const els = [...document.querySelectorAll('input,select,textarea')].filter(el => el.type !== 'hidden');
+      return els.slice(0, 60).map(el => {
+        const fromLabel = el.labels && el.labels.length ? el.labels[0].innerText.trim() : '';
+        const label = fromLabel || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || el.id || '';
+        return {
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute('type') || el.tagName.toLowerCase(),
+          name: el.name || '',
+          id: el.id || '',
+          autocomplete: el.getAttribute('autocomplete') || '',
+          label: label.slice(0, 120),
+        };
+      });
+    });
+  } catch { return []; }
 }
 
 export const SisterBrowser = {
@@ -551,41 +608,100 @@ export const SisterBrowser = {
     } catch (e) { return { ok: false, error: e.message }; }
   },
 
-  /** Fill a form from {selector: value} or [{selector, value}], optionally submitting. */
-  async fillForm(fields, { submit = false, submitSelector = '' } = {}) {
+  /**
+   * Fill a form by label or selector: {label, value} entries, legacy
+   * {selector: value} maps, or no fields to just return the form card.
+   * Sensitive fields (passwords/payment/identity codes) are held for
+   * owner approval unless approvedSensitive — never echoed, never
+   * submitted past. The returned card is what she steps the owner
+   * through; submit only happens with no approvals outstanding.
+   */
+  async fillForm(fields, { submit = false, submitSelector = '', approvedSensitive = false } = {}) {
     try {
       const st = await ensure();
+      const page = st.page;
+      const inventory = await enumerateFormControls(page);
       const entries = Array.isArray(fields)
         ? fields
         : Object.entries(fields || {}).map(([selector, value]) => ({ selector, value }));
-      if (!entries.length) return { ok: false, error: 'fillForm needs at least one field.' };
-      const done = [];
-      for (const f of entries) {
+      const resolveLocator = async (f) => {
+        const label = String(f.label || '').trim();
+        if (label) {
+          const byLabel = page.getByLabel(label, { exact: false }).first();
+          if (await byLabel.count().catch(() => 0)) return byLabel;
+        }
         const sel = String(f.selector || f.field || '').trim();
-        if (!sel) continue;
+        if (sel) return locator(page, sel);
+        if (label) return page.getByLabel(label, { exact: false }).first();
+        throw new Error('fillForm entry needs a label or selector.');
+      };
+      const recorded = [];
+      for (const f of entries) {
         const value = f.value ?? f.text ?? '';
-        const loc = locator(st.page, sel);
-        const tag = await loc.evaluate(el => el.tagName.toLowerCase()).catch(() => '');
-        if (tag === 'select') await loc.selectOption(String(value));
-        else if (tag === 'input' && await loc.evaluate(el => el.type === 'checkbox' || el.type === 'radio').catch(() => false)) {
+        const loc = await resolveLocator(f);
+        const meta = await loc.evaluate(el => ({
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute('type') || el.tagName.toLowerCase(),
+          name: el.name || '',
+          id: el.id || '',
+          autocomplete: el.getAttribute('autocomplete') || '',
+          label: ((el.labels && el.labels[0] ? el.labels[0].innerText.trim() : '') || el.getAttribute('aria-label') || el.getAttribute('placeholder') || ''),
+        })).catch(() => ({}));
+        const sensitive = isSensitiveField(meta) || isSensitiveField(f);
+        const displayLabel = meta.label || f.label || f.selector || f.field || '';
+        if (sensitive && !approvedSensitive) {
+          recorded.push({ label: displayLabel, type: meta.type || '', value: '••••••', filled: false, needsApproval: true });
+          continue;
+        }
+        if (meta.tag === 'select') await loc.selectOption(String(value));
+        else if (meta.tag === 'input' && (meta.type === 'checkbox' || meta.type === 'radio')) {
           if (value === true || value === 'true' || value === 1 || value === '1') await loc.check();
           else await loc.uncheck();
         } else await loc.fill(String(value));
-        done.push(`${sel} = ${String(value).slice(0, 60)}`);
+        recorded.push({ label: displayLabel, type: meta.type || '', value: sensitive ? '••••••' : String(value).slice(0, 60), filled: true, needsApproval: false });
+      }
+      const byLabel = new Map(recorded.map(r => [String(r.label || '').toLowerCase(), r]));
+      const cardFields = inventory.map(inv => {
+        const rec = byLabel.get(String(inv.label || '').toLowerCase());
+        const sens = isSensitiveField(inv);
+        return {
+          label: inv.label || inv.name || inv.id || inv.tag,
+          type: inv.type || '',
+          value: sens ? '••••••' : (rec?.filled ? rec.value : ''),
+          filled: Boolean(rec?.filled),
+          needsApproval: sens && !approvedSensitive,
+        };
+      });
+      for (const r of recorded) {
+        if (!cardFields.some(c => String(c.label).toLowerCase() === String(r.label).toLowerCase())) cardFields.push(r);
+      }
+      if (!cardFields.length && !recorded.length) {
+        return { ok: false, error: 'No form fields found on this page to fill or show.', card: null };
+      }
+      const card = { title: await page.title().catch(() => ''), url: page.url(), fields: cardFields, submitReady: !cardFields.some(f => f.needsApproval), submitted: false };
+      const held = cardFields.filter(f => f.needsApproval);
+      if (submit && held.length) {
+        return { ok: false, needsApproval: true, card, error: `Form not submitted: ${held.length} sensitive field(s) need your approval (see card).`, output: buildFormCardText(card) };
       }
       let submitted = false;
       if (submit) {
         const target = submitSelector || 'button[type="submit"], input[type="submit"], button:has-text("Submit"), button:has-text("Place order"), button:has-text("Buy")';
-        await locator(st.page, target).first().click();
+        await page.locator(target).first().click();
         submitted = true;
-        await st.page.waitForTimeout(800);
+        await page.waitForTimeout(800);
+        card.submitted = true;
+        card.url = page.url();
+        card.title = await page.title().catch(() => card.title);
       }
       return {
         ok: true,
-        filled: done.length,
+        filled: recorded.filter(r => r.filled).length,
+        held: recorded.filter(r => r.needsApproval).length,
+        needsApproval: held.length > 0,
         submitted,
-        url: st.page.url(),
-        output: `Filled ${done.length} field(s)${submitted ? ' and submitted the form' : ''}:\n${done.join('\n')}\nNow at ${st.page.url()}`,
+        card,
+        url: page.url(),
+        output: buildFormCardText(card),
       };
     } catch (e) { return { ok: false, error: e.message }; }
   },

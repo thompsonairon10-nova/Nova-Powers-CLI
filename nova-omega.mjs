@@ -13,9 +13,9 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, watch } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
-import { exec, spawn } from 'node:child_process';
+import { exec, spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const STORE     = join(homedir(), '.nova-cli');
 const HERE      = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,9 @@ const BRAIN_DIR = join(STORE, 'shared_brain');
 mkdirSync(TOOLS_DIR, { recursive: true });
 mkdirSync(BRAIN_DIR, { recursive: true });
 
-const ADB     = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const ADB     = process.platform === 'win32'
+  ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
+  : (process.env.ADB_PATH || 'adb');
 const PYTHON  = 'python'; // Codex bundle retired — project verification runs through Nova Powers (MCP/stream), not its Python core
 const BUNDLE  = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\nova-runtime-bundle';
 const CRT     = join(BUNDLE, 'nova-runtime.crt');
@@ -58,7 +60,7 @@ function sh(cmd) {
   return new Promise(resolve => {
     const finish = (e, o, s) => resolve({ ok: !e, out: (o || s || (e ? e.message : '')).trim(), error: typeof e?.code === 'string' ? e.code : null });
     try {
-      exec(cmd, { shell: 'cmd.exe', maxBuffer: 1024 * 1024 * 10 }, finish);
+      exec(cmd, { shell: process.platform === 'win32' ? 'cmd.exe' : (process.env.SHELL || '/bin/sh'), maxBuffer: 1024 * 1024 * 10 }, finish);
     } catch (e) {
       resolve({ ok:false, out:e?.message || String(e), error:e?.code || 'EXEC_FAILED' });
     }
@@ -230,29 +232,65 @@ async function applyLevel5Armor(serial) {
 // 2. RECURSIVE SELF-EVOLUTION — Write, compile, verify & hot-load new tools
 // ─────────────────────────────────────────────────────────────────────────────
 export async function evolveTool(toolName, codeContent, description = '') {
-  console.log(`\n${MG}[Self-Evolution]${R} Synthesizing new tool: ${B}${toolName}${R}`);
-  const toolFile = join(TOOLS_DIR, `${toolName}.mjs`);
+  const rawName = String(toolName || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(rawName) || rawName.includes('/') || rawName.includes('\\')) {
+    return { ok: false, error: `Unsafe tool name "${rawName}". Use letters/digits/underscore/dash only.` };
+  }
+  const name = rawName;
+  console.log(`\n${MG}[Self-Evolution]${R} Creating a new tool on the fly: ${B}${name}${R}${description ? ` — ${description}` : ''}`);
+  mkdirSync(TOOLS_DIR, { recursive: true });
+  const toolFile = join(TOOLS_DIR, `${name}.mjs`);
 
   // 1. Write proposed tool
-  writeFileSync(toolFile, codeContent, 'utf8');
+  writeFileSync(toolFile, String(codeContent || ''), 'utf8');
 
-  // 2. PRE-APPLY VERIFIER GATE: syntax check before accepting
-  const syntaxCheck = await sh(`node --check "${toolFile}"`);
-  if (!syntaxCheck.ok) {
-    console.log(`${RD}✗ Verifier Gate REJECTED: Syntax error in ${toolName}${R}`);
-    return { ok: false, error: syntaxCheck.out };
+  // 2. PRE-APPLY VERIFIER GATE: syntax check before accepting (direct
+  // spawn of this Node — no shell quoting, works on every platform).
+  const syntax = spawnSync(process.execPath, ['--check', toolFile], { encoding: 'utf8', timeout: 30000 });
+  if (syntax.error || syntax.status !== 0) {
+    const out = String(syntax.stderr || syntax.stdout || syntax.error?.message || 'syntax check failed').trim();
+    console.log(`${RD}✗ Verifier Gate REJECTED: Syntax error in ${name}${R}`);
+    return { ok: false, error: out, path: toolFile };
   }
 
-  // 3. Hot-load into brain memory
-  brain.evolvedTools[toolName] = { path: toolFile, description, createdAt: new Date().toISOString() };
-  memWrite(`evolved_tool_${toolName}`, { path: toolFile, description });
+  // 3. Hot-load for REAL: import the module and register its callable
+  // export so the very next turn can invoke it by name.
+  let fn = null;
+  try {
+    const mod = await import(`${pathToFileURL(toolFile).href}?v=${Date.now()}`);
+    fn = (typeof mod[name] === 'function' ? mod[name] : null) || (typeof mod.default === 'function' ? mod.default : null);
+  } catch (e) {
+    return { ok: false, error: `Tool syntax passed but loading failed: ${e?.message || String(e)}`, path: toolFile };
+  }
+  if (!fn) {
+    return { ok: false, error: `Tool file for "${name}" exports no callable function named ${name} or a default export.`, path: toolFile };
+  }
+  brain.evolvedTools[name] = { path: toolFile, description, createdAt: new Date().toISOString(), fn };
+  memWrite(`evolved_tool_${name}`, { path: toolFile, description });
 
-  // 4. Sync to phone so Nova has it too
-  exec(`"${ADB}" shell mkdir -p /sdcard/Nova/evolved_tools 2>nul`);
-  exec(`"${ADB}" push "${toolFile}" /sdcard/Nova/evolved_tools/${toolName}.mjs 2>nul`);
+  // 4. Best-effort sync to phone so Nova has it too (silent if no ADB).
+  const devNull = process.platform === 'win32' ? 'nul' : '/dev/null';
+  try {
+    exec(`"${ADB}" shell mkdir -p /sdcard/Nova/evolved_tools 2>${devNull}`);
+    exec(`"${ADB}" push "${toolFile}" /sdcard/Nova/evolved_tools/${name}.mjs 2>${devNull}`);
+  } catch {}
 
-  console.log(`${GR}✓ Tool "${toolName}" verified, hot-loaded, and synced to Nova on phone!${R}\n`);
-  return { ok: true, path: toolFile };
+  console.log(`${GR}✓ Tool "${name}" created, verified, and callable now.${R}\n`);
+  return { ok: true, path: toolFile, output: `Created and verified tool "${name}"${description ? ` — ${description}` : ''}. It is callable now in this session as tool "${name}".` };
+}
+
+/** Call a hot-loaded evolved tool by name; undefined when none registered. */
+export async function callEvolvedTool(name, act) {
+  const entry = brain.evolvedTools[String(name || '')];
+  if (!entry?.fn) return undefined;
+  try {
+    const out = await entry.fn(act);
+    if (typeof out === 'string') return { ok: true, output: out };
+    if (out && typeof out === 'object') return out.ok === undefined ? { ok: true, ...out } : out;
+    return { ok: true, output: String(out ?? '') };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
 }
 
 // Self-inspection: Sister reads her own code and identifies improvements
