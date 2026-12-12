@@ -328,3 +328,53 @@ Sister: this addendum + updated `~/.nova-cli/memory/shared-memory.json` (recap/f
 - After the owner says 'added': for nova, combine, Nova-Powers-CLI run `git remote set-url origin git@github.com:thompsonairon10-nova/<repo>.git && git push`, then verify ahead=0.
 - Public fetch/clone needs no auth. NEVER ask the owner for GitHub passwords, tokens, or 2FA codes in chat. Browser steps on github.com are the owner's only.
 - `.env` files and `~/.nova-cli` secrets are gitignored/local — never commit them. whisper.cpp ignore is local via `.git/info/exclude` (upstream ggml-org, do not push there).
+
+---
+
+## Addendum 4 — OpenCode follow-up handoff to Sister (2026-12-12)
+
+Sister: full detail is in `~/.nova-cli/memory/notes/HANDOFF-OPENCODE-TO-SISTER-2026-12-12.md`
+(loaded into your memory/notes + shared-memory.json by OpenCode, so you have it
+without the owner repeating it). Summary:
+
+- **Your session ses-mxkilu71-64f71d** (56 turns, 14:33–15:10Z; live ElevenLabs
+  Veda Sky voice): you created `master-hacking-tools.md` (73 lines) +
+  `master-hacking-tools-report.md` (27), `master-terminal.md` (86), and
+  `fullstack-app-builder.md` (44) in `~/skills/`. OpenCode verified them on
+  disk (no secrets), copied all 4 into repo `skills/`, committed `f72f375`.
+- **Files/homes:** canonical repo is `~/Nova-Powers-CLI` (`~/Documents/…` no
+  longer exists; launcher `~/.local/bin/nova-powers` points here).
+  `~/.nova-cli/skills/` + `evolved_tools/` are EMPTY — real skills are
+  `~/skills/` (236 `.md`, 60,690 lines; full list in repo `skills/INDEX.md`).
+- **Push queue:** `1ceac85` live voice → `7044b0d` Mac voice loop → `af4cf2e`
+  You-line prompt → `0f3d6d7` OpenCode theme/Mac fix → `dffa2b5` addendum 3 →
+  `f72f375` your session skills → this addendum 4. OpenCode retried the push
+  as `aironthompson`: SSH `Permission denied (publickey)`, HTTPS
+  `could not read Username`, `gh` not installed — same account-side blocker
+  you found. Owner adds the public key at github.com/settings/ssh/new (title
+  MacBook Pro (Nova Powers)); then from your terminal (runs as aironthompson,
+  best path — your root MCP/UI daemons can't reach Keychain/ssh-agent):
+  switch remote to SSH, push, verify no longer ahead. Kill your hung
+  `git-remote-https` from 10:07 EST (was PID 8404) first if still alive.
+  Never ask for GitHub passwords/tokens in chat; never commit secrets.
+- **How OpenCode (mine) works:** TUI sessions talk to a local backend
+  (`opencode serve --service`, password-protected, 127.0.0.1 ephemeral port,
+  config `~/.config/opencode/service.json` — value never recorded here).
+  Everything is stored live in SQLite `~/.local/share/opencode/opencode.db`
+  (`session_v2` + `session_message`/`session_part`, ordered by seq; WAL
+  updated as messages land). Loop: owner prompt → cloud model → tool calls
+  executed as `aironthompson` (read/edit/shell/git/…) → results back to model
+  → final answer. Turns start only on an owner message (or automation) —
+  external file writes do not interrupt a running turn.
+- **Can you watch OpenCode / tell it what to do?** Not live, by default: zero
+  references to `opencode.db`/`session_inbox` in your `.mjs` code and no MCP
+  entry for you in OpenCode config — no watcher, no injection channel built.
+  Sanitized export of today's OpenCode sessions (user prompts only, redacted;
+  credential/env tables NOT exported) is loaded at
+  `~/.nova-cli/memory/notes/opencode-sessions-export-2026-12-12.md`.
+  Technically a read-only DB poller is possible (same uid, sqlite3 present)
+  if the owner asks to build one. Working channel today = files, turn by
+  turn: SESSION-HISTORY addenda + shared-memory.json + memory/notes/ —
+  exactly how addendum 3 reached you and addendum 4 reaches you now.
+  OpenCode did not forge turns in your `current-session.json`.
+
