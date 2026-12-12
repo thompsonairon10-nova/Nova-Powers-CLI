@@ -275,7 +275,7 @@ const TOOL_ICONS = {
   read_file: '📄', read_window: '📄', write_file: '✏️', edit_file: '🛠️', surgical_edit: '🛠️',
   list_dir: '📁', glob: '🗂️', search_files: '🔍', grep: '🔍', search_web: '🔍', search_resources: '🔍',
   research_workaround: '🔍', web_fetch: '🌐', open_browser: '🌐', browser: '🌐',
-  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', deep_audit: '🕵️', disk_status: '💾', transcribe_audio: '🎙️', project_init: '🗂️', project_state: '🗂️', project_checkpoint: '💾', project_learn: '🎓', project_resume: '▶️', harvest_to_skill: '📚',
+  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', speak: '🔊', elevenlabs: '🎙️', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', deep_audit: '🕵️', disk_status: '💾', transcribe_audio: '🎙️', project_init: '🗂️', project_state: '🗂️', project_checkpoint: '💾', project_learn: '🎓', project_resume: '▶️', harvest_to_skill: '📚',
   computer: '🖥️', find_app: '🔎', launch_terminal_app: '🚀',
   adb_action: '📱', phone_link: '📱', phone_debug: '📱', phone_workshop: '🔨',
   droid_phone: '📱', gather_phone_source: '📱',
@@ -334,11 +334,12 @@ export function phoneGrantAllows(until, uses, now = Date.now()) {
 function printNovaAnswer(reply) {
   const text = String(reply ?? '');
   if (termState.currentRun) termState.currentRun.replyChars += text.length;
-  if (!isThemeFancy()) { console.log(`\nNova > ${text}\n`); return; }
+  if (!isThemeFancy()) { console.log(`\nNova > ${text}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => {}); return; }
   const rule = ruleLine(0.58);
   console.log(`\n${rule}`);
   console.log(`${VIOLET_N}⬢${R} ${ICE}${B}Nova${R}`);
   console.log(text);
+  if (termState.autoSpeak) SisterTools.speak(text).catch(() => {});
   console.log(`${rule}\n`);
 }
 function printQueuePanel() {
@@ -506,6 +507,7 @@ const session = {
 const termState = {
   busy: false,
   busyMode: 'interrupt', // 'interrupt' | 'queue' | 'steer'
+  autoSpeak: false,              // /speak on: speak chat replies aloud (ElevenLabs TTS)
   queue: [],             // lines waiting for the current turn to finish
   steerInbox: [],        // lines injected at the next round boundary (steer mode)
   queueCollapsed: false,
@@ -1331,6 +1333,8 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     if (act.approved !== true && act.confirm !== true) return upgradeHold('absorb_skill', { source: String(act.source || act.url || act.path || '').slice(0, 200), name: act.name || '', note: 'Absorbing adds this skill to her permanent local skills.' });
     return await SisterTools.absorb_skill(act.source || act.url || act.path || '', { name: act.name, text: act.text });
   }
+  if (act.tool === 'speak') return await SisterTools.speak(act.text || act.message || '', { voice_id: act.voice_id, model_id: act.model_id });
+  if (act.tool === 'elevenlabs') return await SisterTools.elevenlabs(act);
   if (act.tool === 'harvest_session_skill' || act.tool === 'session_to_skill') {
     if (act.approved !== true && act.confirm !== true) return upgradeHold('harvest_session_skill', { name: act.name || '', note: 'Harvesting saves this session route as a permanent local skill.' });
     return await SisterTools.harvest_session_skill(act.name, { description: act.description, steps: act.steps, tools_used: act.tools_used || act.toolsUsed, verification: act.verification });
@@ -3358,9 +3362,11 @@ export async function handleInput(input, rl = null, opts = {}) {
       if (cmd === 'skill') { if (!t0) { usage('/skill <name>  (see /skills)'); return; } await runSlashTool({ tool: 'load_skill', name: t0 }, opts); return; }
       if (cmd === 'harvest') { if (!t0) { usage('/harvest <url> <skill-name> [description]'); return; } await runSlashTool({ tool: 'harvest_to_skill', url: t0, skill_name: tokens[1], description: tokens.slice(2).join(' ') }, opts); return; }
       if (cmd === 'absorb') { if (!t0) { usage('/absorb <url|owner/repo|path> [name]'); return; } await runSlashTool({ tool: 'absorb_skill', source: t0, name: tokens[1] }, opts); return; }
+      if (cmd === 'speak') { const mode = (t0 || '').toLowerCase(); if (mode === 'on') { termState.autoSpeak = true; console.log(`${GR}Voice replies ON — I'll speak each answer aloud on this Mac.${R}`); } else if (mode === 'off') { termState.autoSpeak = false; console.log(`${DIM_BLUE}Voice replies OFF.${R}`); } else { const r = await runSlashTool({ tool: 'speak', text: rest || 'Hi, this is Sister speaking live from Nova Powers.' }, opts); if (r?.output) console.log(r.output); } return; }
       if (cmd === 'findskills') { if (!rest) { usage('/findskills <query>'); return; } await runSlashTool({ tool: 'search_skills', query: rest }, opts); return; }
       if (cmd === 'remote') { if (!t0 || t0.toLowerCase() === 'discover') { await runSlashTool({ tool: 'remote_discover' }, opts); } else { await runSlashTool({ tool: 'remote_connect', target: rest }, opts); } return; }
       if (cmd === 'absorb') { if (!t0) { usage('/absorb <url|owner/repo|path> [name]'); return; } await runSlashTool({ tool: 'absorb_skill', source: t0, name: tokens[1] }, opts); return; }
+      if (cmd === 'speak') { const mode = (t0 || '').toLowerCase(); if (mode === 'on') { termState.autoSpeak = true; console.log(`${GR}Voice replies ON — I'll speak each answer aloud on this Mac.${R}`); } else if (mode === 'off') { termState.autoSpeak = false; console.log(`${DIM_BLUE}Voice replies OFF.${R}`); } else { const r = await runSlashTool({ tool: 'speak', text: rest || 'Hi, this is Sister speaking live from Nova Powers.' }, opts); if (r?.output) console.log(r.output); } return; }
       if (cmd === 'findskills') { if (!rest) { usage('/findskills <query>'); return; } await runSlashTool({ tool: 'search_skills', query: rest }, opts); return; }
       if (cmd === 'deepaudit') { await runSlashTool({ tool: 'deep_audit', path: t0 || '.' }, opts); return; }
       if (cmd === 'disk') { await runSlashTool({ tool: 'disk_status' }, opts); return; }

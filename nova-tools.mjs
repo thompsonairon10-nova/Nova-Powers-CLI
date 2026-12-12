@@ -209,6 +209,21 @@ function dirSizeBytes(root, maxFiles = 20000) {
   return { bytes, files };
 }
 
+function _elevenKey() {
+  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
+  for (const p of [join(homedir(), 'nova', '.env'), join(dirname(fileURLToPath(import.meta.url)), '.env')]) {
+    try {
+      const l = readFileSync(p, 'utf8').split(/\r?\n/).find(x => x.startsWith('ELEVENLABS_API_KEY='));
+      if (l) return l.split('=', 1)[1].trim().replace(/^["']|["']$/g, '');
+    } catch {}
+  }
+  return '';
+}
+function _elevenVoiceId(opts = {}) {
+  if (opts.voice_id) return String(opts.voice_id);
+  try { return JSON.parse(readFileSync(join(homedir(), 'nova', 'elevenlabs-live-voice.json'), 'utf8')).voice_id || ''; } catch { return ''; }
+}
+
 export const SisterTools = {
   // find_app — locate a program on this PC by name: PATH first, then the
   // per-user install roots for that app name, then shortcuts. Bounded walks.
@@ -1024,6 +1039,88 @@ export const SisterTools = {
     } catch (e) {
       return { ok: false, error: e.message };
     }
+  },
+
+  // 9d. speak — ElevenLabs TTS aloud on this Mac (afplay, detached)
+  async speak(text, opts = {}) {
+    try {
+      const sayText = String(text || '').trim();
+      if (!sayText) return { ok: false, error: 'speak needs text.' };
+      if (sayText.length > 2000) return { ok: false, error: 'speak text too long (max 2000 chars).' };
+      const key = _elevenKey();
+      if (!key) return { ok: false, error: 'No ElevenLabs API key found (env, ~/nova/.env, or Nova-Powers .env).' };
+      const voiceId = _elevenVoiceId(opts) || 'ufIE5LzEQaxC6o6nZyLw';
+      const model = String(opts.model_id || 'eleven_flash_v2');
+      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'Accept': 'audio/mpeg', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: sayText, model_id: model, voice_settings: { stability: 0.5, similarity_boost: 0.8 } }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => null);
+        return { ok: false, error: `ElevenLabs TTS HTTP ${res.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+      }
+      const audio = Buffer.from(await res.arrayBuffer());
+      const outPath = String(opts.out || '/tmp/nova-speak.mp3');
+      writeFileSync(outPath, audio);
+      const player = spawn('afplay', [outPath], { detached: true, stdio: 'ignore' });
+      player.unref();
+      return { ok: true, output: `Spoke aloud (${audio.length} bytes, ${model}) via afplay: ${outPath}`, bytes: audio.length, path: outPath };
+    } catch (e) { return { ok: false, error: e.message }; }
+  },
+
+  // 9e. elevenlabs — Conversational AI agents: signed_url | list_agents | create_agent
+  async elevenlabs(opts = {}) {
+    try {
+      const key = _elevenKey();
+      if (!key) return { ok: false, error: 'No ElevenLabs API key found (env, ~/nova/.env, or Nova-Powers .env).' };
+      const action = String(opts.action || 'signed_url').toLowerCase();
+      const headers = { 'xi-api-key': key, 'Accept': 'application/json' };
+      if (action === 'signed_url') {
+        let agentId = String(opts.agent_id || '').trim();
+        if (!agentId) {
+          try { agentId = JSON.parse(readFileSync(join(homedir(), 'nova', 'elevenlabs-live-voice.json'), 'utf8')).agent_id || ''; } catch {}
+        }
+        if (!agentId) return { ok: false, error: 'agent_id required (or set in ~/nova/elevenlabs-live-voice.json).' };
+        const r = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, { headers, signal: AbortSignal.timeout(30000) });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !b?.signed_url) return { ok: false, error: `signed-url HTTP ${r.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+        return { ok: true, signedUrl: b.signed_url, agent_id: agentId, output: `Signed URL minted for ${agentId} (short-lived; keep server-side, never expose the API key to clients).` };
+      }
+      if (action === 'list_agents') {
+        const r = await fetch('https://api.elevenlabs.io/v1/convai/agents?page_size=20', { headers, signal: AbortSignal.timeout(30000) });
+        const b = await r.json().catch(() => null);
+        if (!r.ok) return { ok: false, error: `list_agents HTTP ${r.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+        const list = (b?.agents || []).map(a => ({ agent_id: a.agent_id || a.id || '', name: a.name || '' }));
+        return { ok: true, agents: list, output: `${list.length} agent(s): ` + list.map(a => `${a.name || '(unnamed)'} ${a.agent_id}`).join(' · ') };
+      }
+      if (action === 'create_agent') {
+        const voiceId = _elevenVoiceId(opts) || 'ufIE5LzEQaxC6o6nZyLw';
+        const payload = {
+          name: String(opts.name || 'Nova Live Voice'),
+          conversation_config: {
+            agent: {
+              first_message: String(opts.first_message || 'Hi, this is Nova speaking live. How can I help?'),
+              language: String(opts.language || 'en'),
+              prompt: { prompt: String(opts.prompt || 'You are a helpful live voice assistant. Be concise and friendly.'), llm: String(opts.llm || 'gemini-3.5-flash'), temperature: 0.7 },
+            },
+            tts: { voice_id: voiceId, model_id: String(opts.model_id || 'eleven_flash_v2') },
+          },
+        };
+        const r = await fetch('https://api.elevenlabs.io/v1/convai/agents/create', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(30000),
+        });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !(b?.agent_id || b?.id)) return { ok: false, error: `create_agent HTTP ${r.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+        const agentId = b.agent_id || b.id;
+        return { ok: true, agent_id: agentId, output: `Agent created: ${agentId} — talk: https://elevenlabs.io/app/talk-to?agent_id=${agentId} — edit: https://elevenlabs.io/app/agents/agents/${agentId}` };
+      }
+      return { ok: false, error: `Unknown elevenlabs action "${action}" (signed_url | list_agents | create_agent).` };
+    } catch (e) { return { ok: false, error: e.message }; }
   },
 
   // 9c. harvest_session_skill — turn the route just taken in this session
