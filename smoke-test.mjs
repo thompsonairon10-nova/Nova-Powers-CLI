@@ -107,13 +107,12 @@ try {
     if (process.platform === 'win32') assert.equal(sh, 'powershell.exe');
     else assert.notEqual(sh, 'powershell.exe');
   });
-  check('god mode is env opt-in and off by default', () => {
-    delete process.env.NOVA_GOD_MODE;
+  check('god mode is opt-in (env or config), explicit env 0 overrides off', () => {
+    process.env.NOVA_GOD_MODE = '0';
     assert.equal(isGodMode(), false);
     process.env.NOVA_GOD_MODE = '1';
     assert.equal(isGodMode(), true);
     delete process.env.NOVA_GOD_MODE;
-    assert.equal(isGodMode(), false);
   });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {

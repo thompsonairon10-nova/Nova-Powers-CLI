@@ -19,13 +19,19 @@ export function defaultShell() {
   return process.env.SHELL || '/bin/sh';
 }
 
-// God mode (opt-in, local owner only): NOVA_GOD_MODE=1 lets this PC's own
-// operator bypass the MCP approved:true gate and the dangerous-git block.
-// Signing-key transfer blocks, secret redaction, and the read-only MCP
-// token limit still apply in god mode.
+// God mode (opt-in, local owner only): lets this PC's own operator bypass
+// the MCP approved:true gate and the dangerous-git block. Enabled by
+// NOVA_GOD_MODE=1 env, or "GodMode": true in ~/.nova-cli/config.json;
+// NOVA_GOD_MODE=0/false/no explicitly turns it off. Signing-key transfer
+// blocks, secret redaction, and the read-only MCP token limit still apply.
 export function isGodMode() {
   const v = String(process.env.NOVA_GOD_MODE || '').toLowerCase();
-  return v === '1' || v === 'true' || v === 'yes';
+  if (v) return v === '1' || v === 'true' || v === 'yes';
+  try {
+    const c = JSON.parse(readFileSync(join(homedir(), '.nova-cli', 'config.json'), 'utf8'));
+    if (c.GodMode === true) return true;
+  } catch {}
+  return false;
 }
 const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 

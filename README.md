@@ -36,11 +36,16 @@ provider/model selection only.
 
 ### God mode (opt-in, local owner only)
 
-Set `NOVA_GOD_MODE=1` in the environment of the terminal/MCP process. God mode
-bypasses the MCP `approved:true` gate (full-token callers) and the dangerous-git
-block, and shows as `GOD_MODE=on` in `--status` / `godMode:true` in MCP status.
-It does **not** bypass the signing-key transfer block, secret redaction, or the
-read-only MCP token's read-only limit — those stay on in every mode.
+Set `NOVA_GOD_MODE=1` in the environment of the terminal/MCP process, or
+`"GodMode": true` in `~/.nova-cli/config.json` (`NOVA_GOD_MODE=0` explicitly
+turns it off). God mode bypasses the MCP `approved:true` gate (full-token
+callers) and the dangerous-git block, and shows as `GOD_MODE=on` in
+`--status` / `godMode:true` in MCP status. It does **not** bypass the
+signing-key transfer block, secret redaction, or the read-only MCP token's
+read-only limit — those stay on in every mode.
+
+Reasoning effort defaults to `low` unless `"Level": "high"` (or `medium`) is
+set in `~/.nova-cli/config.json`; `--level`/`/level` override per session.
 
 ```powershell
 # Terminal (agent + conversation)

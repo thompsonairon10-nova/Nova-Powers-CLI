@@ -419,7 +419,7 @@ const session = {
   model: '',       // generic session override (active provider)
   localModel: '',  // session override for local provider
   orModel: '',     // session override for OpenRouter provider
-  level: 'low',
+  level: ['low', 'medium', 'high'].includes(String(cfg.Level || '').toLowerCase()) ? String(cfg.Level).toLowerCase() : 'low',
   provider: '',
   apiBaseOverride: '', // runtime-only, never persisted
   apiKeyOverride: '',  // runtime-only, never persisted
