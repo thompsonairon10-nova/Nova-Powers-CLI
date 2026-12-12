@@ -273,8 +273,13 @@ async function step(page, s) {
       return `reloaded ${page.url()}`;
     case 'url':
       return page.url();
+    case 'clear-cache': case 'clearCache': {
+      await page.context().clearCookies().catch(() => {});
+      await page.evaluate(() => { try { localStorage.clear(); } catch {} try { sessionStorage.clear(); } catch {} }).catch(() => {});
+      return 'cache cleared';
+    }
     default:
-      throw new Error(`Unknown step "${s.do}". Use goto, click, fill, press, wait, text, title, screenshot, evaluate, select, check, hover, scroll, back, reload, url.`);
+      throw new Error(`Unknown step "${s.do}". Use goto, click, fill, press, wait, text, title, screenshot, evaluate, select, check, hover, scroll, back, reload, url, clear-cache.`);
   }
 }
 
@@ -440,6 +445,17 @@ export const SisterBrowser = {
   async fill(target, value) {
     try { const st = await ensure(); await locator(st.page, target).fill(String(value)); return { ok: true, output: `Filled ${target}` }; }
     catch (e) { return { ok: false, error: e.message }; }
+  },
+
+  /** Clear cookies + web storage and reload fresh (stale-cache/session walls). */
+  async clearCache() {
+    try {
+      const st = await ensure();
+      await st.context.clearCookies().catch(() => {});
+      await st.page.evaluate(() => { try { localStorage.clear(); } catch {} try { sessionStorage.clear(); } catch {} }).catch(() => {});
+      await st.page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      return { ok: true, output: 'Browser cache cleared (cookies + web storage) and page reloaded fresh.' };
+    } catch (e) { return { ok: false, error: e.message }; }
   },
 
   async press(key = 'Enter') {

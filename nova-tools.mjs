@@ -1,7 +1,7 @@
 /**
  * Local tools and skills available to Sister without an external agent host.
  */
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, statfsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve, relative } from 'node:path';
 import { exec, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -154,6 +154,51 @@ export function parseAdbDevices(text) {
     .map(l => l.trim()).filter(Boolean)
     .map(l => { const [serial, state] = l.split(/\s+/); return { serial: serial || '', state: state || '' }; })
     .filter(d => d.serial);
+}
+
+/** Prune oldest files in a directory beyond count/size caps (disk guard). */
+export function pruneOldestFiles(dir, { keep = 100, maxBytes = 50 * 1024 * 1024 } = {}) {
+  let removed = 0;
+  let freed = 0;
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true })
+      .filter(e => e.isFile())
+      .map(e => {
+        const p = join(dir, e.name);
+        try { const st = statSync(p); return { path: p, bytes: st.size, mtime: st.mtimeMs }; }
+        catch { return null; }
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.mtime - b.mtime);
+    let total = entries.reduce((n, e) => n + e.bytes, 0);
+    while (entries.length > keep || total > maxBytes) {
+      const victim = entries.shift();
+      if (!victim) break;
+      try { rmSync(victim.path); removed++; freed += victim.bytes; total -= victim.bytes; } catch { break; }
+    }
+  } catch {}
+  return { removed, freedBytes: freed };
+}
+
+function dirSizeBytes(root, maxFiles = 20000) {
+  let bytes = 0;
+  let files = 0;
+  const stack = [root];
+  while (stack.length && files < maxFiles) {
+    const dir = stack.pop();
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) stack.push(p);
+      else if (e.isFile()) {
+        files++;
+        try { bytes += statSync(p).size; } catch {}
+        if (files >= maxFiles) break;
+      }
+    }
+  }
+  return { bytes, files };
 }
 
 export const SisterTools = {
@@ -352,6 +397,7 @@ export const SisterTools = {
     const body = [`$ ${cmd}`, `cwd: ${r.cwd||''}`, `exit: ${r.exitCode}`, `durationMs: ${r.durationMs}`, `timedOut: ${r.timedOut}`, '', '--- STDOUT ---', r.stdout||'', '', '--- STDERR ---', r.stderr||'', '', '--- OUTPUT ---', r.output||''].join('\n');
     const redacted = this._redact(body);
     try { writeFileSync(logPath, redacted, 'utf8'); } catch {}
+    try { pruneOldestFiles(logDir, { keep: 100, maxBytes: 50 * 1024 * 1024 }); } catch {}
     const locations = this.parse_error_locations(r.output || ((r.stderr||'') + '\n' + (r.stdout||'')));
     return { ...r, output: this._redact(r.output||''), stdout: this._redact(r.stdout||''), stderr: this._redact(r.stderr||''), logPath, locations, hint: r.ok ? 'Command succeeded.' : 'Command failed. Inspect locations/log, fix, then rerun/verify.' };
   },
@@ -691,8 +737,14 @@ export const SisterTools = {
     try {
       const target = String(url || '').trim();
       if (!/^https?:\/\//i.test(target)) return { ok: false, error: 'web_fetch requires an http(s) URL.' };
-      const res = await fetch(target, {
-        headers: { 'user-agent': 'nova-powers/1.0' },
+      const fetchUrl = opts.noCache === true && !/[?&](_|cb|t)=/.test(target)
+        ? `${target}${target.includes('?') ? '&' : '?'}_nova_nocache=${Date.now()}`
+        : target;
+      const res = await fetch(fetchUrl, {
+        headers: {
+          'user-agent': 'nova-powers/1.0',
+          ...(opts.noCache === true ? { 'cache-control': 'no-cache', pragma: 'no-cache' } : {}),
+        },
         signal: AbortSignal.timeout(Number(opts.timeout || 15000)),
         redirect: 'follow',
       });
@@ -1190,5 +1242,244 @@ export const SisterTools = {
       return { ok: true, kind: 'ssh', host: spec, output: `SSH connected to ${spec} (key/agent auth verified).` };
     }
     return { ok: false, kind: 'ssh', host: spec, error: String(r.stderr || r.error || 'ssh failed').slice(0, 300) };
+  },
+
+  // 9g. deep_audit — scan a whole tree (default: cwd/repo) for folders,
+  //     gaps (broken imports, TODOs, duplicate basenames, empty files),
+  //     security/API surface (secret patterns reported masked-only, env
+  //     files, world-writable files, route inventory, listeners) and
+  //     config gaps in ~/.nova-cli/config.json. Read-only.
+  async deep_audit(opts = {}) {
+    try {
+      const root = resolve(typeof opts === 'string' ? opts : (opts.path || opts.root || opts.cwd || '.'));
+      const maxFiles = Math.min(20000, Math.max(100, Number(opts.maxFiles || 8000) || 8000));
+      const SKIP_DIRS = new Set(['.git', 'node_modules', '__pycache__', 'dist', 'build-out', '.next']);
+      const BIN_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.ico', '.zip', '.gz', '.tgz', '.woff', '.woff2', '.ttf', '.class', '.jar', '.aar', '.apk', '.so', '.dylib', '.mp3', '.mp4', '.mov']);
+      const TEXT_EXT = new Set(['.mjs', '.js', '.json', '.md', '.txt', '.sh', '.ps1', '.cmd', '.kt', '.java', '.py', '.html', '.yml', '.yaml', '.toml', '.xml']);
+      const files = [];
+      const inaccessible = [];
+      const hiddenFolders = [];
+      const stack = [root];
+      while (stack.length && files.length < maxFiles) {
+        const dir = stack.pop();
+        let entries = [];
+        try { entries = readdirSync(dir, { withFileTypes: true }); } catch (e) {
+          if (inaccessible.length < 25) inaccessible.push({ path: dir, error: String(e?.code || e?.message || 'unreadable') });
+          continue;
+        }
+        for (const e of entries) {
+          if (e.isDirectory()) {
+            if (e.name.startsWith('.') && e.name !== '.git' && hiddenFolders.length < 20) hiddenFolders.push(join(dir, e.name));
+            if (!SKIP_DIRS.has(e.name)) stack.push(join(dir, e.name));
+          } else if (e.isFile()) {
+            files.push(join(dir, e.name));
+            if (files.length >= maxFiles) break;
+          }
+        }
+      }
+      const byExt = {};
+      const sized = [];
+      const envFiles = [];
+      const worldWritable = [];
+      const emptyFiles = [];
+      const basenames = new Map();
+      for (const f of files) {
+        const ext = f.slice(f.lastIndexOf('.')).toLowerCase();
+        byExt[ext] = (byExt[ext] || 0) + 1;
+        const base = f.split(/[\\/]/).pop();
+        if (!basenames.has(base)) basenames.set(base, []);
+        basenames.get(base).push(f);
+        try {
+          const st = statSync(f);
+          sized.push({ path: f, bytes: st.size });
+          if (st.size === 0) emptyFiles.push(f);
+          if ((st.mode & 0o002) !== 0) worldWritable.push(f);
+        } catch {}
+        if (base === '.env' || base.startsWith('.env.')) envFiles.push(f);
+      }
+      sized.sort((a, b) => b.bytes - a.bytes);
+      const duplicateBasenames = [...basenames.entries()]
+        .filter(([, ps]) => ps.length > 1 && /\.(mjs|js|kt|java|py|sh|ps1)$/i.test(ps[0]))
+        .slice(0, 20)
+        .map(([name, ps]) => ({ name, paths: ps.map(p => p.replace(root, '.')).slice(0, 4) }));
+      const brokenImports = [];
+      const todos = [];
+      const secrets = [];
+      const apiRoutes = {};
+      const SECRET_PATTERNS = [
+        ['openrouter-key', /sk-or-v1-[0-9a-f]{64}/g],
+        ['github-token', /ghp_[A-Za-z0-9]{20,}/g],
+        ['aws-access-key', /AKIA[0-9A-Z]{16}/g],
+        ['private-key-block', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g],
+      ];
+      const GENERIC_SECRET = /(?:api[_-]?key|secret|password|token)\s*[:=]\s*["'][^"']{8,}["']/gi;
+      for (const f of files) {
+        const ext = f.slice(f.lastIndexOf('.')).toLowerCase();
+        const base = f.split(/[\\/]/).pop();
+        const isText = TEXT_EXT.has(ext) || base === '.env' || base.startsWith('.env.');
+        if (!isText) continue;
+        let text = '';
+        try {
+          if (statSync(f).size > 2_000_000) continue;
+          text = readFileSync(f, 'utf8');
+        } catch { continue; }
+        const rel = f.replace(root, '.');
+        if (ext === '.mjs' || ext === '.js') {
+          for (const m of text.matchAll(/^\s*(?:import\s+(?:[^'\n]*?\sfrom\s+)?|export\s+[^'\n]*from\s+)['"](\.[^'"]+)['"]/gm)) {
+            const spec = m[1];
+            if (!/\.(mjs|cjs|js)$/.test(spec)) continue;
+            if (!existsSync(resolve(dirname(f), spec))) brokenImports.push({ file: rel, spec });
+          }
+          const routes = new Set();
+          for (const m of text.matchAll(/(?:path ===|pathname ===|url\.pathname ===)\s*'([^']+)'/g)) routes.add(m[1]);
+          for (const m of text.matchAll(/app\.(?:get|post|put|delete)\(\s*'([^']+)'/g)) routes.add(m[1]);
+          if (routes.size) apiRoutes[rel] = [...routes].slice(0, 30);
+          if (/\.listen\(/.test(text)) {
+            const bind = text.match(/\.listen\([^)]*\)/)?.[0] || '';
+            if (/0\.0\.0\.0/.test(bind)) (apiRoutes.__listeners0_0_0_0 ||= []).push(rel);
+          }
+        }
+        let todoCount = 0;
+        for (const line of text.split(/\r?\n/)) if (/\b(TODO|FIXME|XXX)\b/.test(line)) todoCount++;
+        if (todoCount) todos.push({ file: rel, count: todoCount });
+        for (const [type, rx] of SECRET_PATTERNS) {
+          for (const m of text.matchAll(rx)) {
+            secrets.push({ file: rel, type, tail: String(m[0]).slice(-4) });
+            if (secrets.length >= 25) break;
+          }
+          if (secrets.length >= 25) break;
+        }
+        if (/\.(json|md|txt|yml|yaml|toml)$/i.test(f) || base.startsWith('.env')) {
+          for (const m of text.matchAll(GENERIC_SECRET)) {
+            secrets.push({ file: rel, type: 'generic-assignment', tail: String(m[0]).slice(-4) });
+            if (secrets.length >= 25) break;
+          }
+        }
+      }
+      let registry = null;
+      try {
+        if (process.platform === 'win32') {
+          const countKeys = async (rootKey) => {
+            const r = await new Promise(res => {
+              try { execFile('reg', ['query', rootKey], { timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (e, stdout) => res({ ok: !e, stdout: String(stdout || '') })); }
+              catch { res({ ok: false, stdout: '' }); }
+            });
+            return r.ok ? r.stdout.split(/\r?\n/).filter(l => l.startsWith('HKEY_')).length : null;
+          };
+          registry = { kind: 'windows-registry', hkcuTopLevelKeys: await countKeys('HKCU'), hklmTopLevelKeys: await countKeys('HKLM') };
+        } else if (process.platform === 'darwin') {
+          const r = await new Promise(res => {
+            try { execFile('defaults', ['domains'], { timeout: 8000, windowsHide: true, maxBuffer: 1024 * 1024 }, (e, stdout) => res({ ok: !e, stdout: String(stdout || '') })); }
+            catch { res({ ok: false, stdout: '' }); }
+          });
+          registry = { kind: 'macos-defaults', domainCount: r.ok ? r.stdout.split(',').map(s => s.trim()).filter(Boolean).length : null };
+        } else {
+          registry = { kind: 'linux', note: 'no registry; config equivalents live under ~/.config and /etc' };
+        }
+      } catch {}
+      const config = { apiKeySet: false, modelOR: null, level: null, githubTokenSet: false };
+      const configGaps = [];
+      try {
+        const cj = JSON.parse(readFileSync(join(homedir(), '.nova-cli', 'config.json'), 'utf8'));
+        config.apiKeySet = !!cj.ApiKey;
+        config.modelOR = cj.ModelOR || null;
+        config.level = cj.Level || null;
+        config.githubTokenSet = !!cj.GitHubToken;
+        if (!config.apiKeySet) configGaps.push('ApiKey missing in ~/.nova-cli/config.json (LLM calls will fail)');
+        if (!config.modelOR) configGaps.push('ModelOR not set in config (code default applies)');
+        if (!config.githubTokenSet) configGaps.push('GitHubToken not set in config (GitHub API falls back to env/unauthenticated)');
+      } catch {
+        configGaps.push('~/.nova-cli/config.json missing or unreadable');
+      }
+      todos.sort((a, b) => b.count - a.count);
+      const report = {
+        ok: true,
+        root,
+        filesScanned: files.length,
+        byExtTop: Object.entries(byExt).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([ext, n]) => ({ ext, n })),
+        largest: sized.slice(0, 10).map(s => ({ path: s.path.replace(root, '.'), bytes: s.bytes })),
+        brokenImports: brokenImports.slice(0, 25),
+        todos: todos.slice(0, 20),
+        duplicateBasenames,
+        emptyFiles: emptyFiles.slice(0, 20),
+        envFiles,
+        worldWritable: worldWritable.slice(0, 20),
+        secrets: secrets.slice(0, 25),
+        apiRoutes,
+        inaccessible,
+        hiddenFolders,
+        registry,
+        config,
+        configGaps,
+      };
+      const lines = [
+        `Deep audit — ${root}`,
+        `Files scanned: ${files.length} | broken imports: ${brokenImports.length} | TODO/FIXME files: ${todos.length} | duplicate basenames: ${duplicateBasenames.length} | secret-pattern hits (masked): ${secrets.length} | env files: ${envFiles.length} | world-writable: ${worldWritable.length}`,
+        ...configGaps.map(g => `Config gap: ${g}`),
+        `Registry/defaults: ${registry ? (registry.kind === 'windows-registry' ? `HKCU ${registry.hkcuTopLevelKeys} top-level keys, HKLM ${registry.hklmTopLevelKeys}` : registry.kind === 'macos-defaults' ? `${registry.domainCount} defaults domains` : registry.kind) : 'unavailable'}`,
+        `Inaccessible folders: ${inaccessible.length}${inaccessible.length ? ` (e.g. ${inaccessible[0].path} — ${inaccessible[0].error})` : ''} | Hidden folders sampled: ${hiddenFolders.length}`,
+        ...(brokenImports.length ? [`Broken imports: ${brokenImports.slice(0, 5).map(b => `${b.file} -> ${b.spec}`).join('; ')}`] : []),
+        ...(secrets.length ? [`Secret-pattern hits (type @ file …tail): ${secrets.slice(0, 5).map(s => `${s.type} @ ${s.file} …${s.tail}`).join('; ')}`] : []),
+      ];
+      report.output = lines.join('\n');
+      return report;
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  // 9h. disk_status — free-space watchdog: volume headroom plus the real
+  //     disk consumers in her store, with prune-on-request for debug logs.
+  async disk_status(opts = {}) {
+    try {
+      const home = homedir();
+      let volume = {};
+      try {
+        const st = statfsSync(home);
+        const total = Number(st.blocks) * Number(st.bsize);
+        const free = Number(st.bavail) * Number(st.bsize);
+        volume = { totalBytes: total, freeBytes: free, freePct: total ? Math.round((free / total) * 1000) / 10 : null };
+      } catch (e) { volume.error = String(e?.message || e).slice(0, 200); }
+      const targets = [
+        ['nova-cli store', join(home, '.nova-cli')],
+        ['debug logs', join(home, '.nova-cli', 'debug-logs')],
+        ['self-heal snapshots', join(home, '.nova-cli', 'self-heal')],
+        ['media', join(home, '.nova-cli', 'media')],
+        ['browser downloads', join(home, 'nova-downloads')],
+        ['playwright cache (mac)', join(home, 'Library', 'Caches', 'ms-playwright')],
+        ['playwright cache (linux-style)', join(home, '.cache', 'ms-playwright')],
+        ['nova repo .git', join(home, 'nova', '.git')],
+        ['powers repo', join(home, 'Nova-Powers-CLI')],
+      ];
+      const dirs = [];
+      for (const [name, p] of targets) {
+        if (!existsSync(p)) continue;
+        const s = dirSizeBytes(p);
+        dirs.push({ name, path: p, bytes: s.bytes, files: s.files });
+      }
+      dirs.sort((a, b) => b.bytes - a.bytes);
+      let selfHealSnapshots = 0;
+      try { selfHealSnapshots = readdirSync(join(home, '.nova-cli', 'self-heal')).length; } catch {}
+      const warnings = [];
+      if (typeof volume.freePct === 'number') {
+        if (volume.freePct < 2 || volume.freeBytes < 1_000_000_000) warnings.push(`Disk critically low: ${volume.freePct}% free (${Math.round((volume.freeBytes || 0) / 1e9 * 10) / 10} GB). Clean caches/old logs before large downloads or builds.`);
+        else if (volume.freePct < 10 || volume.freeBytes < 5_000_000_000) warnings.push(`Disk space low: ${volume.freePct}% free. Prefer pruning caches/logs before large installs.`);
+      }
+      let pruned = null;
+      if (opts.prune === true) {
+        pruned = pruneOldestFiles(join(home, '.nova-cli', 'debug-logs'), { keep: 100, maxBytes: 50 * 1024 * 1024 });
+        if (pruned.removed) warnings.push(`Pruned ${pruned.removed} old debug log(s), freed ${pruned.freedBytes} bytes.`);
+      }
+      const fmtGB = n => `${Math.round((Number(n) || 0) / 1073741824 * 100) / 100} GB`;
+      const lines = [
+        `Disk status — free ${fmtGB(volume.freeBytes)} of ${fmtGB(volume.totalBytes)} (${volume.freePct ?? '?'}% free)`,
+        ...dirs.map(d => `${d.name}: ${fmtGB(d.bytes)} (${d.files} files) — ${d.path}`),
+        `Self-heal snapshots: ${selfHealSnapshots} item(s) (pruned to newest 10 per source file by self-heal itself)`,
+        ...warnings.map(w => `Warning: ${w}`),
+      ];
+      return { ok: true, volume, dirs, selfHealSnapshots, warnings, pruned, output: lines.join('\n') };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
   }
 };

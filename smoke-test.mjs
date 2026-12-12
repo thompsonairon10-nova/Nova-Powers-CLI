@@ -1,7 +1,7 @@
 // Offline smoke checks for Nova Powers. Run with: npm test
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, readdirSync, chmodSync, existsSync } from 'node:fs';
+import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 
 const temp = mkdtempSync(join(tmpdir(), 'nova-powers-smoke-'));
@@ -66,7 +66,7 @@ try {
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui/fancy-server.mjs'); });
-  const { SisterTools, defaultShell, isGodMode, resourceSearchPlan, parseSkillFrontmatter, skillSearchPlan, parseTailscaleStatus, parseAdbDevices } = await import('./nova-tools.mjs');
+  const { SisterTools, defaultShell, isGodMode, resourceSearchPlan, parseSkillFrontmatter, skillSearchPlan, parseTailscaleStatus, parseAdbDevices, pruneOldestFiles } = await import('./nova-tools.mjs');
   check('diagnostic parser extracts file, line, and column', () => {
     const locations = SisterTools.parse_error_locations('src\\app.ts:18:7: error TS1005');
     assert.equal(locations[0]?.file, 'src\\app.ts');
@@ -189,6 +189,55 @@ try {
     assert.match(SisterTools.load_skill('session-route-test').skill || '', /## Route/);
     const found = await SisterTools.search_skills('session route', { localOnly: true });
     assert.ok((found.results || []).some(r => r.name === 'session-route-test'), 'local search finds harvested skill');
+  });
+  await checkAsync('deep audit finds gaps/secrets/hidden/inaccessible + disk prune', async () => {
+    const tree = join(temp, 'audit-tree');
+    mkdirSync(join(tree, '.hidden-secret'), { recursive: true });
+    mkdirSync(join(tree, 'locked'), { recursive: true });
+    writeFileSync(join(tree, 'a.mjs'), "import './missing.mjs';\n// TODO fix this\n", 'utf8');
+    writeFileSync(join(tree, '.hidden-secret', 'note.txt'), 'hidden\n', 'utf8');
+    const fake = 'sk-or-v1-' + 'a'.repeat(64);
+    writeFileSync(join(tree, 'secret.txt'), `key=${fake}\n`, 'utf8');
+    writeFileSync(join(tree, '.env'), 'FOO=bar\n', 'utf8');
+    try { chmodSync(join(tree, 'locked'), 0o000); } catch {}
+    try {
+      const r = await SisterTools.deep_audit({ path: tree });
+      assert.equal(r.ok, true);
+      assert.ok((r.brokenImports || []).some(b => b.spec === './missing.mjs'));
+      assert.ok((r.todos || []).some(t => t.count >= 1));
+      assert.ok((r.secrets || []).some(s => s.type === 'openrouter-key' && s.tail === 'aaaa'));
+      assert.ok(!JSON.stringify(r).includes(fake), 'secret never printed in full');
+      assert.ok((r.hiddenFolders || []).some(p => p.includes('.hidden-secret')));
+      assert.ok((r.envFiles || []).some(p => p.endsWith('.env')));
+      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        assert.ok((r.inaccessible || []).some(p => String(p.path).includes('locked')), 'locked folder reported inaccessible');
+      }
+    } finally {
+      try { chmodSync(join(tree, 'locked'), 0o755); } catch {}
+    }
+    const pdir = join(temp, 'prune-dir');
+    mkdirSync(pdir, { recursive: true });
+    for (let i = 0; i < 5; i++) writeFileSync(join(pdir, `f${i}.txt`), 'x'.repeat(10), 'utf8');
+    const pruned = pruneOldestFiles(pdir, { keep: 2, maxBytes: 1024 * 1024 });
+    assert.equal(pruned.removed, 3);
+    assert.equal(readdirSync(pdir).length, 2);
+    const ds = await SisterTools.disk_status({});
+    assert.equal(typeof ds.volume.freeBytes, 'number');
+    assert.ok(Array.isArray(ds.dirs));
+  });
+  await checkAsync('self-upgrade approval holds (absorb/evolve/install/self-heal)', async () => {
+    const pw = await import('./nova-powers.mjs');
+    const noLlm = async () => { throw new Error('no llm needed'); };
+    const a1 = await pw.executeAction({ tool: 'absorb_skill', source: 'https://example.com/SKILL.md', name: 'approval-gate-test' }, noLlm);
+    assert.equal(a1.needsApproval, true);
+    assert.equal(a1.upgradeCard.kind, 'absorb_skill');
+    const a2 = await pw.executeAction({ tool: 'evolve_tool', name: 'approvalGateSentinelTool', code: 'export function approvalGateSentinelTool(){return 1;}' }, noLlm);
+    assert.equal(a2.needsApproval, true);
+    assert.equal(existsSync(join(homedir(), '.nova-cli', 'evolved_tools', 'approvalGateSentinelTool.mjs')), false);
+    const a3 = await pw.executeAction({ tool: 'self_heal', action: 'repair', file: 'nova-tools.mjs' }, noLlm);
+    assert.equal(a3.needsApproval, true);
+    const a4 = await pw.executeAction({ tool: 'install_repo', url: 'owner/repo' }, noLlm);
+    assert.equal(a4.needsApproval, true);
   });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {

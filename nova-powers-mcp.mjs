@@ -168,6 +168,8 @@ function mcpTools() {
     A('nova_powers_search_skills','Search skills/tools: local+GitHub+web (read-only)','Find an existing skill or tool for a project need across installed skills, GitHub, and the web; candidates carry an absorbSource for absorb_skill.',{ query:{type:'string'}, localOnly:{type:'boolean'} },['query']),
     A('nova_powers_remote_discover','Remote discovery (read-only)','Automatically discover everything remote-capable: Tailscale peers, ADB devices, local Nova services, and configured MCP endpoints.',{},[]),
     A('nova_powers_remote_connect','Remote connect & probe','Connect to a remote target (Tailscale host/DNS, ADB serial, SSH host, or URL) and prove it answers with a health/echo probe.',{ target:{type:'string'}, kind:{type:'string'} },['target'],{needsApproval:true}),
+    A('nova_powers_deep_audit','Deep audit: folders/gaps/security/API (read-only)','Scan a tree for broken imports, TODOs, duplicates, secret-pattern hits (masked), env files, listeners/routes, hidden/inaccessible folders, registry/defaults inventory, and config gaps.',{ path:{type:'string'} },[]),
+    A('nova_powers_disk_status','Disk status & guard (read-only)','Report free disk space and the big consumers in her store (debug logs, snapshots, media, browser caches, repos); prune:true prunes old debug logs.',{ prune:{type:'boolean'} },[]),
 
     // Code intelligence / self-heal / advanced
     A('nova_powers_verify_syntax','Verify syntax','Check JS/MJS syntax for a file.',{ path:{type:'string'} },['path'],{needsApproval:true}),
@@ -285,7 +287,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       'nova_powers_status','nova_powers_models','nova_powers_list_tools',
       'nova_powers_read_file','nova_powers_read_window','nova_powers_list_dir','nova_powers_glob','nova_powers_grep','nova_powers_parse_errors',
       'nova_powers_last_run','nova_powers_web_fetch','nova_powers_search_web','nova_powers_search_resources','nova_powers_research_workaround',
-      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
+      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_deep_audit','nova_powers_disk_status','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
     ]);
     const needsApproval = (name, a={}) => {
       if (readOnlyTools.has(name)) return false;
