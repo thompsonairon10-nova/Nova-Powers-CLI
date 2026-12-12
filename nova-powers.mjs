@@ -442,11 +442,19 @@ function wrapTextLine(line, width) {
   if (cur) out.push(cur);
   return out.length ? out : [''];
 }
-function normalPromptStr() { return isThemeFancy() ? `${GR}${B}You ›${R} ` : 'You › '; }
+function normalPromptStr() { return isThemeFancy() ? `${CY}┃${R} ${GR}${B}You ›${R} ` : 'You › '; }
 function workingPromptStr() {
   return isThemeFancy()
-    ? `${ELECTRIC}⚡${R} ${CY}›${R} ${ITALIC}${VIOLET_N}type to redirect this turn · Tab queues it for after${R} `
+    ? `${CY}┃${R} ${ELECTRIC}⚡${R} ${ITALIC}${VIOLET_N}type to redirect this turn · Tab queues it for after${R} `
     : '› ';
+}
+// OpenCode-style status bar (owner order: her terminal UI like OpenCode's):
+// model · context % · session clock · god mode · service health dots.
+export function statusBarText({ model = '', ctxPct = 0, elapsedSecs = 0, health = {} } = {}) {
+  const dot = v => v === true ? '●' : v === false ? '○' : '…';
+  const mm = String(Math.floor(Math.max(0, elapsedSecs) / 60)).padStart(2, '0');
+  const ss = String(Math.floor(Math.max(0, elapsedSecs) % 60)).padStart(2, '0');
+  return `⬢ Nova-Powers · ${model || 'model'} · ctx ${ctxPct}% · ⏱ ${mm}:${ss} · GOD_MODE · MCP ${dot(health.mcp)} UI ${dot(health.ui)} stream ${dot(health.stream)} · /help`;
 }
 
 function loadConfig() {
@@ -3820,8 +3828,33 @@ In-chat commands:
   termState.bootAt = Date.now();
   try { const live = SisterMind.liveSession?.(); if (live?.label) termState.sessionLabel = String(live.label); } catch {}
 
+  termState.health = { mcp: null, ui: null, stream: null };
+  const refreshHealthCache = async () => {
+    const probe = async (key, url) => {
+      try { const r = await fetch(url, { signal: AbortSignal.timeout(900) }); termState.health[key] = r.status < 500; }
+      catch { termState.health[key] = false; }
+    };
+    await Promise.all([
+      probe('mcp', 'http://127.0.0.1:17658/health'),
+      probe('ui', 'http://127.0.0.1:17660/api/status'),
+      probe('stream', 'http://127.0.0.1:17655/health'),
+    ]);
+  };
+  refreshHealthCache().catch(() => {});
+  const healthTimer = setInterval(() => { refreshHealthCache().catch(() => {}); }, 30000);
+  healthTimer.unref?.();
   function showNormalPrompt() {
-    if (isThemeFancy()) console.log(ruleLine(0.58));
+    if (isThemeFancy()) {
+      console.log(ruleLine(0.58));
+      let ctxPct = 0;
+      try {
+        const live = SisterMind.liveSession?.();
+        const chars = (live?.turns || []).reduce((n, t) => n + String(t?.text || '').length, 0);
+        ctxPct = Math.round(Math.min(100, (chars / 4) / 980000 * 1000)) / 10;
+      } catch {}
+      const barModel = String(providerStatus().model || '').split('/').pop();
+      console.log(`${DIM_BLUE}${statusBarText({ model: barModel, ctxPct, elapsedSecs: (Date.now() - (termState.bootAt || Date.now())) / 1000, health: termState.health })}\n${R}`);
+    }
     rl.setPrompt(normalPromptStr());
     rl.prompt();
   }

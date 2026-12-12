@@ -64,6 +64,12 @@ try {
     assert.match(flow, /^1\/3 done · 2 remaining/);
     assert.match(flow, /☑ 1\. Write file ✓/);
     assert.match(flow, /▶ 2\. Verify/);
+    const bar = theme.statusBarText({ model: 'muse-ember', ctxPct: 12, elapsedSecs: 125, health: { mcp: true, ui: false, stream: null } });
+    assert.match(bar, /muse-ember/);
+    assert.match(bar, /ctx 12%/);
+    assert.match(bar, /02:05/);
+    assert.match(bar, /GOD_MODE/);
+    assert.match(bar, /MCP ● UI ○ stream …/);
     assert.equal(theme.completionState({ actionsRun: 0 }), 'COMPLETE');
     assert.equal(theme.completionState({ actionsRun: 2, lastMutatingAction: 2, lastVerifiedAction: 0 }), 'IMPLEMENTED');
     assert.equal(theme.completionState({ actionsRun: 3, lastMutatingAction: 2, lastVerifiedAction: 3, plan: { steps: [{ done: true }, { done: false }] } }), 'PARTIALLY_VERIFIED');

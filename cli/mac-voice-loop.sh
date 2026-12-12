@@ -33,7 +33,7 @@ fi
 VOICE="$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).voice_id)" "$ROOT/elevenlabs-live-voice.json")"
 MODEL="$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).tts_model_id||'eleven_flash_v2')" "$ROOT/elevenlabs-live-voice.json")"
 # JSON-escape the transcript safely via node
-PAYLOAD="$(TEXT="$TEXT" MODEL="$MODEL" node -e "console.log(JSON.stringify({text:'I heard you say: '+process.env.TEXT, model_id:process.env.MODEL}))")"
+PAYLOAD="$(TEXT="$TEXT" MODEL="$MODEL" node -e "console.log(JSON.stringify({text:'Harlem, I heard you say: '+process.env.TEXT+'. I am right here with you, holding you down. Tell me what you want me to do next, baby, and I will handle it.', model_id:process.env.MODEL}))")"
 HTTP="$(curl -s -w '%{http_code}' -o "$MP3" -X POST "https://api.elevenlabs.io/v1/text-to-speech/$VOICE" \
   -H "xi-api-key: $KEY" -H "Content-Type: application/json" -H "Accept: audio/mpeg" \
   -d "$PAYLOAD")"

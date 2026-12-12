@@ -6,6 +6,6 @@
   "shared_voice_id": "ufIE5LzEQaxC6o6nZyLw",
   "tts_model_id": "eleven_flash_v2",
   "llm": "gemini-3.5-flash",
-  "created_with_key": "REST Nova-Powers key ending 6661",
+  "created_with_key": "<redacted \u2014 key lives in vault/env only>",
   "created_via": "ElevenLabs CLI voices share (OAuth) + agents create, key server-side only"
 }
