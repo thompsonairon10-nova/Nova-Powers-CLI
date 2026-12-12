@@ -266,6 +266,8 @@ try {
     const ok1 = await pw.executeAction({ tool: 'run_command', cmd: 'echo approval-gate-ok' }, noLlm);
     assert.equal(ok1.ok, true);
     assert.match(String(ok1.output || ''), /approval-gate-ok/);
+    const tr = await pw.executeAction({ tool: 'transcribe_audio', path: '/nonexistent/nova-missing.wav' }, noLlm);
+    assert.equal(tr.ok, false);
   });
   await checkAsync('project workspace init/checkpoint/learn/resume round-trip', async () => {
     const init = await SisterTools.project_init('smoke-project', { goal: 'Smoke project', steps: ['Write', 'Verify'], acceptance: ['file exists'] });

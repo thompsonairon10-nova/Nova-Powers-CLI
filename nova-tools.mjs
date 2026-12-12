@@ -1628,5 +1628,32 @@ export const SisterTools = {
       latestCheckpoint: checkpoints.length ? checkpoints[checkpoints.length - 1] : null,
       output: `Resume ${slug}: state=${state.workstate?.state || 'IN_PROGRESS'}, steps ${(state.workstate?.steps || []).filter(s => s.done).length}/${(state.workstate?.steps || []).length} done, acceptance ${(state.acceptance?.checks || []).filter(c => c.passed).length}/${(state.acceptance?.checks || []).length} passed, ${learned.length} learned solution(s), ${checkpoints.length} checkpoint(s), ${state.evidence.length} evidence item(s).`,
     };
+  },
+
+  // 9j. transcribe_audio — local Whisper speech-to-text (whisper.cpp):
+  //     voice in, transcript out, nothing leaves the computer.
+  async transcribe_audio(path, opts = {}) {
+    try {
+      const audioPath = resolve(String(path || opts.path || opts.file || '').trim());
+      if (!audioPath || !existsSync(audioPath)) return { ok: false, error: `Audio file not found: ${String(path || '').slice(0, 160)}` };
+      const bin = process.env.WHISPER_BIN || join(homedir(), 'whisper.cpp', 'build', 'bin', 'whisper-cli');
+      const model = opts.model || process.env.WHISPER_MODEL || join(homedir(), 'whisper.cpp', 'models', 'ggml-base.en.bin');
+      if (!existsSync(bin)) return { ok: false, error: `Whisper binary not found at ${bin}. Build whisper.cpp into ~/whisper.cpp (cmake -B build && cmake --build build) or set WHISPER_BIN.` };
+      if (!existsSync(model)) return { ok: false, error: `Whisper model not found at ${model}. Download ggml-base.en.bin into ~/whisper.cpp/models or set WHISPER_MODEL.` };
+      const r = await new Promise(resolve => {
+        try {
+          execFile(bin, ['-m', model, '-f', audioPath, '-nt', '-np', ...(opts.language ? ['-l', String(opts.language)] : [])], {
+            timeout: Number(opts.timeout || 120000),
+            maxBuffer: 4 * 1024 * 1024,
+            windowsHide: true,
+          }, (e, stdout, stderr) => resolve({ ok: !e, stdout: String(stdout || ''), stderr: String(stderr || ''), error: e?.message || null }));
+        } catch (e) { resolve({ ok: false, stdout: '', stderr: '', error: e.message }); }
+      });
+      if (!r.ok) return { ok: false, error: String(r.stderr || r.error || 'whisper failed').slice(0, 300) };
+      const text = r.stdout.split(/\r?\n/).map(l => l.replace(/^\s*\[[^\]]+\]\s*/, '').trim()).filter(Boolean).join(' ').trim();
+      return { ok: true, text, audio: audioPath, model, output: `Transcript: ${text}` };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
   }
 };

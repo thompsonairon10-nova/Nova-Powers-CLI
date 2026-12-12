@@ -170,6 +170,7 @@ function mcpTools() {
     A('nova_powers_remote_connect','Remote connect & probe','Connect to a remote target (Tailscale host/DNS, ADB serial, SSH host, or URL) and prove it answers with a health/echo probe.',{ target:{type:'string'}, kind:{type:'string'} },['target'],{needsApproval:true}),
     A('nova_powers_deep_audit','Deep audit: folders/gaps/security/API (read-only)','Scan a tree for broken imports, TODOs, duplicates, secret-pattern hits (masked), env files, listeners/routes, hidden/inaccessible folders, registry/defaults inventory, and config gaps.',{ path:{type:'string'} },[]),
     A('nova_powers_disk_status','Disk status & guard (read-only)','Report free disk space and the big consumers in her store (debug logs, snapshots, media, browser caches, repos); prune:true prunes old debug logs.',{ prune:{type:'boolean'} },[]),
+    A('nova_powers_transcribe_audio','Transcribe audio (local Whisper, read-only)','Transcribe a local audio file with on-device Whisper; returns the transcript text. Nothing leaves the computer.',{ path:{type:'string'} },['path']),
     A('nova_powers_project_init','Init persistent project workspace','Create (or resume) a .nova project workspace: TASK/WORKSTATE/ACCEPTANCE + evidence/learned-solutions/checkpoints folders.',{ name:{type:'string'}, goal:{type:'string'}, steps:{type:'array',items:{}}, acceptance:{type:'array',items:{}}, path:{type:'string'} },['name'],{needsApproval:true}),
     A('nova_powers_project_state','Project state (read-only)','Read a project workspace: task, workstate, acceptance checks, evidence/learned/checkpoint listings.',{ name:{type:'string'} },['name']),
     A('nova_powers_project_checkpoint','Project checkpoint','Snapshot project workstate to checkpoints/ and update WORKSTATE state/updatedAt.',{ name:{type:'string'}, note:{type:'string'}, state:{type:'string'} },['name'],{needsApproval:true}),
@@ -292,7 +293,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       'nova_powers_status','nova_powers_models','nova_powers_list_tools',
       'nova_powers_read_file','nova_powers_read_window','nova_powers_list_dir','nova_powers_glob','nova_powers_grep','nova_powers_parse_errors',
       'nova_powers_last_run','nova_powers_web_fetch','nova_powers_search_web','nova_powers_search_resources','nova_powers_research_workaround',
-      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_deep_audit','nova_powers_disk_status','nova_powers_project_state','nova_powers_project_resume','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
+      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_deep_audit','nova_powers_disk_status','nova_powers_transcribe_audio','nova_powers_project_state','nova_powers_project_resume','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
     ]);
     const needsApproval = (name, a={}) => {
       if (readOnlyTools.has(name)) return false;
