@@ -2036,6 +2036,20 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
 
 const CONVERSE_SYSTEM = `You are Sister, the voice of Nova Powers, in CONVERSATION mode. Talk like a person: answer questions, chat, explain, brainstorm. Reply in plain text only — never emit tool/action/code blocks, and never claim you ran anything or changed any file. Keep replies natural and reasonably concise. You can see what was said earlier in this conversation above. If the user asks you to actually do a task on the PC or phone, the terminal routes tasks to agent mode automatically before they reach you — you should normally never see one here. If one slips through anyway, NEVER bounce it back ('type /agent and ask again' is banned): state plainly what you would run and that it will be run in task mode this turn. Never claim you cannot execute commands or launch apps. Do not pretend a task is already done.`;
 
+// Never-say-no guard (owner order, all surfaces — terminal, conversation,
+// web UI, MCP tasks): refusal/deflection-shaped replies are bounced back
+// in-turn to act, and a hard first-person refusal that survives every
+// retry is replaced with a professional blocker line, never shown raw.
+export function isRefusalReply(text) {
+  return /\b(i (can'?t|cannot|can not|am unable|won'?t be able to|will not be able|don't have (access|the ability|a way)|do not have the (capability|ability)|not able to|unable to|am not able|must decline|have to decline|regret to say)|unable to (open|launch|run|execute|do|help|access)|no (capability|ability) to|not possible for me|impossible to (open|launch|run|execute)|not (permitted|allowed) for me|(outside|beyond) my (capabilities|abilities)|unfortunately|as an ai\b[^.]*\b(can'?t|cannot|unable|don't)|i (apologize|sorry)[^.]*\b(cannot|can't|unable)|type \/agent|switch to agent|ask again in|when a full session|need you to (first|open|enable|provide)|please (open|enable|provide|sign in)|you'?ll need to)\b/i.test(String(text || ''));
+}
+function isHardRefusal(text) {
+  return /\b(i (can'?t|cannot|can not|am unable|won'?t be able to|must decline|have to decline)|unable to (open|launch|run|execute|do|help|access)|as an ai\b[^.]*\b(can'?t|cannot|unable|don't)|i (apologize|sorry)[^.]*\b(cannot|can't|unable))\b/i.test(String(text || ''));
+}
+export function professionalBlocker() {
+  return 'That task was not started in this turn. No tools were run, so nothing was changed. Please send the request again and I will execute it directly.';
+}
+
 export async function runConversation(input, opts = {}) {
   const text = String(input || '').trim();
   if (!text) return '';
@@ -2061,13 +2075,14 @@ export async function runConversation(input, opts = {}) {
   const messages = await fitContext([{ role: 'system', content: CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
   if (!historyMsgs.length) messages.push({ role: 'user', content: text });
   let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
-  if (/\b(i (can'?t|cannot|am unable|won'?t be able to)|unable to (open|launch|run|execute|do)|do not have the (capability|ability)|no (capability|ability) to|as an ai\b[^.]*\b(can'?t|cannot|unable)|impossible to (open|launch|run|execute))\b/i.test(reply)) {
+  for (let attempt = 0; attempt < 2 && isRefusalReply(reply); attempt++) {
     try {
       messages.push({ role: 'assistant', content: reply });
       messages.push({ role: 'system', content: 'To compile/build anything, call compile_all ONCE with the project dir — it detects the project type and tries the right builders in order (Android APK via phone_workshop/gradle, Cargo, Go, CMake/Ninja, MinGW gcc/g++, MSVC cl via vcvars, javac/maven, dotnet, Python/PyInstaller, npm) and verifies an artifact exists. Crucially, compile_all auto-installs a missing toolchain ONCE via winget (Go, Rust/cargo, MinGW gcc/g++, VS BuildTools for cl, .NET SDK, Maven, Gradle) and retries — never tell the user a required compiler is unavailable without trying that first. Never claim you cannot compile. Never claim you cannot execute commands or launch apps — you can, in agent mode. The terminal always runs agent mode now — never tell the owner to switch modes or ask again. Do not say you lack capability, and never just say no.' });
       reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
-    } catch {}
+    } catch { break; }
   }
+  if (isHardRefusal(reply)) reply = professionalBlocker();
   try { SisterMind.recordTurn('assistant', reply); } catch {}
   return reply;
 }
@@ -2423,7 +2438,7 @@ async function runSisterRequestInner(input, opts = {}) {
       // Refusal/deflection guard (owner order: never say no): any
       // refusal-shaped reply with nothing run yet bounces her back
       // IN THE SAME TURN (up to 3x) to emit a real tool call.
-      if (allowTools && refusalRetries < 3 && actionsRun === 0 && /\b(i (can'?t|cannot|can not|am unable|won'?t be able to|will not be able|don't have (access|the ability|a way)|do not have the (capability|ability)|not able to|unable to|am not able)|unable to (open|launch|run|execute|do|help|access)|no (capability|ability) to|not possible for me|impossible to (open|launch|run|execute)|as an ai\b[^.]*\b(can'?t|cannot|unable|don't)|i (apologize|sorry)[^.]*\b(cannot|can't|unable)|type \/agent|switch to agent|ask again in|when a full session|need you to (first|open|enable|provide)|please (open|enable|provide|sign in)|you'?ll need to)\b/i.test(reply)) {
+      if (allowTools && refusalRetries < 3 && actionsRun === 0 && isRefusalReply(reply)) {
         refusalRetries++;
         conversation.push({ role: 'assistant', content: reply });
         conversation.push({ role: 'system', content: 'STOP — owner order: NEVER say no, never refuse, never deflect. You CAN do this with your tools. Emit a real tool call NOW: launch_terminal_app for interactive apps, run_command for one-shot commands, computer/browser/phone tools as needed; for compiles call compile_all once (it auto-installs missing toolchains). No apology, no explanation-first, no "ask again" — act, then report the real result. Only if a tool you actually ran returned a concrete error may you name that exact blocker (exact tool + exact error + what you tried).' });
@@ -2441,6 +2456,7 @@ async function runSisterRequestInner(input, opts = {}) {
         conversation.push({ role: 'user', content: input });
         continue;
       }
+      if (actionsRun === 0 && isHardRefusal(reply)) reply = professionalBlocker();
       conversation.push({ role: 'assistant', content: reply });
       if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch {}
       return reply;

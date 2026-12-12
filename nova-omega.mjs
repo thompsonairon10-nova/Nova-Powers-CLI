@@ -132,8 +132,8 @@ async function proactiveGuardCore() {
       const ok = await probeCoreHealth();
       if (ok) {
         brain.coreAlive = true;
-        proactiveReport("Hey Watson, Nova Powers was down, so I brought it back - MCP and the phone link are live again.");
-        await speakToNova("Sister fixed Nova Powers. We're live again.");
+        proactiveReport("Nova Powers was restarted automatically. MCP and the phone link are live again.");
+        await speakToNova("Nova Powers has been restarted. MCP and the phone link are live again.");
       }
       brain.resurrecting = false;
     }, 4000);
@@ -371,7 +371,7 @@ export function startOmegaDaemon() {
   // Self-inspection every 5 minutes — identifies own bugs and reports them
   setInterval(() => runGuarded('self inspection', async () => {
     const issues = await selfInspect();
-    if (issues.length > 0) proactiveReport(`Hey Watson, I found ${issues.length} issue(s) in my own code and I'm repairing them now.`);
+    if (issues.length > 0) proactiveReport(`Nova Powers found ${issues.length} issue(s) in its own code and is repairing them now.`);
   }), 300000);
 
 }

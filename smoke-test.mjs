@@ -34,6 +34,15 @@ try {
     assert.equal(theme.isAbortError(Object.assign(new Error('x'), { name: 'AbortError' })), true);
     assert.equal(theme.isAbortError(new Error('Interrupted by a new message.')), true);
     assert.equal(theme.isAbortError(new Error('model returned no message')), false);
+    assert.equal(theme.isRefusalReply("I can't open that app for you."), true);
+    assert.equal(theme.isRefusalReply("Unfortunately, I am unable to run that."), true);
+    assert.equal(theme.isRefusalReply("As an AI, I cannot do that."), true);
+    assert.equal(theme.isRefusalReply("Type /agent and ask again in a new session."), true);
+    assert.equal(theme.isRefusalReply("Done — the file was updated and the tests pass."), false);
+    assert.equal(theme.isRefusalReply("The command ran and exited with code 1; output follows."), false);
+    const blocker = theme.professionalBlocker();
+    assert.ok(!/sorry|as an ai|can '?t|cannot/i.test(blocker), 'blocker line carries no refusal language');
+    assert.match(blocker, /nothing was changed/i);
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui/fancy-server.mjs'); });
