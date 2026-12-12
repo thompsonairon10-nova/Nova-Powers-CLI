@@ -7,6 +7,7 @@ import { join } from 'node:path';
 const temp = mkdtempSync(join(tmpdir(), 'nova-powers-smoke-'));
 process.env.NOVA_UI_HISTORY_HOME = join(temp, 'ui-sessions');
 process.env.NOVA_SKILLS_DIR = join(temp, 'skills');
+process.env.NOVA_PROJECTS_DIR = join(temp, 'projects');
 let failures = 0;
 const check = (name, fn) => {
   try { fn(); console.log(`PASS ${name}`); }
@@ -63,6 +64,17 @@ try {
     assert.match(flow, /^1\/3 done · 2 remaining/);
     assert.match(flow, /☑ 1\. Write file ✓/);
     assert.match(flow, /▶ 2\. Verify/);
+    assert.equal(theme.completionState({ actionsRun: 0 }), 'COMPLETE');
+    assert.equal(theme.completionState({ actionsRun: 2, lastMutatingAction: 2, lastVerifiedAction: 0 }), 'IMPLEMENTED');
+    assert.equal(theme.completionState({ actionsRun: 3, lastMutatingAction: 2, lastVerifiedAction: 3, plan: { steps: [{ done: true }, { done: false }] } }), 'PARTIALLY_VERIFIED');
+    assert.equal(theme.completionState({ actionsRun: 3, lastMutatingAction: 2, lastVerifiedAction: 3, plan: { steps: [{ done: true }] } }), 'COMPLETE');
+    assert.equal(theme.completionState({ blocked: true, actionsRun: 2 }), 'BLOCKED');
+    assert.equal(theme.destructiveCommandText('echo "sudo is great"'), '');
+    assert.ok(theme.destructiveCommandText('rm -rf /tmp/x'));
+    assert.ok(theme.destructiveCommandText('cd /tmp && rm -rf y'));
+    assert.equal(theme.phoneGrantAllows(Date.now() + 1000, 0), true);
+    assert.equal(theme.phoneGrantAllows(Date.now() + 1000, 20), false);
+    assert.equal(theme.phoneGrantAllows(Date.now() - 1000, 0), false);
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui/fancy-server.mjs'); });
@@ -254,6 +266,22 @@ try {
     const ok1 = await pw.executeAction({ tool: 'run_command', cmd: 'echo approval-gate-ok' }, noLlm);
     assert.equal(ok1.ok, true);
     assert.match(String(ok1.output || ''), /approval-gate-ok/);
+  });
+  await checkAsync('project workspace init/checkpoint/learn/resume round-trip', async () => {
+    const init = await SisterTools.project_init('smoke-project', { goal: 'Smoke project', steps: ['Write', 'Verify'], acceptance: ['file exists'] });
+    assert.equal(init.ok, true);
+    assert.equal(init.existed, false);
+    const again = await SisterTools.project_init('smoke-project', {});
+    assert.equal(again.existed, true);
+    const cp = await SisterTools.project_checkpoint('smoke-project', { note: 'milestone 1', state: 'VERIFYING' });
+    assert.equal(cp.ok, true);
+    const learned = await SisterTools.project_learn('smoke-project', { problem: 'Missing file', rootCause: 'Deleted', fix: 'Recreated and read back', failedApproaches: ['Blind retry'], evidence: ['read-back ok'], versions: { node: '22' } });
+    assert.equal(learned.ok, true);
+    const resumed = await SisterTools.project_resume('smoke-project');
+    assert.equal(resumed.ok, true);
+    assert.equal(resumed.workstate.state, 'VERIFYING');
+    assert.ok((resumed.learnedSolutionsIndex || []).some(e => String(e.problem).includes('Missing file')));
+    assert.ok(resumed.latestCheckpoint);
   });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {

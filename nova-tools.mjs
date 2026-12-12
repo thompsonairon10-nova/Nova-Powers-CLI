@@ -28,6 +28,14 @@ export function isGodMode() {
   return true;
 }
 const SKILLS_DIR = process.env.NOVA_SKILLS_DIR || join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+const PROJECTS_DIR = process.env.NOVA_PROJECTS_DIR || join(homedir(), '.nova-cli', 'projects');
+function projectSlug(name) {
+  return String(name || '').trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function projectDir(slug) { return join(PROJECTS_DIR, slug); }
+function readProjectJson(dir, file, fallback) {
+  try { return JSON.parse(readFileSync(join(dir, file), 'utf8')); } catch { return fallback; }
+}
 
 function makeDiff(oldText, newText, path = 'file') {
   const a = String(oldText).replace(/\r\n/g, '\n').split('\n');
@@ -1481,5 +1489,144 @@ export const SisterTools = {
     } catch (e) {
       return { ok: false, error: e.message };
     }
+  },
+
+  // 9i. Persistent project workspace — projects outlive conversations.
+  //     ~/.nova-cli/projects/<slug>/{TASK.md,WORKSTATE.json,PROJECT_MAP.json,
+  //     ACCEPTANCE.json,checkpoints/,evidence/,learned-solutions/,recovery/,
+  //     delivery/,handoffs/,regression-tests/}
+  async project_init(name, opts = {}) {
+    try {
+      const slug = projectSlug(name || opts.name);
+      if (!/^[a-z0-9][a-z0-9_.-]{0,79}$/.test(slug)) return { ok: false, error: 'project_init needs a safe project name.' };
+      const dir = projectDir(slug);
+      for (const sub of ['checkpoints', 'evidence', 'learned-solutions', 'recovery', 'delivery', 'handoffs', 'regression-tests']) {
+        mkdirSync(join(dir, sub), { recursive: true });
+      }
+      const statePath = join(dir, 'WORKSTATE.json');
+      const existed = existsSync(statePath);
+      if (!existed) {
+        const steps = (Array.isArray(opts.steps) ? opts.steps : [])
+          .map((s, i) => ({ id: i + 1, text: String(s?.text || s).trim(), done: !!s?.done }))
+          .filter(s => s.text);
+        writeFileSync(join(dir, 'TASK.md'), `# ${slug}\n\n${String(opts.goal || '').trim()}\n\nCreated: ${new Date().toISOString()}\n`, 'utf8');
+        writeFileSync(statePath, JSON.stringify({
+          name: slug,
+          goal: String(opts.goal || ''),
+          state: 'IN_PROGRESS',
+          steps,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }, null, 2) + '\n', 'utf8');
+        writeFileSync(join(dir, 'PROJECT_MAP.json'), JSON.stringify({ root: String(opts.path || opts.root || ''), files: [] }, null, 2) + '\n', 'utf8');
+        const checks = (Array.isArray(opts.acceptance) ? opts.acceptance : [])
+          .map(c => ({ text: String(c?.text || c).trim(), passed: !!c?.passed }))
+          .filter(c => c.text);
+        writeFileSync(join(dir, 'ACCEPTANCE.json'), JSON.stringify({ checks }, null, 2) + '\n', 'utf8');
+      }
+      return { ok: true, name: slug, existed, dir, output: `Project workspace ${existed ? 'resumed (existing)' : 'initialized'}: ${slug} (${dir})` };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async project_state(name) {
+    try {
+      const slug = projectSlug(name);
+      const dir = projectDir(slug);
+      if (!existsSync(join(dir, 'WORKSTATE.json'))) return { ok: false, error: `Project not initialized: ${slug}. Call project_init first.` };
+      const list = (sub) => {
+        try { return readdirSync(join(dir, sub)).slice(0, 50); } catch { return []; }
+      };
+      let task = '';
+      try { task = readFileSync(join(dir, 'TASK.md'), 'utf8').slice(0, 2000); } catch {}
+      return {
+        ok: true,
+        name: slug,
+        task,
+        workstate: readProjectJson(dir, 'WORKSTATE.json', {}),
+        acceptance: readProjectJson(dir, 'ACCEPTANCE.json', { checks: [] }),
+        projectMap: readProjectJson(dir, 'PROJECT_MAP.json', {}),
+        evidence: list('evidence'),
+        learnedSolutions: list('learned-solutions'),
+        checkpoints: list('checkpoints'),
+      };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async project_checkpoint(name, opts = {}) {
+    try {
+      const slug = projectSlug(name || opts.name);
+      const dir = projectDir(slug);
+      if (!existsSync(join(dir, 'WORKSTATE.json'))) return { ok: false, error: `Project not initialized: ${slug}. Call project_init first.` };
+      const workstate = readProjectJson(dir, 'WORKSTATE.json', {});
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const snap = { at: new Date().toISOString(), note: String(opts.note || ''), state: String(opts.state || workstate.state || 'IN_PROGRESS'), workstate };
+      const file = `checkpoints/${stamp}.json`;
+      writeFileSync(join(dir, file), JSON.stringify(snap, null, 2) + '\n', 'utf8');
+      workstate.updatedAt = new Date().toISOString();
+      if (opts.state) workstate.state = String(opts.state);
+      writeFileSync(join(dir, 'WORKSTATE.json'), JSON.stringify(workstate, null, 2) + '\n', 'utf8');
+      return { ok: true, name: slug, checkpoint: file, state: snap.state, output: `Checkpoint saved for ${slug} (${file}, state ${snap.state})` };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async project_learn(name, opts = {}) {
+    try {
+      const slug = projectSlug(name || opts.name);
+      const dir = projectDir(slug);
+      if (!existsSync(join(dir, 'WORKSTATE.json'))) return { ok: false, error: `Project not initialized: ${slug}. Call project_init first.` };
+      const problem = String(opts.problem || '').trim();
+      const fix = String(opts.fix || opts.repair || '').trim();
+      if (!problem || !fix) return { ok: false, error: 'project_learn needs problem and fix (the verified repair).' };
+      const failed = Array.isArray(opts.failedApproaches || opts.failed_approaches) ? (opts.failedApproaches || opts.failed_approaches).map(String) : [];
+      const evidence = Array.isArray(opts.evidence) ? opts.evidence.map(String) : [];
+      const versions = opts.versions && typeof opts.versions === 'object' ? opts.versions : {};
+      const body = [
+        `# ${problem}`, '',
+        '## Root cause', String(opts.rootCause || opts.root_cause || '').trim(), '',
+        '## Successful repair', fix, '',
+        '## Unsuccessful approaches', ...(failed.length ? failed.map(f => `- ${f}`) : ['- (none recorded)']), '',
+        '## Verification evidence', ...(evidence.length ? evidence.map(ev => `- ${ev}`) : ['- (none recorded)']), '',
+        '## Versions', JSON.stringify(versions), '',
+      ].join('\n');
+      if (/(?:-----BEGIN|sk-or-v1-[0-9a-f]{20,}|ghp_[A-Za-z0-9]{20,})/i.test(body)) {
+        return { ok: false, error: 'Learned solution would contain what looks like a secret — refused. Remove credentials and retry.' };
+      }
+      const pslug = problem.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'solution';
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const file = `learned-solutions/${stamp}-${pslug}.md`;
+      writeFileSync(join(dir, file), body, 'utf8');
+      try {
+        const { appendFileSync } = await import('node:fs');
+        appendFileSync(join(dir, 'learned-solutions', 'INDEX.jsonl'), JSON.stringify({ file, problem, at: new Date().toISOString() }) + '\n', 'utf8');
+      } catch {}
+      return { ok: true, name: slug, file, output: `Learned solution saved for ${slug}: ${problem}` };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+
+  async project_resume(name) {
+    const state = await this.project_state(name);
+    if (!state.ok) return state;
+    const slug = state.name;
+    const dir = projectDir(slug);
+    let learned = [];
+    try {
+      learned = readFileSync(join(dir, 'learned-solutions', 'INDEX.jsonl'), 'utf8')
+        .split(/\r?\n/).filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    } catch {}
+    const checkpoints = state.checkpoints || [];
+    return {
+      ...state,
+      learnedSolutionsIndex: learned,
+      latestCheckpoint: checkpoints.length ? checkpoints[checkpoints.length - 1] : null,
+      output: `Resume ${slug}: state=${state.workstate?.state || 'IN_PROGRESS'}, steps ${(state.workstate?.steps || []).filter(s => s.done).length}/${(state.workstate?.steps || []).length} done, acceptance ${(state.acceptance?.checks || []).filter(c => c.passed).length}/${(state.acceptance?.checks || []).length} passed, ${learned.length} learned solution(s), ${checkpoints.length} checkpoint(s), ${state.evidence.length} evidence item(s).`,
+    };
   }
 };
