@@ -31,6 +31,10 @@ source is the `nova` repo.)
 exactly one canonical source copy in its repo; duplicates and stale
 snapshots are removed, and each verified change is committed and pushed
 (Mac, Windows PC and phone copies all sync from the same `origin/main`).
+Obsidian: open the machine's shared Nova vault (`~/NovaVault` on Mac —
+symlinks to all three repos + the `~/.nova-cli` brain store; recreate
+anywhere with `autostart/macos/setup-obsidian-vault.sh`. Free app, git is
+the sync, the vault folder itself is local-only — never commit it.)
 
 ---
 
