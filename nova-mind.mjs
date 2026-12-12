@@ -105,15 +105,19 @@ function recapText(limit = 6) {
     .sort((a, b) => String(b[1]?.ts || b[1]?.updatedISO || '').localeCompare(String(a[1]?.ts || a[1]?.updatedISO || '')))
     .slice(0, limit);
   if (recent.length) {
-    lines.push(`Remembered: ${recent.map(([k, v]) => `${k}=${typeof v?.value === 'string' ? v.value.slice(0, 100) : JSON.stringify(v?.value).slice(0, 100)}`).join(' | ')}`);
+    lines.push(`Remembered: ${recent.map(([k, v]) => {
+      const val = v?.value;
+      const shown = typeof val === 'string' ? val.slice(0, 100) : (val === undefined ? '(empty)' : String(JSON.stringify(val)).slice(0, 100));
+      return `${k}=${shown}`;
+    }).join(' | ')}`);
   }
   return lines.join('\n');
 }
 
 function summarize(session) {
   const turns = Array.isArray(session.turns) ? session.turns : [];
-  const userTurns = turns.filter(t => t.role === 'user').map(t => t.text).filter(Boolean);
-  const assistantTurns = turns.filter(t => t.role === 'assistant').map(t => t.text).filter(Boolean);
+  const userTurns = turns.filter(t => t && t.role === 'user').map(t => typeof t.text === 'string' ? t.text : '').filter(Boolean);
+  const assistantTurns = turns.filter(t => t && t.role === 'assistant').map(t => typeof t.text === 'string' ? t.text : '').filter(Boolean);
   const title = (userTurns[0] || 'Untitled session').replace(/\s+/g, ' ').slice(0, 140);
   const openItems = userTurns
     .filter(t => /\b(?:todo|next|remember|don'?t forget|need to|still|fix|build|install|test|add|make)\b/i.test(t))

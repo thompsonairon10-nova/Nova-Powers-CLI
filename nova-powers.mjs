@@ -279,7 +279,7 @@ const TOOL_ICONS = {
   computer: '🖥️', find_app: '🔎', launch_terminal_app: '🚀',
   adb_action: '📱', phone_link: '📱', phone_debug: '📱', phone_workshop: '🔨',
   droid_phone: '📱', gather_phone_source: '📱',
-  git: '🌿', github: '🐙', install_repo: '📦', watch_repo: '👁️', repo_events: '👁️',
+  git: '🌿', github: '🐙', install_repo: '📦', watch_repo: '👁️', repo_events: '👁️', shoulder_watch: '👀',
   memory: '🧠', vault: '🔐', plan: '🗺️',
   generate_image: '🎨', build_video: '🎬', generate_document: '📝',
   self_heal: '🩹', doctor: '🩺', env_info: '🩺', audit_code: '🔎', diagnose_error: '🩺', parse_errors: '🐛',
