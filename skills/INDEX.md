@@ -1,8 +1,7 @@
 # Skills index — everything in ~/skills on this Mac
 
-Generated 2026-12-12T15:16:16Z by OpenCode handoff. Full skill files live in `~/skills/` (236 .md files) — Sister, you already have them locally.
-Only the 4 skills you created in your session ses-mxkilu71 are copied into this repo so far (commit f72f375):
-`master-hacking-tools.md`, `master-hacking-tools-report.md`, `master-terminal.md`, `fullstack-app-builder.md`.
+Generated 2026-12-12T15:25:28Z by OpenCode handoff. Full skill files live in `~/skills/` (237 .md files) — Sister, you already have them locally.
+Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commit f72f375) + `shoulder-watch.md` (shoulder_watch handoff).
 
 ## All skills in ~/skills
 
@@ -195,6 +194,7 @@ Only the 4 skills you created in your session ses-mxkilu71 are copied into this 
 - `setup-wizard-generator.md`
 - `sherlock.md`
 - `shop.md`
+- `shoulder-watch.md`
 - `simple-english.md`
 - `simplify-code.md`
 - `simpo.md`

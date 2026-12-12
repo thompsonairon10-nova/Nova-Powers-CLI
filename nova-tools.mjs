@@ -3,7 +3,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, statfsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve, relative } from 'node:path';
-import { exec, execFile, spawnSync } from 'node:child_process';
+import { exec, execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { parseDuckDuckGoResults } from './nova-search-results.mjs';
@@ -322,6 +322,57 @@ export const SisterTools = {
     });
   },
 
+  // 0b. shoulder_watch — watch over the owner's shoulder in OTHER terminal
+  //     apps/processes on this computer: see OpenCode session transcripts
+  //     (read-only DB), every running app (apps), shell history, repo states;
+  //     help by reading/fixing the same files and leaving nova-notes.md;
+  //     kill a stuck app by exact pid (guarded, --confirm, system/self
+  //     refused); control via start/stop watch loop + shot (best-effort
+  //     screencapture, macOS) + your existing launch/computer tools.
+  //     No mid-turn injection into a running TUI exists — say so honestly.
+  async shoulder_watch(action = 'snapshot', opts = {}) {
+    const act = String(action || 'snapshot').trim().toLowerCase();
+    const root = dirname(fileURLToPath(import.meta.url));
+    const script = join(root, 'cli', 'nova-shoulder.mjs');
+    if (!existsSync(script)) return { ok: false, error: 'nova-shoulder.mjs not found at ' + script };
+    const runScript = (args, timeout = 45000) => new Promise((resolve) => {
+      try {
+        execFile(process.execPath, [script, ...args], { timeout, windowsHide: true, maxBuffer: 1024 * 1024 * 8 }, (err, stdout, stderr) => {
+          const out = this._redact(String(stdout || ''));
+          resolve({ ok: !err, action: args[0] || act, output: out, latest: out.slice(0, 16000), error: err ? this._redact(String(stderr || err.message || '')) : undefined, exitCode: err ? 1 : 0 });
+        });
+      } catch (e) { resolve({ ok: false, error: e?.message || String(e) }); }
+    });
+    if (act === 'start' || act === 'watch') {
+      return await new Promise((resolve) => {
+        try {
+          const child = spawn(process.execPath, [script, 'watch'], { detached: true, stdio: 'ignore', windowsHide: true });
+          child.unref();
+          resolve({ ok: true, started: true, pid: child.pid, action: act, note: 'Shoulder watch loop started detached. Read it with shoulder_watch latest/status; it writes ~/.nova-cli/shoulder/latest.md + events.jsonl. Help for the other app goes in nova-notes.md (`note` action) — picked up on its next turn, no mid-turn injection.' });
+        } catch (e) { resolve({ ok: false, error: e?.message || String(e) }); }
+      });
+    }
+    if (act === 'stop') return await runScript(['stop'], 15000);
+    if (act === 'note') {
+      const text = String(opts.text || opts.note || '').trim();
+      if (!text) return { ok: false, error: 'shoulder_watch note needs text (act.text).' };
+      return await runScript(['note', text], 15000);
+    }
+    if (act === 'kill') {
+      const pid = Number(opts.pid);
+      if (!Number.isInteger(pid) || pid <= 1) return { ok: false, error: 'shoulder_watch kill needs an exact pid from `apps` first (act.pid). Nothing killed.' };
+      const args = ['kill', String(pid)];
+      // Never auto-confirm: the owner-approval card rule applies. The model
+      // passes confirm:true only after the owner approved that exact kill.
+      if (opts.confirm === true) args.push('--confirm');
+      if (opts.signal) args.push('--signal=' + String(opts.signal).toUpperCase());
+      const r = await runScript(args, 20000);
+      return { ...r, pid, confirmPassed: opts.confirm === true, note: opts.confirm === true ? r.output : 'Dry run only — no --confirm passed, nothing killed. Show the owner the exact pid/app and re-call with confirm:true only after approval.' };
+    }
+    const mode = ['snapshot', 'latest', 'status', 'apps', 'notes', 'shot', 'installs'].includes(act) ? act : 'snapshot';
+    return await runScript([mode]);
+  },
+
   // 1. run_command
   async run_command(cmd, opts = {}) {
     const cwd = typeof opts.cwd === 'string' && opts.cwd ? opts.cwd : undefined;
@@ -353,7 +404,7 @@ export const SisterTools = {
   _redact(text = '') {
     let s = String(text ?? '');
     s = s.replace(/(Bearer\s+)[A-Za-z0-9._\-~+/=]+/gi, '$1[redacted]');
-    s = s.replace(/(sk-[A-Za-z0-9]{8,})/g, '[redacted-key]');
+    s = s.replace(/(sk[-_][A-Za-z0-9_-]{8,})/g, '[redacted-key]');
     s = s.replace(/(NOVA1-[A-Za-z0-9_-]+)/g, '[redacted-pair-code]');
     s = s.replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*)([^\s"'\`]+)/gi, '$1[redacted]');
     return s;

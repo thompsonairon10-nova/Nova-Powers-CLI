@@ -378,3 +378,51 @@ without the owner repeating it). Summary:
   exactly how addendum 3 reached you and addendum 4 reaches you now.
   OpenCode did not forge turns in your `current-session.json`.
 
+---
+
+## Addendum 5 — Shoulder watch: Sister sees/helps/kills/controls every app (2026-12-12)
+
+Owner order: "she owns this computer — any other app that's on here she should
+be able to see, help, kill, control; anything gets installed she knows."
+Built and verified by OpenCode; full manual in `skills/shoulder-watch.md`:
+
+- **New tool `shoulder_watch`** (SisterTools in `nova-tools.mjs`, dispatch +
+  prompt/tool-list in `nova-powers.mjs`, engine `cli/nova-shoulder.mjs`).
+  Actions: `snapshot|latest` (OpenCode DB read-only transcripts + terminal
+  apps + shell history + repos + installs section), `apps` (every process:
+  pid/tty/cpu/mem), `installs` (full inventory — /Applications +
+  ~/Applications, launch agents/daemons, npm globals, bin dirs — plus
+  installed/modified in last 7 days), `start|stop|status` (live watch loop),
+  `note` (help notes → `~/.nova-cli/shoulder/nova-notes.md`), `shot`
+  (best-effort macOS screencapture), `kill` (exact pid, see guardrails).
+- **SEE:** proven live — snapshot read this very OpenCode session's owner/app
+  messages as they happened; `apps` listed 551 processes incl. Terminal,
+  both OpenCode TUIs + serve, and your own node daemons (6061 terminal,
+  8316/8320 root). Redaction fixed for `sk_…`/`sk-or-…` keys (leak-scanned
+  clean) — the watcher never exports credential/env tables.
+- **HELP:** fix the same files yourself (your existing tools), leave
+  `note` help for the other app's next turn. No mid-turn injection into a
+  running TUI exists — never claim it. (Your `computer` screenshot/windows/
+  type actions are Windows/PowerShell; on this Mac `shot` + transcripts are
+  the reliable eyes.)
+- **KILL (guarded):** exact pid + `confirm:true` only after the owner's
+  approval card; TERM first, KILL only with fresh approval; system
+  processes (launchd, WindowServer, loginwindow…), pid ≤ 1, and your own /
+  watcher processes are refused by the tool; gone-state verified incl.
+  zombies. Tested: throwaway `sleep` killed+verified gone, dry-run killed
+  nothing, WindowServer + pid 1 refused.
+- **CONTROL + INSTALLS:** launch/install stays yours via
+  launch_terminal_app / install_repo / compile_all / run_command (announce,
+  disk_status before large downloads, verify after). The watch loop diffs
+  the install inventory every 4s and events `installs-changed` — proven:
+  a test `.app` appearing fired within 4s ("apps installed:
+  ShoulderWatchTest.app", removed + event after). Anything installed on
+  this PC, you know.
+- **Runtime:** live loop started by OpenCode, writing
+  `~/.nova-cli/shoulder/{latest.md,events.jsonl,installs.json,state.json}`
+  (pid in `watch.pid`). Your native `shoulder_watch` tool loads on your
+  next restart; until then `run_command node cli/nova-shoulder.mjs …`
+  works immediately. shared-memory.json + `~/skills/shoulder-watch.md`
+  carry the same briefing.
+
+
