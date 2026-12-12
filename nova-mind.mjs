@@ -71,6 +71,11 @@ function sanitizeJournalValue(value, key = '', depth = 0) {
   return undefined;
 }
 
+// Root daemons and the user CLI share ~/.nova-cli, so journal files are
+// per-uid: root writes *-0.jsonl, the owner CLI writes *-501.jsonl, and
+// neither is blocked by the other's file ownership.
+const JOURNAL_UID = (() => { try { return process.getuid?.() ?? 'w'; } catch { return 'w'; } })();
+
 /** Append one redacted execution-journal event (JSONL under ~/.nova-cli/journal). */
 function journal(event = {}) {
   try {
@@ -78,7 +83,7 @@ function journal(event = {}) {
     const ts = nowISO();
     const entry = { ts, ...(sanitizeJournalValue(event && typeof event === 'object' ? event : {}) || {}) };
     if (!entry.ts) entry.ts = ts;
-    const file = join(JOURNAL_DIR, `${entry.ts.slice(0, 10)}.jsonl`);
+    const file = join(JOURNAL_DIR, `${entry.ts.slice(0, 10)}-${JOURNAL_UID}.jsonl`);
     appendFileSync(file, JSON.stringify(entry) + '\n', 'utf8');
     return { ok: true, file, entry };
   } catch (e) {
@@ -89,12 +94,19 @@ function journal(event = {}) {
 function journalRecent(limit = 20) {
   const max = Math.max(1, Math.min(200, Number(limit) || 20));
   try {
-    const today = join(JOURNAL_DIR, `${nowISO().slice(0, 10)}.jsonl`);
-    const lines = existsSync(today) ? readFileSync(today, 'utf8').split('\n').filter(Boolean) : [];
-    const entries = lines.slice(-max).map(line => {
-      try { return JSON.parse(line); } catch { return null; }
-    }).filter(Boolean);
-    return { ok: true, count: entries.length, entries, output: entries.map(e => JSON.stringify(e)).join('\n') || '(journal empty)' };
+    const day = nowISO().slice(0, 10);
+    const names = readdirSync(JOURNAL_DIR)
+      .filter(n => n === `${day}.jsonl` || (n.startsWith(`${day}-`) && n.endsWith('.jsonl')))
+      .sort();
+    const entries = [];
+    for (const name of names) {
+      for (const line of readFileSync(join(JOURNAL_DIR, name), 'utf8').split('\n').filter(Boolean)) {
+        try { entries.push(JSON.parse(line)); } catch { /* skip malformed line */ }
+      }
+    }
+    entries.sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+    const recent = entries.slice(-max);
+    return { ok: true, count: recent.length, entries: recent, output: recent.map(e => JSON.stringify(e)).join('\n') || '(journal empty)' };
   } catch (e) {
     return { ok: false, error: e?.message || String(e), entries: [] };
   }
