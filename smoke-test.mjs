@@ -239,6 +239,22 @@ try {
     const a4 = await pw.executeAction({ tool: 'install_repo', url: 'owner/repo' }, noLlm);
     assert.equal(a4.needsApproval, true);
   });
+  await checkAsync('consequential-action approval holds (phone/destructive/github/vault)', async () => {
+    const pw = await import('./nova-powers.mjs');
+    const noLlm = async () => { throw new Error('no llm needed'); };
+    const h1 = await pw.executeAction({ tool: 'phone_link', action: 'tap', x: 10, y: 20 }, noLlm);
+    assert.equal(h1.needsApproval, true);
+    assert.equal(h1.approvalCard.kind, 'phone_link:tap');
+    const h2 = await pw.executeAction({ tool: 'run_command', cmd: 'rm -rf /tmp/nova-should-not-run' }, noLlm);
+    assert.equal(h2.needsApproval, true);
+    const h3 = await pw.executeAction({ tool: 'github', action: 'create_issue', repo: 'o/r' }, noLlm);
+    assert.equal(h3.needsApproval, true);
+    const h4 = await pw.executeAction({ tool: 'vault', action: 'get', name: 'test-secret' }, noLlm);
+    assert.equal(h4.needsApproval, true);
+    const ok1 = await pw.executeAction({ tool: 'run_command', cmd: 'echo approval-gate-ok' }, noLlm);
+    assert.equal(ok1.ok, true);
+    assert.match(String(ok1.output || ''), /approval-gate-ok/);
+  });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {
     assert.deepEqual(NovaDebugger.list().sessions, []);
