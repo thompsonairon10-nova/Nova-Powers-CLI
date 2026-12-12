@@ -44,6 +44,33 @@ function snapshot(file) {
   fs.writeFileSync(path.join(dir,'source.sha256'),`${hash(fs.readFileSync(file))}\n`);
   return dir;
 }
+function snapshotDirs(name) {
+  try { return fs.readdirSync(STORE,{withFileTypes:true}).filter(e=>e.isDirectory()&&e.name.startsWith(`${name}-`)).map(e=>e.name).sort(); } catch { return []; }
+}
+function latestSnapshotHash(name) {
+  const dirs = snapshotDirs(name);
+  if (!dirs.length) return null;
+  try { return fs.readFileSync(path.join(STORE,dirs[dirs.length-1],'source.sha256'),'utf8').trim(); } catch { return null; }
+}
+function pruneSnapshots(keep = 10) {
+  try {
+    const known = listSourceFiles();
+    const byFile = new Map();
+    for (const e of fs.readdirSync(STORE,{withFileTypes:true})) {
+      if (!e.isDirectory()) continue;
+      const name = known.find(n => e.name.startsWith(`${n}-`));
+      if (!name) continue;
+      if (!byFile.has(name)) byFile.set(name, []);
+      byFile.get(name).push(e.name);
+    }
+    for (const dirs of byFile.values()) {
+      dirs.sort();
+      for (const d of dirs.slice(0, Math.max(0, dirs.length - keep))) {
+        try { fs.rmSync(path.join(STORE,d),{recursive:true,force:true}); } catch {}
+      }
+    }
+  } catch {}
+}
 function journal(entry) {
   fs.mkdirSync(STORE,{recursive:true});
   fs.appendFileSync(path.join(STORE,'events.jsonl'),JSON.stringify({at:new Date().toISOString(),...entry})+'\n');
@@ -58,7 +85,8 @@ export const NovaSelfHeal = {
     for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;const check=syntax(file);if(!check.ok)findings.push({file:name,error:check.error});}
     if(findings.some(f=>f.error?.startsWith('Syntax checker unavailable:'))){journal({event:'startup-check-unavailable',findings});return {ok:false,unavailable:true,findings};}
     if(findings.length){journal({event:'startup-check-failed',findings});return {ok:false,findings};}
-    for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(fs.existsSync(file))snapshot(file);}
+    for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;if(latestSnapshotHash(name)!==hash(fs.readFileSync(file)))snapshot(file);}
+    pruneSnapshots();
     journal({event:'healthy-start',files:listSourceFiles().length});
     return {ok:true,files:listSourceFiles()};
   },

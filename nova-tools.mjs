@@ -8,7 +8,25 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { parseDuckDuckGoResults } from './nova-search-results.mjs';
 
-const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const ADB_PATH = process.platform === 'win32'
+  ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
+  : (process.env.ADB_PATH || 'adb');
+
+// Platform default shell for exec(): PowerShell on Windows, the user's
+// login shell ($SHELL) elsewhere, falling back to /bin/sh.
+export function defaultShell() {
+  if (process.platform === 'win32') return 'powershell.exe';
+  return process.env.SHELL || '/bin/sh';
+}
+
+// God mode (opt-in, local owner only): NOVA_GOD_MODE=1 lets this PC's own
+// operator bypass the MCP approved:true gate and the dangerous-git block.
+// Signing-key transfer blocks, secret redaction, and the read-only MCP
+// token limit still apply in god mode.
+export function isGodMode() {
+  const v = String(process.env.NOVA_GOD_MODE || '').toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
 const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 
 function makeDiff(oldText, newText, path = 'file') {
@@ -193,7 +211,7 @@ export const SisterTools = {
   async run_command(cmd, opts = {}) {
     const cwd = typeof opts.cwd === 'string' && opts.cwd ? opts.cwd : undefined;
     const timeout = Number(opts.timeout || 120000);
-    const shell = opts.shell || 'powershell.exe';
+    const shell = opts.shell || defaultShell();
     const started = Date.now();
     const env = { ...process.env };
     if (opts.env && typeof opts.env === 'object' && !Array.isArray(opts.env)) {
@@ -291,7 +309,7 @@ export const SisterTools = {
     const root = resolve(cwd || '.');
     const checks = [];
     const run = (name, cmd) => new Promise((resolve) => {
-      exec(cmd, { cwd: root, timeout: 15000, windowsHide: true, shell: 'powershell.exe', maxBuffer: 1024*1024 }, (err, stdout, stderr) => {
+      exec(cmd, { cwd: root, timeout: 15000, windowsHide: true, shell: defaultShell(), maxBuffer: 1024*1024 }, (err, stdout, stderr) => {
         resolve({ name, ok: !err, output: String(stdout||stderr||err?.message||'').trim().slice(0, 500) });
       });
     });
@@ -304,7 +322,13 @@ export const SisterTools = {
     // process was launched. Fallback chain: python -> py -3 -> the
     // standard per-user install path. First success wins.
     {
-      let pyCheck = await run('python', 'python --version');
+      let pyCheck = process.platform === 'win32'
+        ? await run('python', 'python --version')
+        : await run('python3', 'python3 --version');
+      if (process.platform !== 'win32' && (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output))) {
+        const alt = await run('python', 'python --version');
+        if (alt.ok && /^Python 3\./.test(alt.output)) pyCheck = alt;
+      }
       if (!pyCheck.ok || !/^Python 3\./.test(pyCheck.output)) {
         const alt = await run('python', 'py -3 --version');
         if (alt.ok && /^Python 3\./.test(alt.output)) pyCheck = alt;
@@ -427,16 +451,21 @@ export const SisterTools = {
   async open_browser(url, browser = 'default') {
     const targetUrl = url || 'https://www.youtube.com';
     const b = String(browser).toLowerCase();
-    let cmd = `start "${targetUrl}"`;
-    if (b.includes('edge')) cmd = `start msedge "${targetUrl}"`;
-    else if (b.includes('firefox')) cmd = `start firefox "${targetUrl}"`;
-    else if (b.includes('brave')) cmd = `start brave "${targetUrl}"`;
-    else if (b.includes('opera')) cmd = `start opera "${targetUrl}"`;
-    else if (b.includes('chrome')) cmd = `start chrome "${targetUrl}"`;
-    else cmd = `start chrome "${targetUrl}" 2>nul || start msedge "${targetUrl}" 2>nul || start "${targetUrl}"`;
+    const devNull = process.platform === 'win32' ? 'nul' : '/dev/null';
+    let cmd;
+    if (process.platform === 'darwin') cmd = `open "${targetUrl}"`;
+    else if (process.platform === 'win32') {
+      cmd = `start "${targetUrl}"`;
+      if (b.includes('edge')) cmd = `start msedge "${targetUrl}"`;
+      else if (b.includes('firefox')) cmd = `start firefox "${targetUrl}"`;
+      else if (b.includes('brave')) cmd = `start brave "${targetUrl}"`;
+      else if (b.includes('opera')) cmd = `start opera "${targetUrl}"`;
+      else if (b.includes('chrome')) cmd = `start chrome "${targetUrl}"`;
+      else cmd = `start chrome "${targetUrl}" 2>nul || start msedge "${targetUrl}" 2>nul || start "${targetUrl}"`;
+    } else cmd = `xdg-open "${targetUrl}"`;
 
     exec(cmd);
-    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>nul`);
+    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>${devNull}`);
     return { ok: true, msg: `Launched ${targetUrl} in ${browser}` };
   },
 

@@ -15,6 +15,15 @@ const READONLY_TOKEN_FILE = path.join(STORE, 'nova-powers-mcp-readonly-token.txt
 const CONNECTION_FILE = path.join(STORE, 'nova-powers-mcp-connection.json');
 const ENABLE_FILE = path.join(STORE, 'nova-powers-mcp-enabled');
 
+// God mode (opt-in, local owner only): NOVA_GOD_MODE=1 bypasses the
+// approved:true gate for the full-token caller on this PC. The read-only
+// token stays read-only regardless. Keep in sync with isGodMode() in
+// nova-tools.mjs.
+function isGodMode() {
+  const v = String(process.env.NOVA_GOD_MODE || '').toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
 function powerEntry() {
   if (process.env.NOVA_POWERS_ENTRY) return process.env.NOVA_POWERS_ENTRY;
   const sibling = path.join(path.dirname(fileURLToPath(import.meta.url)), 'nova-powers.mjs');
@@ -301,6 +310,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
         role: 'tool_server',
         name: 'Nova-Powers PC',
         busy,
+        godMode: isGodMode(),
         assistant: 'Nova phone app remains the assistant and active model; this server only provides PC tools/results.',
         tools: mcpTools().map(t => t.name),
         approval: 'Consequential actions require explicit user approval in Nova before calling (pass approved:true after user approves that specific action).',
@@ -341,7 +351,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       const level = ['low','medium','high'].includes(String(args.level || '').toLowerCase()) ? String(args.level).toLowerCase() : '';
       const localOnly = typeof args.localOnly === 'boolean' ? args.localOnly : undefined;
       const mode = ['workshop','chat','phone_help'].includes(String(args.mode || '').toLowerCase()) ? String(args.mode).toLowerCase() : 'workshop';
-      if (args.approved !== true) return approvalError(toolName);
+      if (!isGodMode() && args.approved !== true) return approvalError(toolName);
       const work = async () => {
       busy = true;
       if (!quiet) process.stdout.write(`[Nova-Powers MCP] Started one authenticated phone request (${mode}).\n`);
@@ -408,7 +418,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     const allowed = new Set(mcpTools().map(t => t.name));
     if (!mapped || !allowed.has(toolName)) return fail(-32602, `Unknown tool: ${toolName || '(empty)'}`);
 
-    if (needsApproval(toolName, args) && args.approved !== true) return approvalError(toolName);
+    if (!isGodMode() && needsApproval(toolName, args) && args.approved !== true) return approvalError(toolName);
 
     const action = { ...args, tool: mapped };
     // normalize a few friendly aliases

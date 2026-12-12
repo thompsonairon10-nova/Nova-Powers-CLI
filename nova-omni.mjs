@@ -17,8 +17,16 @@ import { homedir } from 'node:os';
 import { exec, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const ADB_PATH = process.platform === 'win32'
+  ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
+  : (process.env.ADB_PATH || 'adb');
 const STORE = join(homedir(), '.nova-cli');
+
+// Platform default shell for exec(): PowerShell on Windows, $SHELL elsewhere.
+function defaultShell() {
+  if (process.platform === 'win32') return 'powershell.exe';
+  return process.env.SHELL || '/bin/sh';
+}
 
 const R = '\x1b[0m', B = '\x1b[1m', D = '\x1b[2m';
 const CY = '\x1b[36m', GR = '\x1b[32m', YL = '\x1b[33m', RD = '\x1b[31m', MG = '\x1b[35m';
@@ -36,7 +44,7 @@ export const OmniTools = {
   // 1. run_command
   async run_command(cmd) {
     return new Promise((resolve) => {
-      exec(cmd, { shell: 'powershell.exe', maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
+      exec(cmd, { shell: defaultShell(), maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
         resolve({ ok: !err, output: (stdout || stderr || (err ? err.message : '')).trim() });
       });
     });
@@ -69,7 +77,9 @@ export const OmniTools = {
     const target = browserName ? browserName.toLowerCase() : null;
 
     let launchCmd = '';
-    if (target === 'edge' || target === 'msedge') {
+    if (process.platform === 'darwin') launchCmd = `open "${targetUrl}"`;
+    else if (process.platform !== 'win32') launchCmd = `xdg-open "${targetUrl}"`;
+    else if (target === 'edge' || target === 'msedge') {
       launchCmd = `start msedge "${targetUrl}"`;
     } else if (target === 'firefox') {
       launchCmd = `start firefox "${targetUrl}"`;
@@ -88,7 +98,7 @@ export const OmniTools = {
     exec(launchCmd);
 
     // Also dispatch to connected phone if attached
-    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>nul`);
+    exec(`"${ADB_PATH}" shell am start -a android.intent.action.VIEW -d "${targetUrl}" 2>${process.platform === 'win32' ? 'nul' : '/dev/null'}`);
 
     const chosen = target || 'default browser';
     return { ok: true, msg: `Opened ${targetUrl} in ${chosen} on PC (and Phone if attached).` };

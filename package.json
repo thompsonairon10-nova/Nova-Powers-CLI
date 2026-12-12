@@ -2,7 +2,7 @@
   "name": "nova-terminal",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "nova-powers.mjs",
   "scripts": {
     "test": "node smoke-test.mjs"
   },

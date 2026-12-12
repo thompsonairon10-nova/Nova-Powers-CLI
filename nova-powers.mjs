@@ -10,7 +10,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
-import { SisterTools } from './nova-tools.mjs';
+import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
 import { slaySamsungPhoneProblems } from './nova-level5.mjs';
 import { SisterForge } from './nova-forge.mjs';
 import { adversarialSwarm, evolveTool, startOmegaDaemon } from './nova-omega.mjs';
@@ -503,14 +503,15 @@ export function providerStatus() {
     ? (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1')
     : (session.apiBaseOverride || cfg.ApiBase || 'https://openrouter.ai/api/v1');
   const hasApiKey = !!(session.apiKeyOverride || cfg.ApiKey);
-  return { provider, model, base, local, hasApiKey, keySource: session.apiKeyOverride ? 'runtime' : (cfg.ApiKey ? 'config' : 'none') };
+  return { provider, model, base, local, hasApiKey, keySource: session.apiKeyOverride ? 'runtime' : (cfg.ApiKey ? 'config' : 'none'), godMode: isGodMode() };
 }
 
 function printProviderStatus(prefix = 'Provider') {
   const s = providerStatus();
   const keyNote = s.provider === 'openrouter' ? `  ${D}|${R} apiKey=${s.hasApiKey ? `set (${s.keySource})` : 'missing'}` : '';
   const levelNote = s.provider === 'openrouter' ? `  ${D}|${R} level=${session.level || 'low'}` : '';
-  console.log(`${CY}${prefix}:${R} ${s.provider}  ${D}|${R} model=${s.model}  ${D}|${R} base=${s.base}${keyNote}${levelNote}`);
+  const godNote = s.godMode ? `  ${D}|${R} GOD_MODE=on` : '';
+  console.log(`${CY}${prefix}:${R} ${s.provider}  ${D}|${R} model=${s.model}  ${D}|${R} base=${s.base}${keyNote}${levelNote}${godNote}`);
 }
 
 export async function fetchOpenRouterModels({ filter = '' } = {}) {
@@ -1113,9 +1114,9 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
         /(?:\bpush\b|nova-release|\.jks\b|\.p12\b|private.?key|keystore)/i.test(command)) {
       return { ok: false, error: 'Signing keys and certificates cannot be transferred to the phone or link outbox.' };
     }
-    const r = await SisterTools.run_command(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || 'powershell.exe', env: act.env, signal });
+    const r = await SisterTools.run_command(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), env: act.env, signal });
     sessionDebug.lastEnv = act.env && typeof act.env === 'object' ? act.env : null;
-    sessionDebug.last = { kind:'run_command', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||'powershell.exe', envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode };
+    sessionDebug.last = { kind:'run_command', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||defaultShell(), envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode };
     return { ...r, output: SisterTools._redact(r.output||''), stdout: SisterTools._redact(r.stdout||''), stderr: SisterTools._redact(r.stderr||'') };
   }
   if (act.tool === 'find_app' || act.tool === 'locate_app' || act.tool === 'locate_program' || act.tool === 'find_program') {
@@ -1126,22 +1127,22 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
   }
   if (act.tool === 'debug_run' || act.tool === 'repro') {
     const command = String(act.cmd || act.command || '');
-    const r = await SisterTools.debug_run(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || 'powershell.exe', env: act.env, signal });
+    const r = await SisterTools.debug_run(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), env: act.env, signal });
     sessionDebug.lastEnv = act.env && typeof act.env === 'object' ? act.env : null;
-    sessionDebug.last = { kind:'debug_run', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||'powershell.exe', envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath };
+    sessionDebug.last = { kind:'debug_run', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||defaultShell(), envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath };
     return r;
   }
   if (act.tool === 'verify') {
     const command = String(act.cmd || act.command || '');
-    const r = await SisterTools.verify(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || 'powershell.exe', env: act.env, signal });
+    const r = await SisterTools.verify(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), env: act.env, signal });
     sessionDebug.lastEnv = act.env && typeof act.env === 'object' ? act.env : null;
-    sessionDebug.last = { kind:'verify', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||'powershell.exe', envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath, verified:r.verified };
+    sessionDebug.last = { kind:'verify', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||defaultShell(), envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath, verified:r.verified };
     return r;
   }
   if (act.tool === 'rerun_last' || act.tool === 'rerun') {
     if (!sessionDebug.last?.command) return { ok:false, error:'No previous command to rerun.' };
     const last = sessionDebug.last;
-    const r = await SisterTools.debug_run(last.command, { cwd: last.cwd || '', timeout: last.timeout || 120000, shell: last.shell || 'powershell.exe', env: sessionDebug.lastEnv, signal });
+    const r = await SisterTools.debug_run(last.command, { cwd: last.cwd || '', timeout: last.timeout || 120000, shell: last.shell || defaultShell(), env: sessionDebug.lastEnv, signal });
     sessionDebug.last = { ...last, at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath, rerun:true };
     return r;
   }
@@ -1190,7 +1191,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     return await SisterTools.doctor(act.cwd || act.path || '.');
   }
   if (act.tool === 'git') {
-    return await SisterTools.git(act.args || act.argv || [], { cwd: act.cwd || act.path || '.', allowDangerous: act.allowDangerous === true, timeout: act.timeout });
+    return await SisterTools.git(act.args || act.argv || [], { cwd: act.cwd || act.path || '.', allowDangerous: act.allowDangerous === true || isGodMode(), timeout: act.timeout });
   }
   if (act.tool === 'web_fetch' || act.tool === 'fetch_url' || act.tool === 'fetch') {
     return await SisterTools.web_fetch(act.url, { timeout: act.timeout, maxChars: act.maxChars });
@@ -1486,7 +1487,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     const slug = slugMatch[1];
     const repoName = slug.split('/')[1];
     const dirRaw = String(act.dir || act.path || '').trim();
-    const dest = dirRaw || join(process.env.USERPROFILE || '', 'NovaCLI', 'repos', repoName);
+    const dest = dirRaw || join(process.env.USERPROFILE || homedir(), 'NovaCLI', 'repos', repoName);
     const parent = dirname(dest);
     if (existsSync(dest)) {
       const st = await SisterTools.git(['status', '--porcelain'], { cwd: dest, timeout: 20000 });
@@ -1576,7 +1577,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
     return { ok: false, error: `Unsupported vault action: ${act.action}` };
   }
   if (act.tool === 'gather_phone_source' || act.tool === 'phone_source_info' || act.tool === 'inspect_phone_source') {
-    const dest = String(act.path || act.dir || join(process.env.USERPROFILE || '', 'NovaCLI', 'repos', 'nova')).trim();
+    const dest = String(act.path || act.dir || join(process.env.USERPROFILE || homedir(), 'NovaCLI', 'repos', 'nova')).trim();
     let synced = 'exists';
     if (!existsSync(join(dest, '.git'))) {
       try { mkdirSync(dirname(dest), { recursive: true }); } catch {}
@@ -1757,6 +1758,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
       gradle: 'Gradle.Gradle',
     })[step] || '';
     const ensureGoPortable = async () => {
+      if (process.platform !== 'win32') return has('go');
       // PRIMARY Go route: official portable ZIP into the user profile.
       // The GoLang.Go MSI needs admin and can stall under a medium-integrity
       // winget session (observed exit 1, orphan msiexec); the ZIP needs no

@@ -4,7 +4,7 @@ Nova-Powers is the PC-side brain/workshop for Nova: a terminal agent + web UI + 
 server that runs on the owner's Windows PC, drives the PC (files, commands, browser,
 apps, repos), talks to Nova phone over Tailscale, and can modify/repair its own source.
 
-- **Default model chain (OpenRouter):** `stealth/tinsel-alpha` → `z-ai/glm-5.3-flash` → `meta/muse-ember`
+- **Default model (OpenRouter):** `z-ai/glm-5.3-flash` (code default; override via `ModelOR` in config or `--model`)
 - **Reasoning level default:** `low` everywhere
 - **Local model (optional):** Ollama `qwen3.5:4b` at `http://127.0.0.1:11434/v1` via `/local`
 - **Context:** ~1M-token hard ceiling (980k budget), ~100k soft compression window, 100,000 stored turns
@@ -23,8 +23,7 @@ Config lives at `~/.nova-cli/config.json` (never commit it):
 {
   "ApiKey": "<openrouter key>",
   "ApiBase": "https://openrouter.ai/api/v1",
-  "ModelOR": "stealth/tinsel-alpha",
-  "ModelORFallbacks": ["z-ai/glm-5.3-flash", "meta/muse-ember"],
+  "ModelOR": "z-ai/glm-5.3-flash",
   "UseLocalModel": false,
   "LocalModel": "qwen3.5:4b",
   "LocalBase": "http://127.0.0.1:11434/v1",
@@ -34,6 +33,14 @@ Config lives at `~/.nova-cli/config.json` (never commit it):
 
 Runtime key overrides (`--api-key`, `--level`, …) are never persisted. `/save` persists
 provider/model selection only.
+
+### God mode (opt-in, local owner only)
+
+Set `NOVA_GOD_MODE=1` in the environment of the terminal/MCP process. God mode
+bypasses the MCP `approved:true` gate (full-token callers) and the dangerous-git
+block, and shows as `GOD_MODE=on` in `--status` / `godMode:true` in MCP status.
+It does **not** bypass the signing-key transfer block, secret redaction, or the
+read-only MCP token's read-only limit — those stay on in every mode.
 
 ```powershell
 # Terminal (agent + conversation)
@@ -60,16 +67,15 @@ node smoke-test.mjs
 
 ## Models, levels, and the picker
 
-Default chain (OpenRouter, reasoning effort **low** unless you raise it):
+Default model (OpenRouter, reasoning effort **low** unless you raise it):
 
 | Role | Model id |
 |---|---|
-| Primary | `stealth/tinsel-alpha` (free) |
-| Fallback 1 | `z-ai/glm-5.3-flash` |
-| Fallback 2 | `meta/muse-ember` |
+| Default | `z-ai/glm-5.3-flash` (code default) |
 
-Fallbacks engage **only** when running the configured default and the primary fails
-(HTTP error or empty reply). An explicitly picked model never silently switches.
+Selection order: runtime `--model`/`/model` → `ModelOR` in `~/.nova-cli/config.json`
+→ code default above. There is no hardcoded fallback chain; an explicitly picked
+model never silently switches.
 
 Switching models — three surfaces, same underlying selection:
 

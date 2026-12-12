@@ -37,7 +37,7 @@ try {
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui.mjs'); });
-  const { SisterTools } = await import('./nova-tools.mjs');
+  const { SisterTools, defaultShell, isGodMode } = await import('./nova-tools.mjs');
   check('diagnostic parser extracts file, line, and column', () => {
     const locations = SisterTools.parse_error_locations('src\\app.ts:18:7: error TS1005');
     assert.equal(locations[0]?.file, 'src\\app.ts');
@@ -99,6 +99,21 @@ try {
   check('process manager rejects an empty launch and reports an empty list', () => {
     assert.equal(NovaProcesses.start({}).ok, false);
     assert.deepEqual(NovaProcesses.status().processes, []);
+  });
+  check('default shell matches platform', () => {
+    const sh = defaultShell();
+    assert.equal(typeof sh, 'string');
+    assert.ok(sh.length > 0);
+    if (process.platform === 'win32') assert.equal(sh, 'powershell.exe');
+    else assert.notEqual(sh, 'powershell.exe');
+  });
+  check('god mode is env opt-in and off by default', () => {
+    delete process.env.NOVA_GOD_MODE;
+    assert.equal(isGodMode(), false);
+    process.env.NOVA_GOD_MODE = '1';
+    assert.equal(isGodMode(), true);
+    delete process.env.NOVA_GOD_MODE;
+    assert.equal(isGodMode(), false);
   });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {
