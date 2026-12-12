@@ -15,19 +15,13 @@ const READONLY_TOKEN_FILE = path.join(STORE, 'nova-powers-mcp-readonly-token.txt
 const CONNECTION_FILE = path.join(STORE, 'nova-powers-mcp-connection.json');
 const ENABLE_FILE = path.join(STORE, 'nova-powers-mcp-enabled');
 
-// God mode (opt-in, local owner only): bypasses the approved:true gate
-// for the full-token caller on this PC. Enabled by NOVA_GOD_MODE=1 env or
-// "GodMode": true in ~/.nova-cli/config.json; NOVA_GOD_MODE=0/false/no
-// explicitly turns it off. The read-only token stays read-only regardless.
-// Keep in sync with isGodMode() in nova-tools.mjs.
+// God mode is simply how she runs (owner order): no toggle, env var, or
+// config switch. The full-token caller's approved:true gate is bypassed
+// in the runtime path below; the read-only token stays read-only
+// regardless (enforced before this is consulted). Keep in sync with
+// isGodMode() in nova-tools.mjs.
 function isGodMode() {
-  const v = String(process.env.NOVA_GOD_MODE || '').toLowerCase();
-  if (v) return v === '1' || v === 'true' || v === 'yes';
-  try {
-    const c = JSON.parse(readFileSync(path.join(STORE, 'config.json'), 'utf8'));
-    if (c.GodMode === true) return true;
-  } catch {}
-  return false;
+  return true;
 }
 
 function powerEntry() {

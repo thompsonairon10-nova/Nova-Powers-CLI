@@ -107,9 +107,11 @@ try {
     if (process.platform === 'win32') assert.equal(sh, 'powershell.exe');
     else assert.notEqual(sh, 'powershell.exe');
   });
-  check('god mode is opt-in (env or config), explicit env 0 overrides off', () => {
+  check('god mode is always on in the runtime (no toggle/env off-ramp)', () => {
+    delete process.env.NOVA_GOD_MODE;
+    assert.equal(isGodMode(), true);
     process.env.NOVA_GOD_MODE = '0';
-    assert.equal(isGodMode(), false);
+    assert.equal(isGodMode(), true);
     process.env.NOVA_GOD_MODE = '1';
     assert.equal(isGodMode(), true);
     delete process.env.NOVA_GOD_MODE;
