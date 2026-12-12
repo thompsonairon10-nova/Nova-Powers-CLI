@@ -10,7 +10,7 @@ import { parseDuckDuckGoResults } from './nova-search-results.mjs';
 
 const ADB_PATH = process.platform === 'win32'
   ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
-  : (process.env.ADB_PATH || 'adb');
+  : (process.env.ADB_PATH || (existsSync(join(homedir(), 'platform-tools', 'adb')) ? join(homedir(), 'platform-tools', 'adb') : 'adb'));
 
 // Platform default shell for exec(): PowerShell on Windows, the user's
 // login shell ($SHELL) elsewhere, falling back to /bin/sh.
@@ -214,7 +214,7 @@ function _elevenKey() {
   for (const p of [join(homedir(), 'nova', '.env'), join(dirname(fileURLToPath(import.meta.url)), '.env')]) {
     try {
       const l = readFileSync(p, 'utf8').split(/\r?\n/).find(x => x.startsWith('ELEVENLABS_API_KEY='));
-      if (l) return l.split('=', 1)[1].trim().replace(/^["']|["']$/g, '');
+      if (l) return l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
     } catch {}
   }
   return '';
