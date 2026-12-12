@@ -27,6 +27,11 @@ filesystem: either side runs without the other. (`phone-vc251/` here is a
 frozen reference snapshot of a few phone files only — the canonical phone
 source is the `nova` repo.)
 
+**Standing law — one source each, always push:** every component has
+exactly one canonical source copy in its repo; duplicates and stale
+snapshots are removed, and each verified change is committed and pushed
+(Mac, Windows PC and phone copies all sync from the same `origin/main`).
+
 ---
 
 > Full build/fix history for this repo: [SESSION-HISTORY.md](SESSION-HISTORY.md)
