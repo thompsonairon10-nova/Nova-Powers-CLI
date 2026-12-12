@@ -17,6 +17,10 @@
     <string>/Users/aironthompson/.nvm/versions/node/v22.24.0/bin:/usr/local/bin:/usr/bin:/bin</string>
     <key>NOVA_GOD_MODE</key>
     <string>1</string>
+    <key>HOME</key>
+    <string>/Users/aironthompson</string>
+    <key>USER</key>
+    <string>aironthompson</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
