@@ -8,6 +8,7 @@ import { runSisterRequest } from '../nova-powers.mjs';
 import { SisterTools } from '../nova-tools.mjs';
 import { SisterBrowser } from '../nova-browser.mjs';
 import { NovaUiSessions } from '../nova-ui-session-store.mjs';
+import { SisterMind } from '../nova-mind.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.NOVA_POWERS_UI_PORT || 17660);
@@ -93,7 +94,13 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { return respond(res, 502, { error: 'ElevenLabs TTS request failed', detail: String(e?.message || e).slice(0, 200) }); }
   }
   if (req.method === 'GET' && path === '/preview.png') return respond(res, 200, readFileSync(join(root, 'preview.png')), 'image/png');
-  if (req.method === 'GET' && path === '/api/status') return respond(res, 200, { ok: true, busy: busyCount > 0, queued: [...tasks.values()].filter(t=>t.status==='queued').length, running: [...tasks.values()].filter(t=>t.status==='running').length });
+  if (req.method === 'GET' && path === '/api/status') {
+    let governingLoaded = [];
+    let journalRecent = [];
+    try { governingLoaded = SisterMind.governingContext?.().loaded || []; } catch {}
+    try { journalRecent = (SisterMind.journalRecent?.(5).entries || []); } catch {}
+    return respond(res, 200, { ok: true, busy: busyCount > 0, queued: [...tasks.values()].filter(t=>t.status==='queued').length, running: [...tasks.values()].filter(t=>t.status==='running').length, governingLoaded, journalRecent });
+  }
   if (req.method === 'GET' && path === '/api/session/latest') {
     const saved = NovaUiSessions.latest();
     if (!saved) return respond(res, 200, { ok:true, session:null });

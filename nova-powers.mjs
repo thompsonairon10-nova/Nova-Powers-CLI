@@ -22,6 +22,9 @@ import { NovaDebugger } from './nova-debugger.mjs';
 import { runAgentPool } from './nova-agent-pool.mjs';
 import { SisterAppForge } from './nova-appforge.mjs';
 import { SisterMind } from './nova-mind.mjs';
+import { NovaCapabilities } from './nova-capabilities.mjs';
+import { NovaTransaction } from './nova-transaction.mjs';
+import { createRecoveryTracker, noteAttempt } from './nova-recovery.mjs';
 import { SisterEngines } from './nova-engines.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
@@ -275,7 +278,7 @@ const TOOL_ICONS = {
   read_file: '📄', read_window: '📄', write_file: '✏️', edit_file: '🛠️', surgical_edit: '🛠️',
   list_dir: '📁', glob: '🗂️', search_files: '🔍', grep: '🔍', search_web: '🔍', search_resources: '🔍',
   research_workaround: '🔍', web_fetch: '🌐', open_browser: '🌐', browser: '🌐',
-  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', speak: '🔊', elevenlabs: '🎙️', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', deep_audit: '🕵️', disk_status: '💾', transcribe_audio: '🎙️', project_init: '🗂️', project_state: '🗂️', project_checkpoint: '💾', project_learn: '🎓', project_resume: '▶️', harvest_to_skill: '📚',
+  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', speak: '🔊', elevenlabs: '🎙️', capabilities: '🧭', transaction: '🧾', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', deep_audit: '🕵️', disk_status: '💾', transcribe_audio: '🎙️', project_init: '🗂️', project_state: '🗂️', project_checkpoint: '💾', project_learn: '🎓', project_resume: '▶️', harvest_to_skill: '📚',
   computer: '🖥️', find_app: '🔎', launch_terminal_app: '🚀',
   adb_action: '📱', phone_link: '📱', phone_debug: '📱', phone_workshop: '🔨',
   droid_phone: '📱', gather_phone_source: '📱',
@@ -1477,6 +1480,39 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (action === 'journal' || action === 'journal-tail' || action === 'journal_tail') return SisterMind.journalRecent(act.limit || 20);
     return { ok: false, error: `Unsupported memory action: ${act.action}` };
   }
+  if (act.tool === 'capabilities') {
+    const action = String(act.action || 'registry').toLowerCase();
+    if (action === 'discover' || action === 'assistants' || action === 'status') {
+      const assistants = NovaCapabilities.discoverAssistants();
+      return { ok: true, assistants, output: `External assistants: ${assistants.map(a => `${a.name}=${a.installed ? (a.version || 'installed') : 'not installed'}`).join(', ')}` };
+    }
+    if (action === 'registry' || action === 'refresh' || action === 'write' || action === 'rebuild') return await NovaCapabilities.writeCapabilityRegistry();
+    if (action === 'read' || action === 'registry-read' || action === 'show') return NovaCapabilities.readCapabilityRegistry();
+    if (action === 'route' || action === 'model_route' || action === 'model-route') {
+      return NovaCapabilities.routeModelRequest({ kind: act.kind || act.routeKind || 'general', task: act.task || '', level: act.level || 'low', paidApproved: act.paidApproved === true, localOnly: act.localOnly === true });
+    }
+    if (action === 'forge_protocol' || action === 'forge-protocol' || action === 'forge') return NovaCapabilities.forgeProtocol(act.name || act.toolName || '');
+    if (action === 'run_assistant' || action === 'run-assistant' || action === 'delegate_external') {
+      if (act.approved !== true && act.confirm !== true) {
+        return upgradeHold('capabilities:run_assistant', { assistant: act.assistant || act.name || '', note: 'Runs an external assistant CLI on this PC. Nova-Powers stays accountable and must independently verify its result before integration.' });
+      }
+      return await NovaCapabilities.runAssistant(act.assistant || act.name || '', act.task || act.prompt || '', { cwd: act.cwd || act.path || '', timeoutMs: act.timeout });
+    }
+    return { ok: false, error: `Unsupported capabilities action: ${act.action}. Use discover|registry|read|route|forge_protocol|run_assistant.` };
+  }
+  if (act.tool === 'transaction') {
+    const action = String(act.action || 'audit').toLowerCase();
+    if (action === 'snapshot') return NovaTransaction.snapshotFiles(act.files || act.paths || act.path || [], { label: act.label || '' });
+    if (action === 'list') return NovaTransaction.listTransactions(act.limit || 20);
+    if (action === 'audit') return NovaTransaction.auditChangeSet(act.cwd || act.path || '.');
+    if (action === 'restore' || action === 'rollback') {
+      if (act.approved !== true && act.confirm !== true) {
+        return upgradeHold('transaction:restore', { id: act.id || '', note: 'Restore overwrites live files from a hash-verified snapshot manifest.' });
+      }
+      return NovaTransaction.restoreTransaction(act.id || '');
+    }
+    return { ok: false, error: `Unsupported transaction action: ${act.action}. Use snapshot|list|audit|restore.` };
+  }
   if (act.tool === 'engine' || act.tool === 'engines') {
     const name = act.name || act.engine || act.workflow || act.task || '';
     const params = { ...act, ...(act.args && typeof act.args === 'object' ? act.args : {}) };
@@ -2488,7 +2524,9 @@ const TOOL_DEFS = [
   ['parse_errors', 'Parse compiler/test output into file:line locations (text)'],
   ['doctor', 'Environment/tooling diagnostics'],
   ['self_heal', 'Inspect/repair/rollback own Nova-Powers source (action: inspect/repair/rollback; file, target, replacement)'],
-  ['memory', 'SisterMind memory (action: remember/recall/search/note/notes/stats/sync...; key/value/text)'],
+  ['memory', 'SisterMind memory (action: remember/recall/search/note/notes/stats/sync/governing/journal...; key/value/text)'],
+  ['capabilities', 'Capability discovery/registry + external assistants + model routing (action: discover|registry|read|route|forge_protocol|run_assistant; assistant/name/task)'],
+  ['transaction', 'Snapshot/audit/restore changed files (action: snapshot|list|audit|restore; files/path/id)'],
   ['vault', 'Encrypted secret store (action: set/get; name) — confirm by name only, never echo values'],
   ['plan', 'Session plan steps (action: add/done/clear/set; step/text)'],
   ['auto_learn', 'Learn a topic once: search, synthesize, write+verify a skill (topic)'],
@@ -2499,9 +2537,6 @@ const TOOL_DEFS = [
   ['deep_audit', 'Deep audit: folders/gaps/security/API/config (path)'],
   ['disk_status', 'Disk free space + big consumers in her store'],
   ['transcribe_audio', 'Transcribe audio with local Whisper (path)'],
-  ['remote', 'Remote discover/connect (discover | host|serial|url)'],
-  ['absorb_skill', 'Absorb a Hermes-style SKILL.md (url|owner/repo|path)'],
-  ['search_skills', 'Search local+GitHub+web skills/tools (query)'],
   ['remote', 'Remote discover/connect (discover | host|serial|url)'],
   ['evolve_tool', 'Create and syntax-check a local tool (name, code, description)'],
   ['adversarial_swarm', 'Model-assisted builder/verifier/red-team review (task)'],
@@ -2588,6 +2623,9 @@ async function runSisterRequestInner(input, opts = {}) {
   let lastSig = '';
   let stallCount = 0;
   let stallBounces = 0;
+  const recovery = createRecoveryTracker();
+  let recoveryBlocker = '';
+  const pendingRecoveryNotes = [];
   const maxRounds = Math.max(10, Number(process.env.NOVA_MAX_ROUNDS || 100) || 100);
   for (let round = 0; round < maxRounds; round++) {
     throwIfAborted();
@@ -2695,6 +2733,7 @@ async function runSisterRequestInner(input, opts = {}) {
         continue;
       }
       if (actionsRun === 0 && isHardRefusal(reply)) reply = professionalBlocker();
+      else if (recoveryBlocker && isCompletionClaim(reply)) reply = `${recoveryBlocker} No completion is claimed.`;
       else if (completionState({ actionsRun, lastMutatingAction, lastVerifiedAction, plan: sessionPlan }) === 'IMPLEMENTED' && isCompletionClaim(reply)) reply = professionalUnverified();
       conversation.push({ role: 'assistant', content: reply });
       if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch {}
@@ -2745,6 +2784,11 @@ async function runSisterRequestInner(input, opts = {}) {
           lastMutatingAction = actionsRun;
         }
       }
+      try {
+        const rec = noteAttempt(recovery, act, out);
+        if (rec.action === 'switch' || rec.action === 'block') pendingRecoveryNotes.push(rec.message);
+        if (rec.action === 'block') recoveryBlocker = rec.message;
+      } catch {}
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
@@ -2755,12 +2799,16 @@ async function runSisterRequestInner(input, opts = {}) {
       role: 'user',
       content: `TOOL_RESULT (${act.tool}):\n${JSON.stringify(out).slice(0, outputLimit)}`
     });
+    const flushRecoveryNotes = () => {
+      while (pendingRecoveryNotes.length) conversation.push({ role: 'system', content: pendingRecoveryNotes.shift() });
+    };
     if (acts.length > 1 && acts.every(a => parallelReadTools.has(a.tool))) {
       const results = await Promise.all(acts.map(act => execOne(act).catch(e => {
         throwIfAborted();
         return { act, out: { ok: false, error: e?.message || String(e), tool: act.tool } };
       })));
       for (const r of results) pushResult(r);
+      flushRecoveryNotes();
     } else {
       let stallBounced = false;
       for (const act of acts) {
@@ -2776,6 +2824,7 @@ async function runSisterRequestInner(input, opts = {}) {
           pushResult({ act, out });
           conversation.push({ role: 'system', content: `STOP — you hit a wall: ${act.tool} failed repeatedly with the same error. Do not stop, do not restart the task from zero, and do not repeat that identical failing call. Pick up exactly where you are — everything above is your current state — and continue by a DIFFERENT route now: another tool, another command, another approach, or research_workaround/search_resources. Keep working until the task is verifiably done or a tool you ran proves a concrete blocker; then report professionally ending with the single best route you recommend and why.` });
           stallBounced = true;
+          flushRecoveryNotes();
           break;
         }
         if (stallCount >= 3) {
@@ -2784,6 +2833,7 @@ async function runSisterRequestInner(input, opts = {}) {
           return msg;
         }
         pushResult({ act, out });
+        flushRecoveryNotes();
       }
       if (stallBounced) continue;
     }

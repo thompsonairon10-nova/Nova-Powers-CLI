@@ -156,6 +156,8 @@ function mcpTools() {
     A('nova_powers_git','Git (safe by default)','Run safe git subcommands (status/log/diff/show/branch/remote). Dangerous ops blocked unless allowDangerous=true.',{ args:{type:'array',items:{type:'string'}}, cwd:{type:'string'}, allowDangerous:{type:'boolean'}, timeout:{type:'number'} },['args'],{needsApproval:true}),
     A('nova_powers_github','GitHub tool','GitHub API/actions via configured token.',{ action:{type:'string'} },['action'],{needsApproval:true}),
     A('nova_powers_memory','Shared memory','Read/write/search shared PC memory (SisterMind).',{ action:{type:'string'}, key:{type:'string'}, value:{type:'string'}, query:{type:'string'}, title:{type:'string'}, body:{type:'string'} },['action'],{needsApproval:true}),
+    A('nova_powers_capabilities','Capabilities, assistants, routing, forge protocol','Discover/generated capability registry, external assistant discovery/run, model routing policy, and Tool Forge protocol. action discover|registry|read|route|forge_protocol|run_assistant.',{ action:{type:'string'}, assistant:{type:'string'}, name:{type:'string'}, task:{type:'string'}, prompt:{type:'string'}, kind:{type:'string'}, level:{type:'string'}, paidApproved:{type:'boolean'}, localOnly:{type:'boolean'}, cwd:{type:'string'}, timeout:{type:'number'} },['action'],{needsApproval:true}),
+    A('nova_powers_transaction','Transaction snapshot/audit/restore','Snapshot files with hash manifest, list snapshots, audit changed files + syntax, or restore a verified snapshot. action snapshot|list|audit|restore.',{ action:{type:'string'}, id:{type:'string'}, files:{type:'array',items:{type:'string'}}, paths:{type:'array',items:{type:'string'}}, path:{type:'string'}, cwd:{type:'string'}, label:{type:'string'}, limit:{type:'number'} },['action'],{needsApproval:true}),
     A('nova_powers_engine','Engines (learn/build/loop/evolve/etc)','Run Nova engines (learning/building/loop/muse/etc).',{ name:{type:'string'}, action:{type:'string'} },[],{needsApproval:true}),
     A('nova_powers_clone','Clone site/project','Clone a site/project (engines.cloning).',{ what:{type:'string'}, target:{type:'string'}, url:{type:'string'}, path:{type:'string'}, dir:{type:'string'} },[],{needsApproval:true}),
     A('nova_powers_learn','Learn / research topic','Engines learning/research on a topic with optional URLs.',{ topic:{type:'string'}, query:{type:'string'}, urls:{type:'array',items:{type:'string'}} },[],{needsApproval:true}),
@@ -305,7 +307,15 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       }
       if (name === 'nova_powers_memory') {
         const act = String(a.action || 'recap').toLowerCase();
-        return !['recap','last','session','live','current','recall','get','search','find','notes','list-notes','read-note','read','stats','digest','status'].includes(act);
+        return !['recap','last','session','live','current','recall','get','search','find','notes','list-notes','read-note','read','stats','digest','status','governing','docs','journal','journal-tail'].includes(act);
+      }
+      if (name === 'nova_powers_capabilities') {
+        const act = String(a.action || 'registry').toLowerCase();
+        return !['discover','assistants','status','read','registry-read','show','route','model_route','forge_protocol','forge'].includes(act);
+      }
+      if (name === 'nova_powers_transaction') {
+        const act = String(a.action || 'audit').toLowerCase();
+        return ['restore','rollback'].includes(act);
       }
       if (name === 'nova_powers_process_manager') return !['status','logs'].includes(String(a.action || '').toLowerCase());
       if (name === 'nova_powers_debugger') return !['list','status','stack','locals'].includes(String(a.action || '').toLowerCase());

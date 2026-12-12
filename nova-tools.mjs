@@ -2,7 +2,7 @@
  * Local tools and skills available to Sister without an external agent host.
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, statfsSync, rmSync } from 'node:fs';
-import { dirname, join, resolve, relative } from 'node:path';
+import { dirname, join, resolve, relative, basename } from 'node:path';
 import { exec, execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -35,6 +35,40 @@ function projectSlug(name) {
 function projectDir(slug) { return join(PROJECTS_DIR, slug); }
 function readProjectJson(dir, file, fallback) {
   try { return JSON.parse(readFileSync(join(dir, file), 'utf8')); } catch { return fallback; }
+}
+
+function buildProjectMap(root, limit = 1000) {
+  const base = resolve(String(root || ''));
+  const files = [];
+  const byExt = {};
+  const topLevel = new Set();
+  const entrypoints = [];
+  const ignored = new Set(['.git', 'node_modules', '__pycache__', '.nova-cli', 'dist', 'build']);
+  const walk = (dir, depth) => {
+    if (files.length >= limit) return;
+    let names = [];
+    try { names = readdirSync(dir).sort(); } catch { return; }
+    for (const name of names) {
+      if (ignored.has(name)) continue;
+      const full = join(dir, name);
+      let st;
+      try { st = statSync(full); } catch { continue; }
+      if (depth === 0) topLevel.add(st.isDirectory() ? `${name}/` : name);
+      if (st.isDirectory()) { walk(full, depth + 1); continue; }
+      const rel = relative(base, full);
+      const ext = (name.split('.').pop() || '').toLowerCase();
+      byExt[ext || '(none)'] = (byExt[ext || '(none)'] || 0) + 1;
+      if (['package.json', 'pyproject.toml', 'requirements.txt', 'cargo.toml', 'go.mod', 'pom.xml', 'build.gradle', 'androidmanifest.xml', 'main.mjs', 'index.js', 'server.py'].includes(name.toLowerCase()) || rel.toLowerCase().endsWith('androidmanifest.xml')) entrypoints.push(rel);
+      files.push({ path: rel, bytes: st.size, ext });
+      if (files.length >= limit) return;
+    }
+  };
+  try {
+    const st = statSync(base);
+    if (st.isDirectory()) walk(base, 0);
+    else if (st.isFile()) files.push({ path: basename(base), bytes: st.size, ext: (base.split('.').pop() || '').toLowerCase() });
+  } catch { return { root: base, generatedAt: new Date().toISOString(), fileCount: 0, files: [], byExt: {}, topLevel: [], entrypoints: [], error: 'root not readable' }; }
+  return { root: base, generatedAt: new Date().toISOString(), fileCount: files.length, truncated: files.length >= limit, files, byExt, topLevel: [...topLevel].sort(), entrypoints };
 }
 
 function makeDiff(oldText, newText, path = 'file') {
@@ -1666,11 +1700,17 @@ export const SisterTools = {
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         }, null, 2) + '\n', 'utf8');
-        writeFileSync(join(dir, 'PROJECT_MAP.json'), JSON.stringify({ root: String(opts.path || opts.root || ''), files: [] }, null, 2) + '\n', 'utf8');
+        const mapRoot = String(opts.path || opts.root || '');
+        writeFileSync(join(dir, 'PROJECT_MAP.json'), JSON.stringify(mapRoot ? buildProjectMap(mapRoot) : { root: '', files: [] }, null, 2) + '\n', 'utf8');
         const checks = (Array.isArray(opts.acceptance) ? opts.acceptance : [])
           .map(c => ({ text: String(c?.text || c).trim(), passed: !!c?.passed }))
           .filter(c => c.text);
         writeFileSync(join(dir, 'ACCEPTANCE.json'), JSON.stringify({ checks }, null, 2) + '\n', 'utf8');
+      } else if (opts.path || opts.root) {
+        const existingMap = readProjectJson(dir, 'PROJECT_MAP.json', {});
+        if (!existingMap.fileCount) {
+          writeFileSync(join(dir, 'PROJECT_MAP.json'), JSON.stringify(buildProjectMap(String(opts.path || opts.root)), null, 2) + '\n', 'utf8');
+        }
       }
       return { ok: true, name: slug, existed, dir, output: `Project workspace ${existed ? 'resumed (existing)' : 'initialized'}: ${slug} (${dir})` };
     } catch (e) {
