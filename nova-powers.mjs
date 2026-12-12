@@ -439,7 +439,7 @@ function wrapTextLine(line, width) {
   if (cur) out.push(cur);
   return out.length ? out : [''];
 }
-function normalPromptStr() { return isThemeFancy() ? `${CY}${B}›${R} ` : '› '; }
+function normalPromptStr() { return isThemeFancy() ? `${GR}${B}You ›${R} ` : 'You › '; }
 function workingPromptStr() {
   return isThemeFancy()
     ? `${ELECTRIC}⚡${R} ${CY}›${R} ${ITALIC}${VIOLET_N}type to redirect this turn · Tab queues it for after${R} `
