@@ -9,6 +9,24 @@ apps, repos), talks to Nova phone over Tailscale, and can modify/repair its own 
 - **Local model (optional):** Ollama `qwen3.5:4b` at `http://127.0.0.1:11434/v1` via `/local`
 - **Context:** ~1M-token hard ceiling (980k budget), ~100k soft compression window, 100,000 stored turns
 
+## Separation: computer vs. phone
+
+This repo is the **computer side only**: the terminal agent, MCP tool
+server and web UI that run on the owner's Windows PC (primary deployment,
+`autostart/*.ps1`, bake/signing roads) and on a Mac copy built from the
+identical source (launchd-supervised here). The phone app (`com.nova.agent`)
+is a separate Android codebase in the separate **`nova`** repo — separate
+build, signing, configs and credentials (this side: `~/.nova-cli/config.json`;
+phone side: her vault). God modes are separate too: this side's opt-in is
+`NOVA_GOD_MODE` / `"GodMode": true` in the computer config; the phone's is
+the in-app Settings › Permissions toggle. The two sides meet only through
+protocols — the NovaLink stream link, MCP (this server is tools-only; the
+phone remains the assistant and active model, never switched by this
+side's model choices), and the OpenCode link. No shared process or
+filesystem: either side runs without the other. (`phone-vc251/` here is a
+frozen reference snapshot of a few phone files only — the canonical phone
+source is the `nova` repo.)
+
 ---
 
 > Full build/fix history for this repo: [SESSION-HISTORY.md](SESSION-HISTORY.md)
