@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 
 const MCP_PROTOCOL = '2025-03-26';
@@ -16,7 +16,10 @@ const CONNECTION_FILE = path.join(STORE, 'nova-powers-mcp-connection.json');
 const ENABLE_FILE = path.join(STORE, 'nova-powers-mcp-enabled');
 
 function powerEntry() {
-  return process.env.NOVA_POWERS_ENTRY || path.join(homedir(), 'NovaCLI', 'nova-terminal', 'nova-powers.mjs');
+  if (process.env.NOVA_POWERS_ENTRY) return process.env.NOVA_POWERS_ENTRY;
+  const sibling = path.join(path.dirname(fileURLToPath(import.meta.url)), 'nova-powers.mjs');
+  if (existsSync(sibling)) return sibling;
+  return path.join(homedir(), 'NovaCLI', 'nova-terminal', 'nova-powers.mjs');
 }
 
 function getToken() {
@@ -38,7 +41,7 @@ function getReadOnlyToken() {
     token = crypto.randomBytes(32).toString('base64url');
     writeFileSync(READONLY_TOKEN_FILE, `${token}\n`, { mode: 0o600 });
   }
-  try { writeFileSync(join(homedir(), 'Desktop', 'NOVA-POWERS-MCP-READONLY-TOKEN.txt'), `${token}\n`); } catch {}
+  try { writeFileSync(path.join(homedir(), 'Desktop', 'NOVA-POWERS-MCP-READONLY-TOKEN.txt'), `${token}\n`, { mode: 0o600 }); } catch {}
   return token;
 }
 
@@ -96,7 +99,7 @@ function mcpTools() {
     A('nova_powers_grep','Search file contents','Search code/text with regex or literal. Args: pattern, path/cwd?, include/glob?, literal?, caseSensitive?, limit?',{ pattern:{type:'string'}, path:{type:'string'}, cwd:{type:'string'}, include:{type:'string'}, glob:{type:'string'}, literal:{type:'boolean'}, caseSensitive:{type:'boolean'}, limit:{type:'number'} },['pattern']),
     A('nova_powers_parse_errors','Parse error locations (read-only)','Extract file:line(:col) locations from error/build output text.',{ text:{type:'string'}, output:{type:'string'} },[]),
 
-    A('nova_powers_doctor','nova_powers_find_app','nova_powers_repo_events','PC doctor / env info (read-only)','Check node/npm/git/python/rg + project scripts for a cwd. Args: cwd/path?',{ cwd:{type:'string'}, path:{type:'string'} },[]),
+    A('nova_powers_doctor','PC doctor / env info (read-only)','Check node/npm/git/python/rg + project scripts for a cwd. Args: cwd/path?',{ cwd:{type:'string'}, path:{type:'string'} },[]),
     // Commands / debug (consequential)
     A('nova_powers_find_app','Find a program on this PC (read-only)','Search PATH, per-app install folders and shortcuts for a program by name (e.g. hermes) and return the real executable path(s). Use before launching an app you have not launched before.',{ app:{type:'string'}, name:{type:'string'} },[]),
     A('nova_powers_install_repo','Clone/install a GitHub repo','Clone owner/name (or github.com URL) into ~/NovaCLI/repos/<name> (or dir), then install deps when detected (npm via package.json, pip via requirements.txt). Set install=none to clone only.',{ url:{type:'string'}, repo:{type:'string'}, dir:{type:'string'}, install:{type:'string',enum:['auto','none','npm','pip']} },[],{needsApproval:true}),
@@ -470,19 +473,6 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
   }
   server.on('close', () => { try { if (existsSync(ENABLE_FILE)) writeFileSync(ENABLE_FILE, 'stopped\n'); } catch {} });
   return { server, url: connection.url, tokenFile: TOKEN_FILE, connectionFile: CONNECTION_FILE };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const command = (process.argv[2] || 'start').toLowerCase();
-  if (command === 'start') {
-    startNovaPowersMcp().catch((e) => {
-      process.stderr.write(`[Nova-Powers MCP] Could not start: ${e?.message || String(e)}\n`);
-      process.exitCode = 1;
-    });
-  } else {
-    process.stderr.write('Usage: node nova-powers-mcp.mjs start\n');
-    process.exitCode = 2;
-  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
