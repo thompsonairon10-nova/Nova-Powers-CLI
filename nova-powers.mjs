@@ -40,17 +40,20 @@ const R = '\x1b[0m', B = '\x1b[1m', D = '\x1b[2m', ITALIC = '\x1b[3m';
 // logo family so the whole terminal matches the mark.
 function tc(r, g, b) { return `\x1b[38;2;${r};${g};${b}m`; }
 function tbg(r, g, b) { return `\x1b[48;2;${r};${g};${b}m`; }
-const CY = tc(56, 189, 248);        // electric sky blue (links, tool names)
-const GR = tc(45, 212, 191);        // ok / diff-add teal-cyan
-const YL = tc(192, 132, 252);       // violet (warnings, queue)
-const RD = tc(248, 113, 113);
-const MG = tc(167, 139, 250);       // violet (Sister/diff headers)
-const ICE = tc(186, 230, 253);      // ice blue (primary text accents)
-const WHITE_N = tc(240, 249, 255);
-const ELECTRIC = tc(59, 130, 246);
-const VIOLET_N = tc(139, 92, 246);
-const DIM_BLUE = tc(100, 130, 190); // dimmed blue-grey (thinking, footers)
-const DEEP_BG = tbg(3, 7, 24);
+// Palette: OpenCode dark theme (anomalyco/opencode, packages/tui/src/theme/assets/opencode.json):
+// primary darkStep9 #fab283, secondary #5c9cf5, accent #9d7cd8, diffAdded #4fd6be,
+// text darkStep12 #eeeeee, muted darkStep11 #808080, red #e06c75, yellow #e5c07b, bg #0a0a0a.
+const CY = tc(92, 156, 245);        // OpenCode secondary (links, tool names)
+const GR = tc(79, 214, 190);        // OpenCode diffAdded (ok / owner's You line)
+const YL = tc(229, 192, 123);       // OpenCode darkYellow (warnings, queue)
+const RD = tc(224, 108, 117);       // OpenCode darkRed
+const MG = tc(157, 124, 216);       // OpenCode darkAccent (Sister/diff headers)
+const ICE = tc(238, 238, 238);      // OpenCode darkStep12 text (primary accents)
+const WHITE_N = tc(238, 238, 238);  // OpenCode darkStep12
+const ELECTRIC = tc(250, 178, 131); // OpenCode darkStep9 primary (borders, rules, prompt marks)
+const VIOLET_N = tc(157, 124, 216); // OpenCode darkAccent
+const DIM_BLUE = tc(128, 128, 128); // OpenCode darkStep11 muted (thinking, footers)
+const DEEP_BG = tbg(10, 10, 10);    // OpenCode darkStep1 background
 
 // ---------------- Nova terminal theme (logo colours, Hermes layout) ----------------
 // The PC terminal wears the owner logo: a NOVA-POWERS block banner across
@@ -72,7 +75,7 @@ function stripAnsi(s) { return String(s).replace(/\x1b\[[0-9;]*m/g, ''); }
 function visLen(s) { return stripAnsi(s).length; }
 function padVis(s, w) { const l = visLen(s); return l >= w ? s : s + ' '.repeat(w - l); }
 function truncPlain(s, w) { const t = String(s); return t.length <= w ? t : t.slice(0, Math.max(0, w - 1)).trimEnd() + '…'; }
-const GRAD_STOPS = [[224, 242, 254], [34, 211, 238], [59, 130, 246], [139, 92, 246]];
+const GRAD_STOPS = [[238, 238, 238], [92, 156, 245], [250, 178, 131], [157, 124, 216]]; // OpenCode dark: text -> secondary -> primary -> accent
 function gradRGB(t) {
   const x = Math.max(0, Math.min(1, t)) * (GRAD_STOPS.length - 1);
   const i = Math.min(GRAD_STOPS.length - 2, Math.floor(x));

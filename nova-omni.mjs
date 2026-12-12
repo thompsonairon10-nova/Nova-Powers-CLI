@@ -91,7 +91,7 @@ export const OmniTools = {
       launchCmd = `start chrome "${targetUrl}"`;
     } else {
       // Default: tries Chrome first, falls back to Edge, then Windows default protocol handler
-      launchCmd = `start chrome "${targetUrl}" 2>nul || start msedge "${targetUrl}" 2>nul || start "${targetUrl}"`;
+      launchCmd = `start chrome "${targetUrl}" 2>/dev/null || start msedge "${targetUrl}" 2>/dev/null || start "${targetUrl}"`;
     }
 
     // Execute on PC

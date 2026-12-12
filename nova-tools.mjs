@@ -577,7 +577,7 @@ export const SisterTools = {
       else if (b.includes('brave')) cmd = `start brave "${targetUrl}"`;
       else if (b.includes('opera')) cmd = `start opera "${targetUrl}"`;
       else if (b.includes('chrome')) cmd = `start chrome "${targetUrl}"`;
-      else cmd = `start chrome "${targetUrl}" 2>nul || start msedge "${targetUrl}" 2>nul || start "${targetUrl}"`;
+      else cmd = `start chrome "${targetUrl}" 2>/dev/null || start msedge "${targetUrl}" 2>/dev/null || start "${targetUrl}"`;
     } else cmd = `xdg-open "${targetUrl}"`;
 
     exec(cmd);

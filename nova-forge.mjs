@@ -36,7 +36,7 @@ export const SisterForge = {
       const buffer = Buffer.from(await res.arrayBuffer());
       writeFileSync(outPath, buffer);
       // Auto-sync image to phone storage
-      exec(`"${ADB_PATH}" push "${outPath}" /sdcard/Pictures/ 2>nul`);
+      exec(`"${ADB_PATH}" push "${outPath}" /sdcard/Pictures/ 2>/dev/null`);
       return { ok: true, path: outPath, msg: `Image generated and synced to phone: ${name}` };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -50,7 +50,7 @@ export const SisterForge = {
     return new Promise((resolve) => {
       exec(cmd, (err, stdout, stderr) => {
         if (!err) {
-          exec(`"${ADB_PATH}" push "${out}" /sdcard/Movies/ 2>nul`);
+          exec(`"${ADB_PATH}" push "${out}" /sdcard/Movies/ 2>/dev/null`);
           resolve({ ok: true, path: out, msg: `Video built and synced to phone: ${out}` });
         } else {
           resolve({ ok: false, error: stderr || err.message });
@@ -71,11 +71,11 @@ export const SisterForge = {
     if (format === 'docx' || format === 'pdf' || format === 'html') {
       const outDoc = join(MEDIA_DIR, `${slug}.${format}`);
       await new Promise((r) => exec(`pandoc "${mdPath}" -o "${outDoc}"`, () => r()));
-      exec(`"${ADB_PATH}" push "${outDoc}" /sdcard/Documents/ 2>nul`);
+      exec(`"${ADB_PATH}" push "${outDoc}" /sdcard/Documents/ 2>/dev/null`);
       return { ok: true, path: outDoc, msg: `Document forged in ${style} style: ${slug}.${format}` };
     }
 
-    exec(`"${ADB_PATH}" push "${mdPath}" /sdcard/Documents/ 2>nul`);
+    exec(`"${ADB_PATH}" push "${mdPath}" /sdcard/Documents/ 2>/dev/null`);
     return { ok: true, path: mdPath, msg: `Document forged: ${slug}.md` };
   },
 
@@ -145,8 +145,8 @@ ${rawContent.slice(0, 3000)}
     writeFileSync(skillPath, skillMarkdown, 'utf8');
 
     // 5. Cross-Device Brain Sync: PUSH TO NOVA ON PHONE
-    exec(`"${ADB_PATH}" shell mkdir -p /sdcard/Nova/skills/${skillName} 2>nul`);
-    exec(`"${ADB_PATH}" push "${skillPath}" /sdcard/Nova/skills/${skillName}/SKILL.md 2>nul`);
+    exec(`"${ADB_PATH}" shell mkdir -p /sdcard/Nova/skills/${skillName} 2>/dev/null`);
+    exec(`"${ADB_PATH}" push "${skillPath}" /sdcard/Nova/skills/${skillName}/SKILL.md 2>/dev/null`);
 
     return {
       ok: true,
@@ -158,8 +158,8 @@ ${rawContent.slice(0, 3000)}
   // 6. Cross-Device Brain Sync (Everything Sister Learns Goes to Nova)
   async sync_all_to_nova() {
     console.log('\n[*] Syncing all Sister skills, tools, and memory to Nova on phone...');
-    exec(`"${ADB_PATH}" push "${SKILLS_DIR}/" /sdcard/Nova/skills/ 2>nul`);
-    exec(`"${ADB_PATH}" push "${STORE}/config.json" /sdcard/Nova/config.json 2>nul`);
+    exec(`"${ADB_PATH}" push "${SKILLS_DIR}/" /sdcard/Nova/skills/ 2>/dev/null`);
+    exec(`"${ADB_PATH}" push "${STORE}/config.json" /sdcard/Nova/config.json 2>/dev/null`);
     return { ok: true, msg: 'Full brain sync to Nova complete.' };
   }
 };

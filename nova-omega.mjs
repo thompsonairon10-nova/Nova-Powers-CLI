@@ -77,7 +77,7 @@ function proactiveReport(msg) {
   // Push report to phone as text file
   const f = join(BRAIN_DIR, 'proactive-report.txt');
   writeFileSync(f, msg, 'utf8');
-  exec(`"${ADB}" push "${f}" /sdcard/Nova/brain/proactive-report.txt 2>nul`);
+  exec(`"${ADB}" push "${f}" /sdcard/Nova/brain/proactive-report.txt 2>/dev/null`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -94,8 +94,8 @@ function memRead(key) { return brain.sharedMemory[key]?.value; }
 async function syncBrainToPhone() {
   const snap = join(BRAIN_DIR, 'shared-memory.json');
   if (existsSync(snap)) {
-    exec(`"${ADB}" shell mkdir -p /sdcard/Nova/brain 2>nul`);
-    exec(`"${ADB}" push "${snap}" /sdcard/Nova/brain/shared-memory.json 2>nul`);
+    exec(`"${ADB}" shell mkdir -p /sdcard/Nova/brain 2>/dev/null`);
+    exec(`"${ADB}" push "${snap}" /sdcard/Nova/brain/shared-memory.json 2>/dev/null`);
   }
 }
 
@@ -104,7 +104,7 @@ async function speakToNova(text) {
   memWrite('speak_queue', text);
   await syncBrainToPhone();
   // If ElevenLabs key available, trigger TTS via phone's Nova app
-  exec(`"${ADB}" shell am broadcast -a com.nova.agent.ACTION_SPEAK --es text "${text.replace(/"/g, "'")}" 2>nul`);
+  exec(`"${ADB}" shell am broadcast -a com.nova.agent.ACTION_SPEAK --es text "${text.replace(/"/g, "'")}" 2>/dev/null`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -225,7 +225,7 @@ async function applyLevel5Armor(serial) {
     'shell appops set com.nova.agent MANAGE_EXTERNAL_STORAGE allow',
     'shell appops set com.nova.agent SYSTEM_ALERT_WINDOW allow',
   ];
-  for (const c of cmds) await adb(`${c} 2>nul`, serial);
+  for (const c of cmds) await adb(`${c} 2>/dev/null`, serial);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
