@@ -4,10 +4,10 @@ import { join, dirname } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { runSisterRequest } from './nova-powers.mjs';
-import { SisterTools } from './nova-tools.mjs';
-import { SisterBrowser } from './nova-browser.mjs';
-import { NovaUiSessions } from './nova-ui-session-store.mjs';
+import { runSisterRequest } from '../nova-powers.mjs';
+import { SisterTools } from '../nova-tools.mjs';
+import { SisterBrowser } from '../nova-browser.mjs';
+import { NovaUiSessions } from '../nova-ui-session-store.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.NOVA_POWERS_UI_PORT || 17660);
@@ -57,11 +57,11 @@ const server = http.createServer(async (req, res) => {
   const path = new URL(req.url || '/', 'http://127.0.0.1').pathname;
   // No origin permit (owner): the pane is the terminal UI itself.
   if (req.method === 'GET' && path === '/') {
-    const page = readFileSync(join(root, 'nova-powers-ui', 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script></body>');
+    const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script></body>');
     return respond(res, 200, page, 'text/html; charset=utf-8');
   }
-  if (req.method === 'GET' && path === '/models-ui.js') return respond(res, 200, readFileSync(join(root, 'nova-powers-ui', 'models-ui.js')), 'text/javascript; charset=utf-8');
-  if (req.method === 'GET' && path === '/preview.png') return respond(res, 200, readFileSync(join(root, 'nova-powers-ui', 'preview.png')), 'image/png');
+  if (req.method === 'GET' && path === '/models-ui.js') return respond(res, 200, readFileSync(join(root, 'models-ui.js')), 'text/javascript; charset=utf-8');
+  if (req.method === 'GET' && path === '/preview.png') return respond(res, 200, readFileSync(join(root, 'preview.png')), 'image/png');
   if (req.method === 'GET' && path === '/api/status') return respond(res, 200, { ok: true, busy: busyCount > 0, queued: [...tasks.values()].filter(t=>t.status==='queued').length, running: [...tasks.values()].filter(t=>t.status==='running').length });
   if (req.method === 'GET' && path === '/api/session/latest') {
     const saved = NovaUiSessions.latest();
@@ -353,7 +353,7 @@ const server = http.createServer(async (req, res) => {
 
 export async function startNovaPowersUi() {
   try {
-    const healMod = await import('./nova-self-heal.mjs');
+    const healMod = await import('../nova-self-heal.mjs');
     const r = await healMod.NovaSelfHeal.startup();
     if (!r.ok && !r.unavailable) for (const f of r.findings || []) await healMod.NovaSelfHeal.rollback(f.file).catch(() => {});
   } catch {}
