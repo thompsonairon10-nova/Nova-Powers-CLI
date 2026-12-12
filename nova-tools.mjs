@@ -94,6 +94,17 @@ function globToRegex(pattern) {
   return new RegExp(re, 'i');
 }
 
+// Unified resource search plan (web + YouTube + GitHub + X), pure for tests.
+export function resourceSearchPlan(query) {
+  const q = String(query || '').trim();
+  return [
+    { source: 'web', query: q },
+    { source: 'youtube', query: `site:youtube.com ${q}` },
+    { source: 'github', query: q },
+    { source: 'x', query: `site:x.com ${q}` },
+  ];
+}
+
 export const SisterTools = {
   // find_app — locate a program on this PC by name: PATH first, then the
   // per-user install roots for that app name, then shortcuts. Bounded walks.
@@ -471,7 +482,7 @@ export const SisterTools = {
 
   // 6. search_web — multi-backend: DDG html bot-blocks often, so try
   //    Bing, Mojeek, DDG-lite, then DDG html. Same return shape throughout.
-  async search_web(query) {
+  async search_web(query, opts = {}) {
     const q = String(query || '').trim();
     if (!q) return { ok: false, error: 'search_web needs a query.' };
     const decode = (str) => String(str || '')
@@ -533,8 +544,11 @@ export const SisterTools = {
       ['ddglite', `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, parseDdglite],
       ['ddghtml', `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, (html) => parseDuckDuckGoResults(html, 8)],
     ];
+    const activeBackends = Array.isArray(opts.backends) && opts.backends.length
+      ? backends.filter(([name]) => opts.backends.includes(name))
+      : backends;
     let lastErr = null;
-    for (const [name, url, parser] of backends) {
+    for (const [name, url, parser] of activeBackends) {
       try {
         const html = await fetchText(url);
         const items = parser(html).filter(it => it.title && it.url);
@@ -545,6 +559,75 @@ export const SisterTools = {
       } catch (e) { lastErr = e; }
     }
     return { ok: false, error: `All search backends returned no results.${lastErr ? ' Last error: ' + lastErr.message : ''}`, query: q, results: '', items: [] };
+  },
+
+  // 6b. search_resources — one call across web + YouTube + GitHub + X,
+  //     deduped by URL, partial failures reported per source.
+  async search_resources(query, opts = {}) {
+    const q = String(query || '').trim();
+    if (!q) return { ok: false, error: 'search_resources needs a query.' };
+    const per = Math.max(1, Math.min(10, Number(opts.limit || 5) || 5));
+    const plan = resourceSearchPlan(q);
+    const errors = {};
+    const gather = async (step) => {
+      if (step.source === 'github') {
+        const headers = { 'user-agent': 'nova-powers/1.0', accept: 'application/vnd.github+json' };
+        const tok = process.env.GITHUB_TOKEN || '';
+        if (tok) headers.authorization = `Bearer ${tok}`;
+        const res = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=${per}`, {
+          headers,
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!res.ok) throw new Error(`GitHub search HTTP ${res.status}`);
+        const data = await res.json();
+        return (data.items || []).map(it => ({
+          source: 'github',
+          title: String(it.full_name || ''),
+          url: String(it.html_url || ''),
+          snippet: String(it.description || '').slice(0, 300),
+        }));
+      }
+      const restricted = step.source === 'youtube' || step.source === 'x';
+      const out = restricted
+        ? await SisterTools.search_web(step.query, { backends: ['ddglite', 'mojeek', 'ddghtml'] })
+        : await SisterTools.search_web(step.query);
+      if (!out?.ok) throw new Error(out?.error || 'no results');
+      const items = out.items || [];
+      const filtered = step.source === 'youtube'
+        ? items.filter(it => /youtube\.com\//i.test(it.url || ''))
+        : step.source === 'x'
+          ? items.filter(it => /(^|\.)x\.com\//i.test(it.url || ''))
+          : items;
+      if (restricted && !filtered.length) throw new Error(`no ${step.source} results matched`);
+      return filtered.slice(0, per).map(it => ({
+        source: step.source,
+        title: String(it.title || ''),
+        url: String(it.url || ''),
+        snippet: String(it.snippet || '').slice(0, 300),
+      }));
+    };
+    const settled = await Promise.allSettled(plan.map(gather));
+    const seen = new Set();
+    const results = [];
+    settled.forEach((r, i) => {
+      const src = plan[i].source;
+      if (r.status === 'rejected') { errors[src] = String(r.reason?.message || r.reason).slice(0, 200); return; }
+      for (const it of r.value) {
+        if (!it.url || seen.has(it.url)) continue;
+        seen.add(it.url);
+        results.push(it);
+      }
+    });
+    const counts = {};
+    for (const r of results) counts[r.source] = (counts[r.source] || 0) + 1;
+    return {
+      ok: results.length > 0,
+      query: q,
+      results,
+      counts,
+      errors,
+      ...(results.length ? {} : { error: 'All resource sources returned no results.' }),
+    };
   },
 
   async web_fetch(url, opts = {}) {

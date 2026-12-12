@@ -49,7 +49,7 @@ try {
   });
   await checkAsync('browser module loads without opening a browser', async () => { await import('./nova-browser.mjs'); });
   await checkAsync('UI module loads without binding a port', async () => { await import('./nova-powers-ui/fancy-server.mjs'); });
-  const { SisterTools, defaultShell, isGodMode } = await import('./nova-tools.mjs');
+  const { SisterTools, defaultShell, isGodMode, resourceSearchPlan } = await import('./nova-tools.mjs');
   check('diagnostic parser extracts file, line, and column', () => {
     const locations = SisterTools.parse_error_locations('src\\app.ts:18:7: error TS1005');
     assert.equal(locations[0]?.file, 'src\\app.ts');
@@ -127,6 +127,12 @@ try {
     process.env.NOVA_GOD_MODE = '1';
     assert.equal(isGodMode(), true);
     delete process.env.NOVA_GOD_MODE;
+  });
+  check('resource search plan covers web/youtube/github/x', () => {
+    const plan = resourceSearchPlan('node test runner');
+    assert.deepEqual(plan.map(p => p.source), ['web', 'youtube', 'github', 'x']);
+    assert.match(plan[1].query, /^site:youtube\.com /);
+    assert.match(plan[3].query, /^site:x\.com /);
   });
   const { NovaDebugger } = await import('./nova-debugger.mjs');
   await checkAsync('debugger listing and unknown-session errors are safe', async () => {

@@ -116,7 +116,7 @@ function mcpTools() {
     A('nova_powers_repo_events','Repo watcher events (read-only)','Read change events recorded by a watch_repo watcher (new commits, upstream moves, dirty-tree changes).',{ repo:{type:'string'}, path:{type:'string'}, id:{type:'string'} },[]),
     A('nova_powers_compile_all','Compile/build any project','Detect project type in dir and build with the right toolchain in order (Android APK via phone_workshop/gradle, Cargo, Go, CMake/Ninja, MinGW gcc/g++, MSVC cl, javac/maven, dotnet, Python/PyInstaller, npm). Verifies an artifact was produced. Optional toolchain forces one builder.',{ path:{type:'string'}, dir:{type:'string'}, toolchain:{type:'string'}, ext:{type:'string'} },[],{needsApproval:true}),
     A('nova_powers_gather_phone_source','Gather Nova phone source (codebase map)','Sync the persistent phone-source clone (~/NovaCLI/repos/nova) and return its framework map: build road, manifest SDK, recent commits, key modules. Call FIRST before fixing/editing anything in her source.',{ path:{type:'string'}, sync:{type:'boolean'} },[],{needsApproval:true}),
-    A('nova_powers_auto_learn','Learn a topic online and save it as a skill','One call: searches official docs/GitHub/YouTube/web for the topic, synthesizes steps, writes the skill file and verifies it loads. Optional urls are fetched first.',{ topic:{type:'string'}, skillName:{type:'string'}, source:{type:'string',enum:['auto','official','github','youtube','web']}, urls:{type:'array',items:{type:'string'}} },['topic'],{needsApproval:true}),
+    A('nova_powers_auto_learn','Learn a topic online and save it as a skill','One call: searches official docs/GitHub/YouTube/web for the topic, synthesizes steps, writes the skill file and verifies it loads. Optional urls are fetched first.',{ topic:{type:'string'}, skillName:{type:'string'}, source:{type:'string',enum:['auto','official','github','youtube','x','web']}, urls:{type:'array',items:{type:'string'}} },['topic'],{needsApproval:true}),
     A('nova_powers_vault','Nova-Powers vault (codes/secrets)','Store/recall codes and secrets in the PC encrypted vault (survives restarts/shutdowns). action=set|get|list|delete with name (+value for set). Values are never listed.',{ action:{type:'string',enum:['set','get','list','delete']}, name:{type:'string'}, value:{type:'string'} },['action'],{needsApproval:true}),
     A('nova_powers_set_model','Set Nova-Powers default model','Change the PC-side default model (session-only, or persistent with save=true). Provider local/openrouter optional. This changes Nova-Powers own model on the PC only — never Nova phone active model.',{ model:{type:'string'}, provider:{type:'string',enum:['local','openrouter']}, save:{type:'boolean'}, persist:{type:'boolean'} },['model'],{needsApproval:true}),
     A('nova_powers_launch_terminal_app','Launch terminal app in new window','Open an interactive terminal app (hermes, opencode, python REPL, etc.) in its OWN new console window and return immediately. Use when the user says pull up/open/launch a terminal app — never run_command for TUIs (they hang).',{ app:{type:'string'}, command:{type:'string'}, args:{type:'array',items:{type:'string'}} },[],{needsApproval:true}),
@@ -136,6 +136,7 @@ function mcpTools() {
     // Web/research
     A('nova_powers_web_fetch','Fetch URL (read)','Fetch a URL and return content.',{ url:{type:'string'}, timeout:{type:'number'}, maxChars:{type:'number'} },['url']),
     A('nova_powers_search_web','Search web (read)','Search the web for info.',{ query:{type:'string'}, limit:{type:'number'} },['query']),
+    A('nova_powers_search_resources','Search resources: web+YouTube+GitHub+X (read-only)','One call searches the web, YouTube, GitHub and X for a topic and returns deduped results labelled by source.',{ query:{type:'string'}, limit:{type:'number'} },['query']),
     A('nova_powers_research_workaround','Research workaround (read)','Search for fixes/workarounds for an issue.',{ task:{type:'string'}, query:{type:'string'} },[]),
     A('nova_powers_open_browser','Open browser URL','Open a URL in the browser on PC.',{ url:{type:'string'} },['url'],{needsApproval:true}),
 
@@ -278,7 +279,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     const readOnlyTools = new Set([
       'nova_powers_status','nova_powers_models','nova_powers_list_tools',
       'nova_powers_read_file','nova_powers_read_window','nova_powers_list_dir','nova_powers_glob','nova_powers_grep','nova_powers_parse_errors',
-      'nova_powers_last_run','nova_powers_web_fetch','nova_powers_search_web','nova_powers_research_workaround',
+      'nova_powers_last_run','nova_powers_web_fetch','nova_powers_search_web','nova_powers_search_resources','nova_powers_research_workaround',
       'nova_powers_list_skills','nova_powers_load_skill','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
     ]);
     const needsApproval = (name, a={}) => {
