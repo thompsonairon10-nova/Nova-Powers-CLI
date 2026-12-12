@@ -153,22 +153,38 @@ async function ensure(engineName) {
   else if (want.channel) launchOpts.channel = want.channel;
 
   const driver = want.kind === 'firefox' ? pw.firefox : want.kind === 'webkit' ? pw.webkit : pw.chromium;
+  // Nova's OWN browser: bundled engines get a persistent profile (her logins/cookies
+  // survive restarts; profile lives in her brain store, never inside a git repo).
+  const profileDir = process.env.NOVA_BROWSER_PROFILE || join(homedir(), '.nova-cli', 'browser-profile');
   let browser;
+  let context;
   try {
-    browser = await driver.launch(launchOpts);
+    if (want.bundled) {
+      mkdirSync(profileDir, { recursive: true });
+      context = await driver.launchPersistentContext(profileDir, {
+        ...launchOpts,
+        viewport: want.kind === 'chromium' ? null : undefined,
+        acceptDownloads: true,
+        ignoreHTTPSErrors: true,
+      });
+      browser = context.browser();
+    } else {
+      browser = await driver.launch(launchOpts);
+    }
   } catch (e) {
     const hint = want.stock
       ? ' Playwright cannot drive a stock Firefox; use "firefox" (the Playwright build) instead.'
       : '';
     throw new Error(`${want.label} could not launch: ${e.message}.${hint}`);
   }
-
-  const context = await browser.newContext({
-    viewport: want.kind === 'chromium' ? null : undefined,
-    acceptDownloads: true,
-    ignoreHTTPSErrors: true,
-  });
-  const page = await context.newPage();
+  if (!context) {
+    context = await browser.newContext({
+      viewport: want.kind === 'chromium' ? null : undefined,
+      acceptDownloads: true,
+      ignoreHTTPSErrors: true,
+    });
+  }
+  const page = context.pages()[0] || await context.newPage();
   page.setDefaultTimeout(DEFAULT_TIMEOUT);
   const logs = [];
   const errors = [];
@@ -192,7 +208,7 @@ async function ensure(engineName) {
     }
   });
   selectedEngine = want.key;
-  state = { browser, context, page, logs, errors, downloads, network, pw, engine: want.key };
+  state = { browser, context, page, logs, errors, downloads, network, pw, engine: want.key, profileDir: want.bundled ? profileDir : null };
   return state;
 }
 
@@ -430,6 +446,7 @@ export const SisterBrowser = {
       url: state.page.url(),
       title: await state.page.title().catch(() => ''),
       tabs: pages.length,
+      profile: state.profileDir || null,
       output: `[${state.engine}] ${pages.length} tab(s) · ${state.page.url()}`,
     };
   },
