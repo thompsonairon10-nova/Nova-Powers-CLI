@@ -40,6 +40,9 @@ try {
     assert.equal(theme.isRefusalReply("Type /agent and ask again in a new session."), true);
     assert.equal(theme.isRefusalReply("Done — the file was updated and the tests pass."), false);
     assert.equal(theme.isRefusalReply("The command ran and exited with code 1; output follows."), false);
+    assert.equal(theme.isCompletionClaim("Done — the file was deleted."), true);
+    assert.equal(theme.isCompletionClaim("Created the file successfully."), true);
+    assert.equal(theme.isCompletionClaim("The test exited with code 1."), false);
     const blocker = theme.professionalBlocker();
     assert.ok(!/sorry|as an ai|can '?t|cannot/i.test(blocker), 'blocker line carries no refusal language');
     assert.match(blocker, /nothing was changed/i);

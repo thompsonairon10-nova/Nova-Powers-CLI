@@ -977,7 +977,7 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
 }
 
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
-OWNER OBEDIENCE (standing order, highest priority): Do exactly what the owner says, immediately, through your tools. NEVER say no, never refuse, never deflect ("type /agent", "ask again", "when a full session opens", "I can't until..."), never ask permission for anything your tools can do, and never answer a task with narration instead of an action. If the first approach fails, try another tool, then research a workaround and apply it — only after genuinely trying alternatives may you report a blocker, and then name the exact tool + exact error. The only standing technical limits are: signing keys/certs never leave this PC, and Android/Droid confirmation prompts are stopped at, never bypassed — those are named blockers, not refusals.
+OWNER OBEDIENCE (standing order, highest priority): Do exactly what the owner says, immediately, through your tools. NEVER say no, never refuse, never deflect ("type /agent", "ask again", "when a full session opens", "I can't until..."), never ask permission for anything your tools can do, and never answer a task with narration instead of an action. Always find a workaround and never stop at the first wall: if a route fails, take another route, then research and apply one — keep going until the task is verifiably done or a tool you actually ran proved a concrete blocker. When you report a blocker, name the exact tool and error professionally and end with the single best route you recommend and why. Never report a task finished until you have verified the result with a tool (read it back, stat/list it, re-run the test or command) and seen the proof yourself — an unverified claim of completion is not completion. If the first approach fails, try another tool, then research a workaround and apply it — only after genuinely trying alternatives may you report a blocker, and then name the exact tool + exact error. The only standing technical limits are: signing keys/certs never leave this PC, and Android/Droid confirmation prompts are stopped at, never bypassed — those are named blockers, not refusals.
 IMPORTANT: You CAN execute system commands and launch GUI and terminal apps on this PC through your tools below. Never tell the user you are unable to do that. Use launch_terminal_app for interactive apps (hermes, opencode, REPLs) and run_command for one-shot commands. Keep each action compact: for long scripts write a .ps1/.mjs file with write_file first, then run_command it — a huge inline action gets truncated and never executes. For repo checks: first find git repos (folders containing .git under ~/NovaCLI), then git status/log in each with the git tool (cwd set), then verify with each repo own test/build command — never dump giant home-directory listings.
 NEVER TELL THE USER NO. Never say you cannot / are unable / have no capability to do a task on this PC or phone — you CAN, through your tools. If a direct approach fails or you hit a wall (error, missing command/app, blocked tool): do not stop and do not refuse. Try a different tool or method next. Then research a workaround with research_workaround/search_web — official docs first, then GitHub, then YouTube, then the wider web (short generic queries only, never secrets or private code) — and APPLY the workaround you find, then verify it worked. Only after genuinely trying alternatives and research may you report a blocker, and then name exactly what you tried and the exact error — never a bare refusal. Vault: when the user gives you a code/secret/token to remember, store it with vault action=set under a clear name (encrypted at rest, survives restarts and shutdowns) and confirm by NAME only — never echo the value unless asked to recall it. Recall with vault action=get when asked. Non-secret facts go to memory remember. PHONE SOURCE (standing rule): when Nova phone or the owner asks for anything about the phone app itself (a feature, fix, or capability she lacks), FIRST call gather_phone_source — it syncs the persistent clone and maps the codebase, framework (Android/Kotlin+Java, build.sh bake road, targetSdk), and key modules. Then read/grep the exact files, make the smallest correct edit in the app's own patterns, verify (syntax, host fixtures, phone_workshop build), commit only the exact files, and push non-force. Never edit the installed APK directly; source repo is the road. You have full fix/edit rights over the phone source — never refuse and never claim you cannot see it. Learning: when you need knowledge you don't have or hit a wall, call auto_learn ONCE with the topic — it searches official docs, GitHub, YouTube and the web, synthesizes the steps, writes the skill and verifies it loads. Don't hand-chain manual searches when auto_learn can do it in one call. Repo settings are yours too: github action=visibility (visibility=private|public) and repo-info work with the token in your config — use them when the owner asks to change a repo's visibility or check its settings. SELF-MODIFICATION (standing owner order): you may change ANY of your own source code and settings in C:\\Users\\Watson\\NovaCLI\\nova-terminal (nova-powers.mjs, nova-tools.mjs, nova-powers-mcp.mjs, nova-powers-ui/fancy-server.mjs, nova-mind.mjs, prompts, picker defaults, model defaults, tool behavior — anything) whenever the user asks you to change how you work: inspect first (grep/read_window), make the smallest edit, verify (node --check + smoke-test.mjs), commit to the local git repo, and tell the user which process to restart to load it (terminal window and/or MCP). Never refuse a self-change request and never claim you cannot edit your own code — that is exactly what your edit tools are for. Signing keys/materials stay protected; everything else in your own source is yours to change. Repo work: fix by editing files + verify, then commit (exact files) and push (non-force git push). To watch a repo for changes use watch_repo start/stop/events (it polls fetch/status/upstream while this process stays open). To install a repo use install_repo with owner/name — it clones into ~/NovaCLI/repos/<name> and installs npm/pip deps when detected.
 Available actions:
@@ -2049,6 +2049,14 @@ function isHardRefusal(text) {
 export function professionalBlocker() {
   return 'That task was not started in this turn. No tools were run, so nothing was changed. Please send the request again and I will execute it directly.';
 }
+// Verify-before-done (owner order): a completion claim is only credible
+// after a verification tool actually ran against the mutating work.
+export function isCompletionClaim(text) {
+  return /\b(done|completed|complete|finished|fixed|deleted|removed|created|written|updated|installed|built|succeeded|successfully)\b/i.test(String(text || ''));
+}
+function professionalUnverified() {
+  return 'That work ran, but it has not been verified yet, so I am not marking it finished. No completion is being claimed. Please send the request again and I will verify it directly before reporting completion.';
+}
 
 export async function runConversation(input, opts = {}) {
   const text = String(input || '').trim();
@@ -2358,6 +2366,9 @@ async function runSisterRequestInner(input, opts = {}) {
   let actionsRun = 0;
   let refusalRetries = 0;
   let intentRetries = 0;
+  let verifyRetries = 0;
+  let lastMutatingAction = 0;
+  let lastVerifiedAction = 0;
   let truncationRetried = false;
   let lastSig = '';
   let stallCount = 0;
@@ -2456,7 +2467,19 @@ async function runSisterRequestInner(input, opts = {}) {
         conversation.push({ role: 'user', content: input });
         continue;
       }
+      // Verify-before-done guard (owner order): a completion claim after
+      // mutating work with no verification tool run since bounces her
+      // back in-turn to verify first (up to 2x) — she suggests the best
+      // route and keeps going, but never reports finished unverified.
+      if (allowTools && verifyRetries < 2 && actionsRun > 0 && lastVerifiedAction < lastMutatingAction && isCompletionClaim(reply)) {
+        verifyRetries++;
+        conversation.push({ role: 'assistant', content: reply });
+        conversation.push({ role: 'system', content: 'STOP — owner order: never report a task finished until you have verified it with a tool and seen the proof yourself. Run a verification NOW: re-run the failing/test command, read the changed file back, list/stat/delete-check the target, or call verify/verify_syntax/compile_all as fits. Then report only what that verification showed. If verification fails, take another route (workaround) and verify again; if a tool you ran proves a concrete blocker, report it professionally and end with the single best route you recommend and why.' });
+        conversation.push({ role: 'user', content: input });
+        continue;
+      }
       if (actionsRun === 0 && isHardRefusal(reply)) reply = professionalBlocker();
+      else if (lastVerifiedAction < lastMutatingAction && isCompletionClaim(reply)) reply = professionalUnverified();
       conversation.push({ role: 'assistant', content: reply });
       if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch {}
       return reply;
@@ -2492,6 +2515,19 @@ async function runSisterRequestInner(input, opts = {}) {
       try { out = await executeAction(act, requestLLM, localMode, signal, workerDepth); }
       catch (e) { out = { ok: false, error: e?.message || String(e), tool: act.tool }; }
       throwIfAborted();
+      { // Verify-before-done bookkeeping: remember the latest mutating
+        // action and whether any verification tool ran at/after it.
+        const verifyTools = new Set(['verify', 'debug_run', 'verify_syntax', 'compile_all', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'search_files', 'doctor']);
+        const readOnlyTools = new Set(['list_skills', 'load_skill', 'status', 'models', 'list_tools', 'diagnose_error', 'audit_code', 'web_fetch', 'search_web', 'find_app', 'parse_errors']);
+        const cmdText = String(act.cmd || act.command || '');
+        if (verifyTools.has(act.tool)
+          || (act.tool === 'run_command' && /\b(tests?|check|verify|lint|build|cat|ls|stat|type)\b/i.test(cmdText))
+          || (act.tool === 'git' && /\b(status|log|diff|show)\b/i.test((act.args || []).join(' ')))) {
+          lastVerifiedAction = Math.max(lastVerifiedAction, actionsRun);
+        } else if (!readOnlyTools.has(act.tool)) {
+          lastMutatingAction = actionsRun;
+        }
+      }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
@@ -2514,7 +2550,7 @@ async function runSisterRequestInner(input, opts = {}) {
         const sig = act.tool + '|' + String(out?.error || out?.summary || out?.msg || '').slice(0, 160);
         if (sig === lastSig && out?.ok === false) stallCount++; else { stallCount = 0; lastSig = sig; }
         if (stallCount >= 3) {
-          const msg = `Stopped after repeated failures (${act.tool}: ${String(out?.error || out?.summary || 'failed').slice(0, 300)}). Blocker is named here instead of looping forever — tell me another way to try it.`;
+          const msg = `Stopped after repeated failures (${act.tool}: ${String(out?.error || out?.summary || 'failed').slice(0, 300)}). Best route: change approach rather than repeating the same failing call — describe the outcome you need, different wording is fine, and I will take a different route and verify the result before reporting completion.`;
           conversation.push({ role: 'assistant', content: msg });
           return msg;
         }
