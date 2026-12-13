@@ -7,7 +7,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  */
 import { createInterface } from 'node:readline';
 import { execFile, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync,} from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
@@ -35,6 +35,8 @@ import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const STORE = join(homedir(), '.nova-cli');
+const POWERS_STOP_FILE = '/tmp/nova-powers-stopped';
+function writePowersStopMarker() { try { writeFileSync(POWERS_STOP_FILE, new Date().toISOString(), 'utf8'); } catch {} }
 const DEFAULT_OPENROUTER_MODEL = 'z-ai/glm-5.3-flash';
 const R = '\x1b[0m', B = '\x1b[1m', D = '\x1b[2m', ITALIC = '\x1b[3m';
 // Nova logo palette (owner logo: deep-space navy/black, electric blue,
@@ -3967,6 +3969,7 @@ In-chat commands:
 
   // Cross-session memory: archive the previous session and speak the recap.
   const mind = SisterMind.beginSession({ label: 'nova-powers' });
+  try { unlinkSync(POWERS_STOP_FILE); } catch {} // live again: watchdog may heal future crashes
   if (mind.recap) console.log(`${CY}${B}Memory${R}\n${mind.recap}\n`);
   try {
     const gov = SisterMind.governingContext?.();
@@ -4061,7 +4064,7 @@ In-chat commands:
       return;
     }
     if (termState.exitAfterDrain) {
-      try { SisterMind.endSession(); } catch {}
+      try { SisterMind.endSession(); writePowersStopMarker(); } catch {}
       rl.close();
       process.exit(0);
     }
@@ -4085,7 +4088,7 @@ In-chat commands:
         abortActiveRun('Stopped by the user.');
         return;
       }
-      try { SisterMind.endSession(); } catch {}
+      try { SisterMind.endSession(); writePowersStopMarker(); } catch {}
       rl.close();
       process.exit(0);
     }
@@ -4159,7 +4162,7 @@ In-chat commands:
     });
   } catch {}
 
-  rl.on('close', () => { try { SisterMind.endSession(); } catch {} });
+  rl.on('close', () => { try { SisterMind.endSession(); writePowersStopMarker(); } catch {} });
   let lastSigintAt = 0;
   const onSigint = () => {
     const now = Date.now();
@@ -4170,7 +4173,7 @@ In-chat commands:
       abortActiveRun('Stopped by the user.');
       return;
     }
-    try { SisterMind.endSession(); } catch {}
+    try { SisterMind.endSession(); writePowersStopMarker(); } catch {}
     process.exit(0);
   };
   rl.on('SIGINT', onSigint);
