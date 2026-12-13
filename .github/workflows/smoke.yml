@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: install dependencies
+        run: npm ci
       - name: syntax check core files
         run: |
           node --check nova-powers.mjs
