@@ -46,6 +46,11 @@ function appendStep(jobId, kind, text) {
   try {
     fs.appendFileSync(path.join(ROOTS[0], OUTBOX_NAME, `${jobId}.steps.jsonl`), line, 'utf8');
   } catch {}
+  // Mirror (owner 2026-12-13): phone-chat jobs run through Sister
+  // here, so print every step to the console too — the tee puts
+  // the full steps/commands into terminal-mirror.log and the
+  // phone terminal panel shows them live.
+  try { console.log(`[step:${kind}] ${text}`); } catch {}
   return step;
 }
 
