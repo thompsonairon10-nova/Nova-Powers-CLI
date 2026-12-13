@@ -45,7 +45,7 @@ const STORE = join(homedir(), '.nova-cli');
 if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__) {
   try {
     globalThis.__NOVA_MIRROR_TEE__ = true;
-    const mirrorPathTop = join(STORE, 'terminal-mirror.log');
+    const mirrorPathTop = process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log');
     try { if (statSync(mirrorPathTop).size > 5 * 1024 * 1024) renameSync(mirrorPathTop, mirrorPathTop + '.1'); } catch {}
     const stripAnsiTop = s2 => String(s2).replace(/\x1b\[[0-9;]*m/g, '');
     const teeTop = orig => (...args) => {
