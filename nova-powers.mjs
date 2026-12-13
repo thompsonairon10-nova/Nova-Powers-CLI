@@ -35,6 +35,28 @@ import { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } from './nova-logo-art.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const STORE = join(homedir(), '.nova-cli');
+
+// Terminal mirror (owner order): tee console output to
+// ~/.nova-cli/terminal-mirror.log in EVERY process loading this
+// module (Mac terminal CLI, intake worker, UI/MCP servers) so
+// the phone terminal panel mirrors Powers wherever she prints.
+// Installed once per process (guarded); the CLI startup block
+// below re-checks the same flag. Disable NOVA_TERMINAL_MIRROR=0.
+if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__) {
+  try {
+    globalThis.__NOVA_MIRROR_TEE__ = true;
+    const mirrorPathTop = join(STORE, 'terminal-mirror.log');
+    try { if (statSync(mirrorPathTop).size > 5 * 1024 * 1024) renameSync(mirrorPathTop, mirrorPathTop + '.1'); } catch {}
+    const stripAnsiTop = s2 => String(s2).replace(/\x1b\[[0-9;]*m/g, '');
+    const teeTop = orig => (...args) => {
+      orig(...args);
+      try { appendFileSync(mirrorPathTop, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => stripAnsiTop(l).slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
+    };
+    console.log = teeTop(console.log.bind(console));
+    console.info = teeTop(console.info.bind(console));
+    console.error = teeTop(console.error.bind(console));
+  } catch {}
+}
 const POWERS_STOP_FILE = '/tmp/nova-powers-stopped';
 function writePowersStopMarker() { try { writeFileSync(POWERS_STOP_FILE, new Date().toISOString(), 'utf8'); } catch {} }
 const DEFAULT_OPENROUTER_MODEL = 'z-ai/glm-5.3-flash';
@@ -3985,8 +4007,9 @@ In-chat commands:
   // terminal is tee'd (ANSI-stripped) to ~/.nova-cli/terminal-mirror.log —
   // the feed the Nova phone APP UI terminal pane displays so the phone
   // mirrors the Mac terminal live. Disable with NOVA_TERMINAL_MIRROR=0.
-  if (process.env.NOVA_TERMINAL_MIRROR !== '0') {
+  if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__) {
     try {
+      globalThis.__NOVA_MIRROR_TEE__ = true;
       const mirrorPath = join(STORE, 'terminal-mirror.log');
       try { if (statSync(mirrorPath).size > 5 * 1024 * 1024) renameSync(mirrorPath, mirrorPath + '.1'); } catch {}
       const stripAnsi = s => String(s).replace(/\x1b\[[0-9;]*m/g, '');
