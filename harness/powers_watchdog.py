@@ -7,6 +7,9 @@ Runs every 60s via LaunchAgent com.nova.powerswatchdog. Checks:
   - UI daemon    http://127.0.0.1:17660/api/status (system/com.nova.powers.ui)
   - Stream agent http://127.0.0.1:17655/health   (gui/com.nova.powers.stream)
   - Sister CLI   a node nova-powers.mjs process exists
+  - Sister intake worker  cli/nova-sister-worker.mjs process exists
+    (phone chat jobs; died unhealed in the 2026-12-13 07:28
+    restart and silently ate a claimed "Hey" job)
 Heals daemons via launchctl kickstart (bootstrap from plist if unloaded),
 and relaunches the CLI in its own Terminal window. An intentional CLI
 exit writes /tmp/nova-powers-stopped (Sister code) — while that marker
@@ -128,8 +131,41 @@ def relaunch_cli():
     return False
 
 
+def worker_pids():
+    try:
+        out = subprocess.run(["pgrep", "-f", "cli/nova-sister-worker.mjs"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return [int(x) for x in out.split() if x.strip().isdigit()]
+    except Exception:
+        return []
+
+
+def heal_sister_worker():
+    # Phone chat intake: scans stream-intake/ every 400ms. If it
+    # dies, claimed phone jobs stall forever (ledger stays
+    # 'claimed', no reply) — respawn it detached.
+    if worker_pids():
+        return "up"
+    try:
+        logf = open("/tmp/sister-worker.log", "ab")
+        subprocess.Popen([NODE, os.path.join(REPO, "cli", "nova-sister-worker.mjs")],
+                         stdout=logf, stderr=logf, stdin=subprocess.DEVNULL,
+                         start_new_session=True, cwd=REPO)
+        time.sleep(2)
+        ok = bool(worker_pids())
+        if ok:
+            log("sister intake worker relaunched")
+        return "healed" if ok else "down"
+    except Exception as e:
+        log(f"sister-worker heal error: {e}")
+        return "down"
+
+
 def main():
     status = {"services": {}, "cli": "unknown", "funnel": "unknown", "actions": []}
+    status["sister_worker"] = heal_sister_worker()
+    if status["sister_worker"] == "healed":
+        status["actions"].append("restarted sister intake worker")
     status["funnel"] = heal_funnel()
     if status["funnel"] == "healed":
         status["actions"].append("re-enabled Tailscale Funnel :10000")
