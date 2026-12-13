@@ -1183,27 +1183,46 @@ function protectedSecretPath(value) {
 
 function readdirSafe(dir) { try { return readdirSync(dir, { withFileTypes: false }); } catch { return []; } }
 
-function liveLoopPids() {
+function liveLoopPids(scriptName = 'mac-voice-gemini-live.py') {
   try {
     const out = spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 15000 }).stdout || '';
-    return out.split('\n').map(l => l.trim().split(/\s+/, 1)[0]).filter((pid, i, arr) => /^\d+$/.test(pid) && out.split('\n')[i].includes('mac-voice-gemini-live.py') && !out.split('\n')[i].includes('python3 -'));
+    return out.split('\n').map(l => l.trim().split(/\s+/, 1)[0]).filter((pid, i, arr) => /^\d+$/.test(pid) && out.split('\n')[i].includes(scriptName) && !out.split('\n')[i].includes('python3 -'));
   } catch { return []; }
 }
 
-/** "live" anywhere in Powers pulls up the Gemini-Live-style voice loop. */
+/** "live" anywhere in Powers pulls up the live voice loop. While the
+ * ElevenLabs quota is blocked (status file quota window), the quota-free
+ * LOCAL loop (Whisper + Muse + local TTS) is used instead. */
 export function launchLiveVoice() {
   if (process.platform !== 'darwin') {
     return { ok: false, error: 'Live voice auto-launch is wired for this Mac (macOS). Start it with: cd ~/nova && python3 mac-voice-gemini-live.py' };
   }
+  const localRunning = liveLoopPids('local-voice-loop.py');
+  if (localRunning.length) {
+    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
+    return { ok: true, already: true, local: true, pids: localRunning, output: `Local live voice is already up (pid ${localRunning.join(', ')}). Talk to her — she's listening (quota-free).` };
+  }
+  let quotaBlocked = false;
+  try {
+    const st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8'));
+    quotaBlocked = (Number(st.quota_blocked_until) || 0) > Date.now() / 1000;
+  } catch {}
   const running = liveLoopPids();
-  if (running.length) {
+  if (running.length && !quotaBlocked) {
     try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
     return { ok: true, already: true, pids: running, output: `Live voice is already up (pid ${running.join(', ')}). Talk to her — she's listening.` };
   }
+  const useLocal = quotaBlocked || process.env.NOVA_VOICE_LOCAL === '1';
+  if (useLocal && running.length) {
+    // Avoid two agents hearing the mic when quota returns: stop the
+    // ElevenLabs loop before starting the local one.
+    try { spawnSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch {}
+  }
+  const targetScript = useLocal ? 'local-voice-loop.py' : 'mac-voice-gemini-live.py';
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const log = `/tmp/nova-gemini-live-${stamp}.log`;
+  const log = `${useLocal ? '/tmp/nova-local-live-' : '/tmp/nova-gemini-live-'}${stamp}.log`;
   // Clear the intentional-stop marker so the watchdog stands by while live.
-  const script = `rm -f /tmp/nova-live-stopped; sleep 1; cd ${join(homedir(), 'nova')} && python3 mac-voice-gemini-live.py 2>&1 | tee ${log}`;
+  const script = `rm -f /tmp/nova-live-stopped; sleep 1; cd ${join(homedir(), 'nova')} && python3 ${targetScript} 2>&1 | tee ${log}`;
   const r = spawnSync('osascript', ['-e', 'tell application "Terminal" to activate', '-e', `tell application "Terminal" to do script "${script.replaceAll('"', '\\"')}"`], { encoding: 'utf8', timeout: 30000 });
   const win = ((r.stdout || '').match(/window id (\d+)/) || [])[1] || null;
   if (r.status !== 0 && !win) {
@@ -1213,10 +1232,10 @@ export function launchLiveVoice() {
   // process appears ~1-2s after the Terminal window opens).
   let pids = [];
   for (let i = 0; i < 16 && !pids.length; i++) {
-    pids = liveLoopPids();
+    pids = liveLoopPids(targetScript);
     if (!pids.length) spawnSync('sleep', ['0.3']);
   }
-  return { ok: true, launched: true, window: win, pids, log, output: `Pulling up live voice in its own Terminal window${win ? ` (window ${win})` : ''}${pids.length ? ` (pid ${pids.join(', ')})` : ''} — give it a few seconds, then talk: she's listening (Muse brain, Veda Sky voice).` };
+  return { ok: true, launched: true, local: useLocal, window: win, pids, log, output: `Pulling up ${useLocal ? 'LOCAL live voice (quota-free: Whisper + Muse + local voice)' : 'live voice'} in its own Terminal window${win ? ` (window ${win})` : ''}${pids.length ? ` (pid ${pids.join(', ')})` : ''} — give it a few seconds, then talk: she's listening.` };
 }
 async function executeActionInner(act, requestLLM, localOnly, signal, workerDepth = 0) {
   if (['run_command', 'debug_run', 'verify', 'rerun_last'].includes(act.tool)) {
