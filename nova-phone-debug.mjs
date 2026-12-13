@@ -17,10 +17,13 @@
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
+import { homedir } from 'node:os';
 
-const ADB_PATH = process.env.NOVA_ADB ||
-  'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const ADB_PATH = process.env.NOVA_ADB || process.env.ADB_PATH ||
+  (process.platform === 'win32'
+    ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe'
+    : (existsSync(join(homedir(), 'platform-tools', 'adb')) ? join(homedir(), 'platform-tools', 'adb') : 'adb'));
 
 const DEFAULT_PACKAGE = process.env.NOVA_PHONE_PACKAGE || 'com.nova.agent';
 const MAX_OUTPUT = 60_000;

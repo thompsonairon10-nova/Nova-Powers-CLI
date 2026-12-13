@@ -165,6 +165,8 @@ function slug(text) {
 function adbBinary() {
   const candidates = [
     process.env.ADB,
+    join(homedir(), 'platform-tools', 'adb'),
+    join(STORE, 'platform-tools', 'adb'),
     join(STORE, 'platform-tools', 'adb.exe'),
     join(STORE, 'platform-tools', 'platform-tools', 'adb.exe'),
     join(homedir(), 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
