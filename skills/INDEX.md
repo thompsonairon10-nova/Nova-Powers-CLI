@@ -1,9 +1,8 @@
-# Skills index — everything in ~/skills on this Mac
+# Skills index — all skills in this repo + ~/skills on this Mac
 
-Generated 2026-12-12T15:25:28Z by OpenCode handoff. Full skill files live in `~/skills/` (237 .md files) — Sister, you already have them locally.
-Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commit f72f375) + `shoulder-watch.md` (shoulder_watch handoff).
+Generated 2026-12-13T10:54:11Z. Full skill files live in `skills/` in this repo (mirrors `~/skills/` on this Mac).
 
-## All skills in ~/skills
+## All skills (241 files)
 
 - `1password.md`
 - `3-statement-model.md`
@@ -16,6 +15,7 @@ Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commi
 - `ai-presenter-video.md`
 - `anatomy.md`
 - `antigravity-cli.md`
+- `app-ui-layout-design.md`
 - `apple-notes.md`
 - `apple-reminders.md`
 - `archify.md`
@@ -80,7 +80,9 @@ Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commi
 - `findmy.md`
 - `fitness-nutrition.md`
 - `flash-attention.md`
+- `full-session-handoff.md`
 - `fullstack-app-builder.md`
+- `gemini-live-bridge.md`
 - `gif-search.md`
 - `github.md`
 - `gitnexus-explorer.md`
@@ -118,7 +120,6 @@ Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commi
 - `local-dev.md`
 - `manim-video.md`
 - `maps.md`
-- `master-hacking-tools-report.md`
 - `master-hacking-tools.md`
 - `master-terminal.md`
 - `mcp-oauth-remote-gateway.md`
@@ -130,6 +131,7 @@ Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commi
 - `microsoft-office.md`
 - `migration.md`
 - `minecraft-modpack-server.md`
+- `mobile-app-ui-layout-design-system-material-desi.md`
 - `modal.md`
 - `mono-color.md`
 - `music.md`
@@ -200,6 +202,7 @@ Skills copied into this repo so far: the 4 from your session ses-mxkilu71 (commi
 - `simpo.md`
 - `siyuan.md`
 - `sketch.md`
+- `skill-acquisition-learn-how-to-operate-unfamilia.md`
 - `slime.md`
 - `social-media-content-calendar.md`
 - `solana.md`
