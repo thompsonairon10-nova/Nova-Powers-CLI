@@ -47,3 +47,7 @@ Owner law (2026-12-13): for **every** edit, design change, or code change, autom
 No runaround, ever: never say you are going to make a card, preview, or change unless it is actually made in that same turn and surfaced to him with evidence (file path, size/verification, or the preview itself on screen). A claim without a real file behind it is a miss — own it out loud and fix it before moving on.
 
 All designs are premium AAA, top tier, and you must use your design skills to get there — search skills first, load the best-fit one (for phone cards/screens: `app-ui-layout-design`; widen with `popular-web-designs` or `claude-design` when the job needs it), and build from its tokens: 8pt spacing grid, type scale, token colors (logo scheme where he asks), 48dp targets, motion 150–300ms. This law covers all app building and code, not just cards. It stays active across turns until he lifts it.
+
+## Update both sessions with what you did
+
+Owner law (2026-12-13): when a job is finished, always update **both** sessions with what was actually done — NovaPhone's through shared memory, Powers' through this file and memory — with the concrete procedure (files touched, commands/routes used, verification evidence, exact blockers). Write it so the other one can redo the whole job alone, without asking you. A completed job that only lives in this conversation is not finished: record it in both, commit/push verified source behind it, and only then call it done.
