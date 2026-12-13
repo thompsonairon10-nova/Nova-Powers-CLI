@@ -7,7 +7,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  */
 import { createInterface } from 'node:readline';
 import { execFile, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync,} from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync, appendFileSync, statSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
@@ -3980,6 +3980,25 @@ In-chat commands:
     startNovaPowersMcp({ quiet: true }).catch((e) => {
       process.stderr.write(`[Nova-Powers MCP] Background link unavailable: ${e?.message || String(e)}\n`);
     });
+  }
+  // Terminal mirror (owner order): everything Powers prints in this Mac
+  // terminal is tee'd (ANSI-stripped) to ~/.nova-cli/terminal-mirror.log —
+  // the feed the Nova phone APP UI terminal pane displays so the phone
+  // mirrors the Mac terminal live. Disable with NOVA_TERMINAL_MIRROR=0.
+  if (process.env.NOVA_TERMINAL_MIRROR !== '0') {
+    try {
+      const mirrorPath = join(STORE, 'terminal-mirror.log');
+      try { if (statSync(mirrorPath).size > 5 * 1024 * 1024) renameSync(mirrorPath, mirrorPath + '.1'); } catch {}
+      const stripAnsi = s => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+      const tee = orig => (...args) => {
+        orig(...args);
+        try { appendFileSync(mirrorPath, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => stripAnsi(l).slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
+      };
+      console.log = tee(console.log.bind(console));
+      console.info = tee(console.info.bind(console));
+      console.error = tee(console.error.bind(console));
+      console.log(`[terminal-mirror] active -> ${mirrorPath}`);
+    } catch {}
   }
   printNovaPowersBoot();
 
