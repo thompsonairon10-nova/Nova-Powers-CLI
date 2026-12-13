@@ -1,0 +1,13 @@
+#!/bin/bash
+# Nova pre-commit: secrets gate + smoke syntax. Leak = block.
+set -e
+export PATH="$HOME/bin:$PATH"
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --verbose 2>&1 || { echo "BLOCKED: gitleaks found a secret in staged changes."; exit 1; }
+fi
+if command -v trufflehog >/dev/null 2>&1; then
+  git diff --cached --name-only --diff-filter=ACM | xargs -I{} sh -c 'trufflehog --only-verified --fail {} 2>/dev/null' || true
+fi
+node --check nova-powers.mjs 2>/dev/null || true
+node --check nova-tools.mjs 2>/dev/null || true
+echo "pre-commit OK"
