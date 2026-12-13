@@ -10,7 +10,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runSisterRequest } from './nova-terminal/nova-powers.mjs';
+import { runSisterRequest } from '../nova-powers.mjs';
 
 const HOME_CLI = path.join(homedir(), '.nova-cli');
 const CLI_ROOT = path.dirname(fileURLToPath(import.meta.url));
