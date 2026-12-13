@@ -1222,7 +1222,7 @@ export function launchLiveVoice() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const log = `${useLocal ? '/tmp/nova-local-live-' : '/tmp/nova-gemini-live-'}${stamp}.log`;
   // Clear the intentional-stop marker so the watchdog stands by while live.
-  const script = `rm -f /tmp/nova-live-stopped; sleep 1; cd ${join(homedir(), 'nova')} && python3 ${targetScript} 2>&1 | tee ${log}`;
+  const script = `rm -f /tmp/nova-live-stopped; sleep 1; cd ${join(homedir(), 'nova')} && /usr/bin/python3 ${targetScript} 2>&1 | tee ${log}`;
   const r = spawnSync('osascript', ['-e', 'tell application "Terminal" to activate', '-e', `tell application "Terminal" to do script "${script.replaceAll('"', '\\"')}"`], { encoding: 'utf8', timeout: 30000 });
   const win = ((r.stdout || '').match(/window id (\d+)/) || [])[1] || null;
   if (r.status !== 0 && !win) {
