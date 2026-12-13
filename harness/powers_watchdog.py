@@ -70,6 +70,29 @@ def heal_daemon(name, url, target, plists):
     return False
 
 
+TS_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+
+
+def funnel_on():
+    try:
+        out = subprocess.run([TS_CLI, "funnel", "status"], capture_output=True, text=True, timeout=30).stdout
+        return ":10000 (Funnel on)" in out
+    except Exception:
+        return False
+
+
+def heal_funnel():
+    if funnel_on():
+        return "on"
+    log("funnel :10000 off — re-enabling (public webhook/LLM endpoint)")
+    try:
+        subprocess.run([TS_CLI, "funnel", "--bg", "--yes", "--https=10000", "http://127.0.0.1:17661"],
+                       capture_output=True, text=True, timeout=90)
+    except Exception as e:
+        log(f"funnel enable failed: {e}")
+    return "healed" if funnel_on() else "still off"
+
+
 def cli_pids():
     try:
         out = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=15).stdout
@@ -106,7 +129,10 @@ def relaunch_cli():
 
 
 def main():
-    status = {"services": {}, "cli": "unknown", "actions": []}
+    status = {"services": {}, "cli": "unknown", "funnel": "unknown", "actions": []}
+    status["funnel"] = heal_funnel()
+    if status["funnel"] == "healed":
+        status["actions"].append("re-enabled Tailscale Funnel :10000")
     for name, url, target, plists in SERVICES:
         if healthy(url):
             status["services"][name] = "up"
