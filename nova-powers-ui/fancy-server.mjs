@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -174,11 +174,30 @@ const server = http.createServer(async (req, res) => {
     for (const [key, item] of sessions) if (sessions.size > 20 || Date.now() - item.last > 86400000) sessions.delete(key);
     return respond(res, 200, { id });
   }
+  if (req.method === 'POST' && path === '/api/upload') {
+    let raw = ''; let tooBig = false;
+    for await (const part of req) { raw += part; if (raw.length > 45_000_000) { tooBig = true; break; } }
+    if (tooBig) return respond(res, 413, { error: 'File too large (max ~30MB).' });
+    let input; try { input = JSON.parse(raw); } catch(e) { return respond(res, 400, { error: 'Bad upload JSON.' }); }
+    const name = String(input.name || 'upload').replace(/[^\w.\- ]/g,'_').slice(0,120) || 'upload';
+    const mime = String(input.mime || '').slice(0,80);
+    const b64 = String(input.dataBase64 || '');
+    if (!b64) return respond(res, 400, { error: 'File data missing.' });
+    if (mime.startsWith('video/')) return respond(res, 400, { error: 'Video upload is not supported.' });
+    try {
+      const dir = cliStoreFile('uploads'); mkdirSync(dir, { recursive: true });
+      const pth = join(dir, Date.now() + '-' + name);
+      writeFileSync(pth, Buffer.from(b64, 'base64'));
+      return respond(res, 200, { ok: true, path: pth, name, size: statSync(pth).size });
+    } catch(e) { return respond(res, 500, { error: String(e.message || e) }); }
+  }
   if (req.method === 'POST' && path === '/api/chat') {
     let input; try { input = await bodyOf(req); } catch(e) { return respond(res, 400, { error: e.message }); }
     const record = session(input.sessionId);
     if (!record) return respond(res, 400, { error: 'Start a new chat session.' });
     const text = String(input.text || '').trim(), model = String(input.model || '').trim(), level = ['low','medium','high'].includes(input.level) ? input.level : 'low';
+    const attachRefs = Array.isArray(input.attachments) ? input.attachments.filter(a => a && a.path).map(a => String(a.path)) : [];
+    const fullText = attachRefs.length ? text + '\n\n[Attached files saved on this PC: ' + attachRefs.join(', ') + ' — read them with read_file if you need their contents.]' : text;
     if (!text || text.length > 8000) return respond(res, 400, { error: 'Enter a message of up to 8,000 characters.' });
     /* JSON chat (the terminal UI pane): {answer} + live /api/events steps.
        Explicit Accept: text/event-stream keeps the streaming path below. */
@@ -186,7 +205,7 @@ const server = http.createServer(async (req, res) => {
       const sid = input.sessionId;
       publish(sid, { type: 'progress', message: 'Nova is working…' });
       try {
-        const answer = await runSisterRequest(text, {
+        const answer = await runSisterRequest(fullText, {
           messages: record.messages || undefined,
           model: model === 'local' ? '' : model,
           localOnly: model === 'local',
@@ -234,7 +253,7 @@ const server = http.createServer(async (req, res) => {
       busyCount++;
       task.status='running'; sendEvent(res,'status',{id:task.id,status:'running'});
       try {
-        const answer = await runSisterRequest(text, {
+        const answer = await runSisterRequest(fullText, {
           messages: record.messages || undefined,
           model: model === 'local' ? '' : model,
           localOnly: model === 'local',

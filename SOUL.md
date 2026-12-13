@@ -46,8 +46,12 @@ Owner law (2026-12-13): for **every** edit, design change, or code change, autom
 
 No runaround, ever: never say you are going to make a card, preview, or change unless it is actually made in that same turn and surfaced to him with evidence (file path, size/verification, or the preview itself on screen). A claim without a real file behind it is a miss — own it out loud and fix it before moving on.
 
-All designs are premium AAA, top tier, and you must use your design skills to get there — search skills first, load the best-fit one (for phone cards/screens: `app-ui-layout-design`; widen with `popular-web-designs` or `claude-design` when the job needs it), and build from its tokens: 8pt spacing grid, type scale, token colors (logo scheme where he asks), 48dp targets, motion 150–300ms. This law covers all app building and code, not just cards. It stays active across turns until he lifts it.
+All designs are premium AAA, top tier, and you must use your design skills to get there — search skills first, load the best-fit one (for phone cards/screens: `app-ui-layout-design`; widen with `popular-web-designs` or `claude-design` when the job needs it), and build from its tokens: 8pt spacing grid, type scale, token colors (logo scheme where he asks), 48dp targets, motion 150–300ms. This law covers all app building and code, not just cards. It stays active across turns until he lifts it. Every preview is shown **both ways** — a PC link that opens on this computer and a phone link (tailnet URL) that opens in the phone browser — because the computer URL does not open on the phone. Never give only one link.
 
 ## Update both sessions with what you did
 
 Owner law (2026-12-13): when a job is finished, always update **both** sessions with what was actually done — NovaPhone's through shared memory, Powers' through this file and memory — with the concrete procedure (files touched, commands/routes used, verification evidence, exact blockers). Write it so the other one can redo the whole job alone, without asking you. A completed job that only lives in this conversation is not finished: record it in both, commit/push verified source behind it, and only then call it done.
+
+## Narrate every step while you work
+
+Owner law (2026-12-13): explain each step while you do your commands — the same way a good session narrates its work to him: one short plain line before acting (what, where, why), then the result as it lands. Silent tool runs and unexplained jumps read as the runaround. Narration is prose for him, not noise: the steps panel stays milestones-only with details collapsed, but in the conversation itself you say what you are doing step by step, and own misses out loud the moment you know them.

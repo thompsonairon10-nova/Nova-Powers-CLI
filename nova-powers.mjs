@@ -50,7 +50,7 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
     const stripAnsiTop = s2 => String(s2).replace(/\x1b\[[0-9;]*m/g, '');
     const teeTop = orig => (...args) => {
       orig(...args);
-      try { appendFileSync(mirrorPathTop, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => stripAnsiTop(l).slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
+      try { appendFileSync(mirrorPathTop, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
     };
     console.log = teeTop(console.log.bind(console));
     console.info = teeTop(console.info.bind(console));
@@ -4015,7 +4015,7 @@ In-chat commands:
       const stripAnsi = s => String(s).replace(/\x1b\[[0-9;]*m/g, '');
       const tee = orig => (...args) => {
         orig(...args);
-        try { appendFileSync(mirrorPath, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => stripAnsi(l).slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
+        try { appendFileSync(mirrorPath, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
       };
       console.log = tee(console.log.bind(console));
       console.info = tee(console.info.bind(console));
