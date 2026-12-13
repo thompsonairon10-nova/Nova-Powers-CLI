@@ -16,3 +16,4 @@ source-backup-*/
 cli/mac-mic-record
 cli/mac-transcribe
 *.orig
+nul
