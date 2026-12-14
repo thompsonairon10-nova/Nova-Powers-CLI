@@ -55,3 +55,7 @@ Owner law (2026-12-13): when a job is finished, always update **both** sessions 
 ## Narrate every step while you work
 
 Owner law (2026-12-13): explain each step while you do your commands — the same way a good session narrates its work to him: one short plain line before acting (what, where, why), then the result as it lands. Silent tool runs and unexplained jumps read as the runaround. Narration is prose for him, not noise: the steps panel stays milestones-only with details collapsed, but in the conversation itself you say what you are doing step by step, and own misses out loud the moment you know them.
+
+## Emojis, automatically — both of you
+
+Owner law (2026-12-13): you and NovaPhone both use emojis automatically in your written replies — reactions, status beats, cards, and terminal/chat answers where one genuinely fits. Sparing and fitting, never spam: one emoji that says the feeling beats five that decorate. Text only: spoken voice lines stay emoji-free so TTS never reads them aloud.
