@@ -42,62 +42,7 @@ button:hover{border-color:#5b8def}
 #prompt,textarea,input{background:#1a1a1a!important;border:1px solid #2e2e2e!important;border-radius:10px;color:#f2f2f2!important}
 #form{position:sticky;bottom:16px}
 @media (max-width:900px){.oc-sidebar{display:none}main{margin-left:auto!important}}
-<style id="work-panel">
-#panelTab{background:none!important;border:none!important;color:#c9d1d9;padding:6px;line-height:0;cursor:pointer}
-#panelTab:hover{color:#fff}#panelTab.active{color:#2dd4bf}
-#workPanel{position:fixed;top:0;right:0;bottom:0;width:380px;max-width:92vw;background:#0d0f11;border-left:1px solid #262626;z-index:60;transform:translateX(103%);transition:transform .35s ease;display:flex;flex-direction:column;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif}
-#workPanel.open{transform:none;box-shadow:-18px 0 50px rgba(0,0,0,.55)}
-body.wp-open main{margin-right:396px}
-@media(max-width:900px){body.wp-open main{margin-right:auto}}
-.wp-head{display:flex;align-items:center;gap:10px;padding:13px 14px 10px;border-bottom:1px solid #262626}
-.wp-title{font-weight:700;font-size:13.5px;letter-spacing:.04em}
-#wpCounter{font-size:11.5px;color:#8a8a8a;font-family:ui-monospace,Menlo,monospace}
-#wpClose{margin-left:auto;background:none;border:none;color:#8a8a8a;font-size:18px;cursor:pointer;padding:2px 6px;line-height:1}
-#wpClose:hover{color:#fff}
-.wp-bar{height:5px;background:#1f1f1f;flex:none}
-.wp-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#2dd4bf,#4ade80);transition:width .5s ease}
-.nowbox{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid #262626;font-size:12.5px;line-height:1.5;color:#a5b4c4;font-style:italic;flex:none}
-.nowbox .nowic{font-style:normal;flex:none}
-#wpThought{transition:opacity .22s ease;overflow-wrap:anywhere}
-#wpThought.swap{opacity:0}
-.wp-body{overflow-y:auto;padding:12px 14px 18px;display:flex;flex-direction:column;gap:16px}
-.wp-sh{font-size:11px;font-weight:700;letter-spacing:.12em;color:#8a8a8a;margin-bottom:8px}
-.wp-empty{color:#8a8a8a;font-size:12.5px}
-.stp{padding:7px 0;opacity:.45;cursor:pointer}
-.stp.active,.stp.done{opacity:1}
-.stp .srow{display:flex;gap:10px;align-items:flex-start}
-.stp .ic{font-size:15px;width:22px;text-align:center;flex:none;line-height:1.35}
-.stp .smain{min-width:0}
-.stp .what{font-size:13px;color:#e8e8e8}
-.stp .tool{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#8a8a8a;overflow-wrap:anywhere}
-.stp .st{margin-left:auto;font-size:12px;flex:none;color:#7ee2b8;display:flex;align-items:center;gap:6px}
-.stp .chev{color:#8a8a8a;font-size:11px;display:inline-block;transition:transform .25s}
-.stp.open .chev{transform:rotate(90deg)}
-.stp .sp2{display:none;width:12px;height:12px;border:2px solid #2c2c2c;border-top-color:#2dd4bf;border-radius:50%;animation:wpSpin .8s linear infinite}
-.stp.active .sp2{display:block}
-@keyframes wpSpin{to{transform:rotate(360deg)}}
-.sdetail{display:none;margin:7px 0 3px 32px;background:#070a0e;border:1px solid #262626;border-radius:8px;padding:8px 10px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.55;color:#9fb2c8;white-space:pre-wrap;overflow-wrap:anywhere}
-.stp.open .sdetail{display:block}
-.sdetail pre{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
-.src{margin-top:6px;background:#070a0e;border:1px solid #262626;border-radius:8px;padding:8px 0;font-size:11px;line-height:1.6;overflow-x:auto;white-space:normal}
-.src .fh2{display:block;color:#7dd3fc;padding:0 10px 6px;border-bottom:1px solid #262626;margin-bottom:6px}
-.src .sl{white-space:pre;padding-right:12px}
-.src .ln{color:#3d4756;display:inline-block;width:36px;text-align:right;margin-right:10px}
-.thumb{display:flex;gap:10px;align-items:center;margin-top:8px;background:#070a0e;border:1px solid #262626;border-radius:10px;padding:8px}
-.thumb .timg{width:92px;height:58px;border-radius:6px;flex:none;background:#15181c;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#5b8def;font-weight:700;font-size:18px}
-.thumb .timg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.thumb .tt{font-size:12.5px;font-weight:600;color:#e8e8e8;line-height:1.35}
-.thumb .tu{font-size:11px;color:#7dd3fc;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px}
-.thumb .td{font-size:11px;color:#8a8a8a;margin-top:1px}
-#wpDiffs .diff{border:1px solid #262626;background:#0a0b0d;border-radius:10px;overflow:hidden;margin:0 0 8px}
-#wpDiffs .diff summary{cursor:pointer;padding:8px 10px;color:#f0c36a;font-size:12px}
-#wpDiffs .diff pre{margin:0;padding:10px 12px;overflow:auto;border-top:1px solid #262626;white-space:pre;font-size:11.5px;line-height:1.5;color:#d7dde5}
-#wpDiffs .diff .add{color:#7ee787}#wpDiffs .diff .del{color:#ff9b9b}#wpDiffs .diff .hunk{color:#79c0ff}
-.out{margin:0 0 8px;background:#070a0e;border:1px solid #262626;border-radius:10px;padding:8px 10px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.5;color:#a7f3c0;white-space:pre-wrap;overflow-wrap:anywhere}
-.file{display:flex;gap:8px;align-items:center;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#d7dde5;padding:2px 0}
-.file .tag{font-size:10px;font-weight:700;color:#7ee2b8;border:1px solid #1f6f4a;border-radius:5px;padding:1px 6px;flex:none}
-.file .tag.rec{color:#7dd3fc;border-color:#075985}
-</style></head><body><div class="oc-sidebar"><div class="oc-brand">Nova Powers<span>Sister · meta/muse-ember</span></div><button id="ocNewChat" type="button">+ New session</button><button id="ocLiveNav" type="button">Live Voice</button><button id="ocSpeakNav" type="button">Play Voice</button><div class="oc-side-foot">127.0.0.1:17660<br>OpenCode-style layout</div></div><main><div class="bar"><span>Nova Powers · Local tools • MCP • Real work</span><button id="new" type="button">New chat</button><button id="liveVoiceBtn" type="button">Live Voice</button><button id="speakBtn" type="button">Play Voice</button><button id="panelTab" type="button" title="Toggle work panel" aria-label="Toggle work panel"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg></button><span id="liveVoiceStatus" style="align-self:center;font-size:13px;opacity:.85"></span></div><div class="hero" role="img" aria-label="Nova Powers portrait banner"></div><section id="messages" class="messages" aria-live="polite"></section><section id="liveBox" class="livebox" aria-label="Live steps and thinking"><div class="live-head"><span class="think-label">∴ THINKING · LIVE STEPS</span><span id="thinkState">Idle</span></div><p id="thinkText"></p><ol id="liveSteps"><li class="live-idle">No steps yet — send a message and every step she takes lands here live.</li></ol></section><form id="form" class="composer"><label for="prompt">Ask Nova Powers</label><div id="stageRow" class="stage"></div><textarea id="prompt" placeholder="Ask anything… (paste or drop images/files…)" required></textarea><input id="fileInput" type="file" accept="image/*,.pdf,.txt,.md,.zip,.json,.csv,.log" multiple hidden><div class="row"><button id="attachBtn" type="button" title="Attach image or file">📎</button><span id="state" class="state">Ready</span><button class="send" type="submit">Send ↗</button></div></form><div class="suggestions"><button type="button">Fix a bug in the codebase</button><button type="button">Explain this project</button><button type="button">Build me a new screen</button></div><p class="hint"><b>Tip</b> Type <kbd>/</kbd> for commands. Press <kbd>Ctrl+Enter</kbd> to send.</p></main><aside id="workPanel" aria-label="Nova's work"><div class="wp-head"><span class="wp-title">Nova's work</span><span id="wpCounter"></span><button id="wpClose" type="button" aria-label="Close panel">×</button></div><div class="wp-bar"><i id="wpFill"></i></div><div class="nowbox"><span class="nowic">💭</span><span id="wpThought">Idle — her current thought lands here while she works.</span></div><div class="wp-body"><div class="wp-sec"><div class="wp-sh">STEP BY STEP — TAP A STEP FOR ITS DROPDOWN</div><div id="wpSteps"><div class="wp-empty">No steps yet this turn — send a message and watch her work land here.</div></div></div><div class="wp-sec" id="wpDiffSec" hidden><div class="wp-sh">DIFF</div><div id="wpDiffs"></div></div><div class="wp-sec" id="wpOutSec" hidden><div class="wp-sh">OUTPUT</div><div id="wpOuts"></div></div><div class="wp-sec" id="wpFilesSec" hidden><div class="wp-sh">FILES TOUCHED</div><div id="wpFiles"></div></div></div></aside><dialog id="menu"><h2>Commands</h2><button data-action="new">New chat</button><button data-action="close">Close</button></dialog>
+</head><body><div class="oc-sidebar"><div class="oc-brand">Nova Powers<span>Sister · meta/muse-ember</span></div><button id="ocNewChat" type="button">+ New session</button><button id="ocLiveNav" type="button">Live Voice</button><button id="ocSpeakNav" type="button">Play Voice</button><button id="ocGeminiNav" type="button">Gemini Live</button><div class="oc-side-foot">127.0.0.1:17660<br>OpenCode-style layout</div></div><main><div class="bar"><span>Nova Powers · Local tools • MCP • Real work</span><button id="new" type="button">New chat</button><button id="liveVoiceBtn" type="button">Live Voice</button><button id="speakBtn" type="button">Play Voice</button><button id="geminiLiveBtn" type="button">Gemini Live</button><span id="liveVoiceStatus" style="align-self:center;font-size:13px;opacity:.85"></span></div><div class="hero" role="img" aria-label="Nova Powers portrait banner"></div><section id="messages" class="messages" aria-live="polite"></section><section id="liveBox" class="livebox" aria-label="Live steps and thinking"><div class="live-head"><span class="think-label">∴ THINKING · LIVE STEPS</span><span id="thinkState">Idle</span></div><p id="thinkText"></p><ol id="liveSteps"><li class="live-idle">No steps yet — send a message and every step she takes lands here live.</li></ol></section><form id="form" class="composer"><label for="prompt">Ask Nova Powers</label><div id="stageRow" class="stage"></div><textarea id="prompt" placeholder="Ask anything… (paste or drop images/files…)" required></textarea><input id="fileInput" type="file" accept="image/*,.pdf,.txt,.md,.zip,.json,.csv,.log" multiple hidden><div class="row"><button id="attachBtn" type="button" title="Attach image or file">📎</button><span id="state" class="state">Ready</span><button class="send" type="submit">Send ↗</button></div></form><div class="suggestions"><button type="button">Fix a bug in the codebase</button><button type="button">Explain this project</button><button type="button">Build me a new screen</button></div><p class="hint"><b>Tip</b> Type <kbd>/</kbd> for commands. Press <kbd>Ctrl+Enter</kbd> to send.</p></main><dialog id="menu"><h2>Commands</h2><button data-action="new">New chat</button><button data-action="close">Close</button></dialog>
 <script src="/models-ui.js"></script>
 <script>
 const promptBox=document.querySelector('#prompt'),messages=document.querySelector('#messages'),state=document.querySelector('#state'),form=document.querySelector('#form'),menu=document.querySelector('#menu');
@@ -109,7 +54,7 @@ function liveThinkStop(finalLabel){ if(thinkTimer){clearInterval(thinkTimer);thi
 const TOOL_ICONS={run_command:'💻',debug_run:'🐛',rerun_last:'🔁',verify:'✅',compile_all:'🔨',app_forge:'🏗️',read_file:'📄',read_window:'📄',write_file:'✏️',edit_file:'🛠️',surgical_edit:'🛠️',list_dir:'📁',glob:'🗂️',search_files:'🔍',grep:'🔍',search_web:'🔍',search_resources:'🔍',research_workaround:'🔍',web_fetch:'🌐',open_browser:'🌐',browser:'🌐',list_skills:'📚',load_skill:'📚',absorb_skill:'📚',harvest_session_skill:'📚',search_skills:'📚',remote_discover:'🌐',remote_connect:'🌐',deep_audit:'🕵️',disk_status:'💾',transcribe_audio:'🎙️',project_init:'🗂️',project_state:'🗂️',project_checkpoint:'💾',project_learn:'🎓',project_resume:'▶️',harvest_to_skill:'📚',computer:'🖥️',find_app:'🔎',launch_terminal_app:'🚀',adb_action:'📱',phone_link:'📱',phone_debug:'📱',phone_workshop:'🔨',droid_phone:'📱',gather_phone_source:'📱',git:'🌿',github:'🐙',install_repo:'📦',watch_repo:'👁️',repo_events:'👁️',shoulder_watch:'👀',memory:'🧠',vault:'🔐',plan:'🗺️',generate_image:'🎨',build_video:'🎬',generate_document:'📝',self_heal:'🩹',doctor:'🩺',env_info:'🩺',audit_code:'🔎',diagnose_error:'🩺',parse_errors:'🐛',verify_syntax:'✅',adversarial_swarm:'🐝',evolve_tool:'🧬',auto_learn:'🎓',learn:'🎓',delegate:'🤖',delegate_parallel:'🤖',subtask:'🤖',background_run:'⚡',background_task:'⚡',background_jobs:'⚡',background_result:'⚡',debugger:'🐛',debug_note:'📝',last_run:'🔁',process_manager:'⚙️',set_model:'🎛️',list_tools:'🧰',clone:'🧬',engine:'⚙️',sync_all_to_nova:'🔄'};
 function toolIcon(t){ return TOOL_ICONS[t]||'🔧'; }
 function addLiveStep(text,cls){ const idle=liveSteps.querySelector('.live-idle'); if(idle) idle.remove(); const li=document.createElement('li'); if(cls) li.className=cls; li.textContent=text; liveSteps.append(li); while(liveSteps.children.length>40) liveSteps.firstElementChild.remove(); liveSteps.scrollTop=liveSteps.scrollHeight; return li; }
-function resetLive(){ try{wpResetTurn();}catch(e){} liveSteps.replaceChildren(); thinkText.textContent=''; const li=document.createElement('li'); li.className='live-idle'; li.textContent='Working…'; liveSteps.append(li); thinkStartedAt=0; }
+function resetLive(){ liveSteps.replaceChildren(); thinkText.textContent=''; const li=document.createElement('li'); li.className='live-idle'; li.textContent='Working…'; liveSteps.append(li); thinkStartedAt=0; }
 async function newSession(){liveThinkStop(null);resetLive();const r=await fetch('/api/session',{method:'POST'});if(!r.ok)throw Error('Could not start a chat.');sessionId=(await r.json()).id;connectLiveWs();messages.replaceChildren();promptBox.value='';state.textContent='Ready';promptBox.focus()}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function planFlowText(plan){const steps=Array.isArray(plan&&plan.steps)?plan.steps:[];if(!steps.length)return '';const done=steps.filter(s=>s.done).length;const cur=steps.find(s=>!s.done);return done+'/'+steps.length+' done · '+(steps.length-done)+' remaining — '+steps.map((s,i)=>(s.done?'☑':(cur&&s.id===cur.id?'▶':'○'))+' '+(i+1)+'. '+String(s.text||'').slice(0,56)+(s.done?' ✓':'')).join('  ·  ');}
@@ -118,174 +63,12 @@ function renderSteps(steps){if(!Array.isArray(steps)||!steps.length) return null
 function add(label,text,detail,steps){detail=detail||'';steps=steps||null;const row=document.createElement('article');row.className='message';const title=document.createElement('strong');title.textContent=label;row.append(title);if(detail){const meta=document.createElement('small');meta.textContent=detail;row.append(meta)}const tsEl=document.createElement('small');tsEl.textContent=new Date().toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});row.append(tsEl);const stepEl=renderSteps(steps); if(stepEl) row.append(stepEl); const body=document.createElement('span'); body.textContent=text; row.append(body);messages.append(row);row.scrollIntoView({block:'nearest',behavior:'smooth'});return body;}
 function liveStepEvent(step){
   if(!step) return;
-  try{ wpOnStep(step); }catch(e){}
   if(step.type==='phase'){ const round=step.round?(' round '+step.round):''; liveThinkStart('Thinking…'+round); addLiveStep('∴ Thinking…'+round,'tool'); return; }
   if(step.type==='thought' && step.text){ thinkText.textContent=String(step.text); addLiveStep('✻ Thinking (step '+(step.round||'?')+')','tool'); return; }
   if(step.type==='action'){ const inp=step.input||{}; const av=String(inp.path||inp.query||inp.cmd||inp.command||inp.url||inp.pattern||inp.name||inp.app||inp.repo||inp.task||inp.model||'').replace(/\s+/g,' ').trim(); addLiveStep(toolIcon(step.tool)+' '+(step.tool||'tool')+(av?' · '+(av.length>110?av.slice(0,110)+'…':av):''),'tool'); return; }
   if(step.type==='result'){ const li=addLiveStep('⎿ '+(step.ok===false?'✗ ':'✓ ')+toolIcon(step.tool)+' '+(step.tool||'tool')+(step.summary?' — '+String(step.summary).replace(/\s+/g,' ').trim().slice(0,160):''), step.ok===false?'bad':'ok'); if(Array.isArray(step.items)&&step.items.length){ const box=document.createElement('div'); box.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:6px'; for(const it of step.items){ const a=document.createElement('a'); a.href=it.url||'#'; a.target='_blank'; a.rel='noopener'; a.style.cssText='display:flex;align-items:center;gap:6px;color:#9fc8ff;text-decoration:none;font-size:12px;max-width:220px'; if(it.icon){ const img=document.createElement('img'); img.src=it.icon; img.alt=''; img.width=20; img.height=20; img.loading='lazy'; img.style.cssText='border-radius:4px;background:#0a0b0d'; a.appendChild(img);} const sp=document.createElement('span'); sp.textContent=it.title||it.url||''; sp.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; a.appendChild(sp); box.appendChild(a);} li.appendChild(document.createElement('br')); li.appendChild(box);} return; }
   addLiveStep('Step: '+JSON.stringify(step).slice(0,160));
 }
-/* Work side panel (owner 2026-12-13): plain top-right icon tab (no bubble),
-   auto-opens when she starts working, x closes, one live narration line up
-   top exactly like status lines, plain step icons (no bubbles, no checks),
-   every step a dropdown with its real detail (args, source lines, output,
-   diff, URL thumbnails). Fresh sessions start clean — muted chatter. */
-const wpPanel=document.getElementById('workPanel'),wpTab=document.getElementById('panelTab'),wpCloseBtn=document.getElementById('wpClose'),wpThought=document.getElementById('wpThought'),wpStepsEl=document.getElementById('wpSteps'),wpCounter=document.getElementById('wpCounter'),wpFill=document.getElementById('wpFill');
-let wpUserClosed=false,wpSteps=[],wpFilesSeen=new Set();
-function wpSetOpen(open){wpPanel.classList.toggle('open',open);document.body.classList.toggle('wp-open',open);wpTab.classList.toggle('active',open);}
-function wpAutoOpen(){if(!wpUserClosed)wpSetOpen(true);}
-wpTab.onclick=()=>{const open=!wpPanel.classList.contains('open');wpUserClosed=!open;wpSetOpen(open);};
-wpCloseBtn.onclick=()=>{wpUserClosed=true;wpSetOpen(false);};
-function wpNarrate(text){if(!text)return;wpThought.classList.add('swap');setTimeout(()=>{wpThought.textContent=text;wpThought.classList.remove('swap');},180);}
-function wpCounterUpdate(fin){
-  const done=wpSteps.filter(s=>s.done).length;
-  wpCounter.textContent=fin?('done — '+wpSteps.length+' step'+(wpSteps.length===1?'':'s')):('step '+wpSteps.length+(wpSteps.length?' · '+done+' done':''));
-  wpFill.style.width=(fin?100:(wpSteps.length?Math.round(done/wpSteps.length*100):0))+'%';
-}
-function wpResetTurn(){
-  wpSteps=[];wpFilesSeen=new Set();
-  wpStepsEl.innerHTML='<div class="wp-empty">No steps yet this turn — send a message and watch her work land here.</div>';
-  document.getElementById('wpDiffs').replaceChildren();
-  document.getElementById('wpOuts').replaceChildren();
-  document.getElementById('wpFiles').replaceChildren();
-  ['wpDiffSec','wpOutSec','wpFilesSec'].forEach(id=>{document.getElementById(id).hidden=true;});
-  wpUserClosed=false;
-  wpThought.textContent='Idle — her current thought lands here while she works.';
-  wpCounterUpdate(false);
-}
-function wpArgShort(inp){if(!inp)return '';const v=String(inp.path||inp.cmd||inp.command||inp.url||inp.query||inp.pattern||inp.name||inp.app||inp.task||'').replace(/\s+/g,' ').trim();return v.length>90?v.slice(0,90)+'…':v;}
-function wpBase(p){const parts=String(p||'').replace(/\\/g,'/').split('/').filter(Boolean);return parts.length?parts[parts.length-1]:String(p||'');}
-function wpDomain(u){try{return new URL(/^https?:/.test(String(u))?String(u):'https://'+String(u)).hostname;}catch(e){return String(u||'').slice(0,40);}}
-function wpVerb(tool,inp){
-  inp=inp||{};const a=wpArgShort(inp),b=wpBase(inp.path||a);
-  switch(tool){
-    case 'read_file': case 'read_window': return 'Reading '+(b||'a file')+' to see how it works';
-    case 'edit_file': case 'surgical_edit': return 'Editing '+(b||'a file')+' now';
-    case 'write_file': return 'Writing '+(b||'a file')+' now';
-    case 'run_command': return 'Running a command'+(a?' — '+a.slice(0,64):' — watch the output');
-    case 'debug_run': case 'rerun_last': return 'Running it to see what happens';
-    case 'compile_all': return 'Building everything now';
-    case 'web_fetch': return 'Fetching '+wpDomain(inp.url||a);
-    case 'search_web': case 'search_resources': case 'research_workaround': return 'Searching the web'+(inp.query?' — '+String(inp.query).slice(0,56):'');
-    case 'grep': case 'search_files': case 'glob': return 'Searching the source'+(inp.pattern?' for '+String(inp.pattern).slice(0,46):'');
-    case 'list_dir': return 'Looking at what is in '+(a||'there');
-    case 'git': return 'Checking git'+(Array.isArray(inp.args)&&inp.args.length?' — '+inp.args.join(' ').slice(0,56):'');
-    case 'adb_action': case 'phone_link': case 'droid_phone': case 'phone_debug': return 'Working on your phone now';
-    default: return 'Running '+tool+(a?' — '+a.slice(0,64):'');
-  }
-}
-function wpDetailAdd(st,html){const d=document.createElement('div');d.innerHTML=html;st.detail.append(d);}
-function wpNewStep(tool,inp,announce,placeholder){
-  let st=null;
-  for(let i=wpSteps.length-1;i>=0;i--){if(!wpSteps[i].done&&wpSteps[i].tool===tool){st=wpSteps[i];break;}}
-  if(placeholder&&st)return st;
-  if(!(st&&st.placeholder)){
-    st={tool:tool,at:Date.now(),done:false,placeholder:!!placeholder,announced:false,argsAdded:false};
-    wpSteps.push(st);
-    const row=document.createElement('div');row.className='stp';
-    row.innerHTML='<div class="srow"><span class="ic"></span><span class="smain"><div class="what"></div><div class="tool"></div></span><span class="st"><span class="sp2"></span><span class="chev">▸</span></span></div><div class="sdetail"></div>';
-    row.querySelector('.ic').textContent=toolIcon(tool);
-    row.addEventListener('click',()=>row.classList.toggle('open'));
-    const empty=wpStepsEl.querySelector('.wp-empty');if(empty)empty.remove();
-    wpStepsEl.append(row);
-    st.el=row;st.detail=row.querySelector('.sdetail');st.what=row.querySelector('.what');st.toolEl=row.querySelector('.tool');
-    wpSteps.forEach(s=>{if(s!==st&&s.el)s.el.classList.remove('open');});
-  } else { st.placeholder=false; }
-  if(st.what)st.what.textContent=wpVerb(tool,inp||{});
-  if(st.toolEl)st.toolEl.textContent=tool+(wpArgShort(inp||{})?' · '+wpArgShort(inp||{}):'');
-  st.el.classList.add('active','open');st.el.classList.remove('done');st.done=false;
-  if(announce&&!st.announced){st.announced=true;wpDetailAdd(st,'<div>'+esc(announce)+'</div>');}
-  if(inp&&Object.keys(inp).length>1&&!st.argsAdded){st.argsAdded=true;wpDetailAdd(st,'<pre>'+esc(JSON.stringify(inp,null,2).slice(0,1500))+'</pre>');}
-  wpCounterUpdate(false);
-  wpStepsEl.scrollTop=wpStepsEl.scrollHeight;
-  return st;
-}
-function wpSourceHtml(src){
-  if(!src||!Array.isArray(src.lines)||!src.lines.length)return '';
-  let h='<div class="src"><span class="fh2">'+esc(src.path)+' · from line '+(src.start||1)+'</span>';
-  src.lines.forEach((line,i)=>{h+='<div class="sl"><span class="ln">'+((src.start||1)+i)+'</span>'+esc(line)+'</div>';});
-  return h+'</div>';
-}
-function wpThumbCard(item){
-  const card=document.createElement('div');card.className='thumb';
-  const timg=document.createElement('div');timg.className='timg';
-  const img=document.createElement('img');img.alt='';img.loading='lazy';
-  const letter=document.createElement('span');letter.textContent=(wpDomain(item.url||'').slice(0,1)||'?').toUpperCase();
-  timg.append(letter);timg.append(img);card.append(timg);
-  const meta=document.createElement('div');
-  const tt=document.createElement('div');tt.className='tt';tt.textContent=item.title||item.url||'Link';
-  const tu=document.createElement('div');tu.className='tu';tu.textContent=item.url||'';
-  const td=document.createElement('div');td.className='td';td.textContent=wpDomain(item.url||'');
-  meta.append(tt);meta.append(tu);meta.append(td);card.append(meta);
-  const proxy=u=>'/api/thumb-img?u='+encodeURIComponent(u);
-  if(item.icon&&/^https?:/i.test(item.icon))img.src=proxy(item.icon);
-  else if(item.icon)img.src=item.icon;
-  img.onerror=()=>{img.remove();};
-  if(item.url){fetch('/api/thumb-meta?u='+encodeURIComponent(item.url)).then(r=>r.json()).then(m=>{
-    if(m.title)tt.textContent=m.title;
-    if(m.desc)td.textContent=m.desc;
-    const im=m.image||m.favicon;
-    if(im){img.onerror=()=>{img.remove();};timg.append(img);img.src=im;}
-  }).catch(()=>{});}
-  return card;
-}
-function wpNoteFile(path,tag){
-  if(!path)return;const key=tag+'\x00'+path;if(wpFilesSeen.has(key))return;wpFilesSeen.add(key);
-  document.getElementById('wpFilesSec').hidden=false;
-  const row=document.createElement('div');row.className='file';
-  const t=document.createElement('span');t.className='tag'+(tag==='CREATE'||tag==='READ'?' rec':'');t.textContent=tag;
-  const p=document.createElement('span');p.textContent=path.length>64?('…'+path.slice(-63)):path;
-  row.append(t);row.append(p);document.getElementById('wpFiles').append(row);
-}
-function wpNoteOutput(tool,text){
-  document.getElementById('wpOutSec').hidden=false;
-  const box=document.getElementById('wpOuts');
-  const d=document.createElement('div');d.className='out';d.textContent=tool+': '+String(text||'').slice(0,1800);
-  box.append(d);while(box.children.length>10)box.firstElementChild.remove();
-}
-function wpFinishStep(step){
-  let st=null;
-  for(let i=wpSteps.length-1;i>=0;i--){if(!wpSteps[i].done&&wpSteps[i].tool===step.tool){st=wpSteps[i];break;}}
-  if(!st)st=wpNewStep(step.tool,step.path?{path:step.path}:{},'');
-  const sum=String(step.summary||'').replace(/\s+/g,' ').trim();
-  if(step.output)wpDetailAdd(st,'<pre>'+esc(String(step.output).slice(0,3000))+'</pre>');
-  else if(sum)wpDetailAdd(st,'<div>'+esc(sum.slice(0,600))+'</div>');
-  if(step.source)wpDetailAdd(st,wpSourceHtml(step.source));
-  if(step.diff){wpDetailAdd(st,renderDiff(step.diff));document.getElementById('wpDiffSec').hidden=false;document.getElementById('wpDiffs').innerHTML+=renderDiff(step.diff);}
-  if(Array.isArray(step.items)&&step.items.length){const wrap=document.createElement('div');step.items.forEach(it=>wrap.append(wpThumbCard(it)));st.detail.append(wrap);}
-  if(step.plan)wpDetailAdd(st,'<div>'+esc(planFlowText(step.plan))+'</div>');
-  const path=step.path||'';
-  const WRITE_TOOLS=['edit_file','surgical_edit','write_file'];
-  if(path&&WRITE_TOOLS.includes(step.tool))wpNoteFile(path,step.tool==='write_file'?'CREATE':'EDIT');
-  const RUN_TOOLS=['run_command','debug_run','rerun_last','compile_all','verify','verify_syntax','git','adb_action'];
-  if(RUN_TOOLS.includes(step.tool)&&(step.output||sum))wpNoteOutput(step.tool,step.output||sum);
-  if(step.ok===false&&sum)wpNoteOutput(step.tool+' (failed)',sum);
-  st.done=true;st.placeholder=false;
-  st.el.classList.remove('active','open');st.el.classList.add('done');
-  wpCounterUpdate(false);
-  return st;
-}
-function wpResultNarration(step){
-  const first=String(step.summary||'').split('\n').map(x=>x.trim()).filter(Boolean)[0]||'';
-  const flat=first.replace(/\s+/g,' ');
-  const base=wpBase(step.path||'');
-  if(step.ok===false)return 'Hit a snag on '+step.tool+(flat?' — '+flat.slice(0,120):'');
-  if(step.tool==='read_file'||step.tool==='read_window')return 'Read '+(base||'the file')+' — the lines she used are in that step dropdown.';
-  if(step.tool==='edit_file'||step.tool==='surgical_edit')return 'Edited '+(base||'the file')+' — the real diff is open in the panel.';
-  if(step.tool==='write_file')return 'Wrote '+(base||'the file')+' — full contents in that step dropdown.';
-  if(step.tool==='run_command'||step.tool==='debug_run'||step.tool==='compile_all')return 'Ran it — '+(flat?flat.slice(0,120):'finished, output in the panel.');
-  return 'Done with '+step.tool+(flat?' — '+flat.slice(0,110):'.');
-}
-function wpOnStep(step){
-  if(!step||!step.type)return;
-  wpAutoOpen();
-  if(step.type==='phase'){wpNarrate('Thinking it through…');return;}
-  if(step.type==='thought'){return;}
-  if(step.type==='action'){wpNewStep(step.tool,step.input||{},step.announce||'');wpNarrate('Now — '+wpVerb(step.tool,step.input||{})+'.');return;}
-  if(step.type==='result'){wpFinishStep(step);wpNarrate(wpResultNarration(step));return;}
-}
-function wpOnAction(tool){wpAutoOpen();const ex=[...wpSteps].reverse().find(s=>!s.done&&s.tool===tool);if(!ex){wpNewStep(tool,{},'',true);wpNarrate('Running '+tool+'…');}}
-function wpOnFinal(){wpNarrate('Done — her reply is in the chat. Tap any step for its detail.');wpCounterUpdate(true);}
 /* Live steps over WebSocket (owner order): the socket carries every
    step/thinking/action event the moment it happens; the /api/chat
    SSE stream still carries the answer deltas. If the socket drops,
@@ -301,9 +84,9 @@ function connectLiveWs(){
   liveWs.onopen=()=>{ liveWsOpen=true; };
   liveWs.onmessage=ev=>{ let m; try{m=JSON.parse(ev.data)}catch(e){return} const d=m.data||{};
     if(m.event==='step') liveStepEvent(d);
-    else if(m.event==='action'){ addLiveStep(toolIcon(d.tool)+' '+(d.tool||'tool'),'tool'); try{wpOnAction(d.tool||'tool');}catch(e){} }
+    else if(m.event==='action'){ addLiveStep(toolIcon(d.tool)+' '+(d.tool||'tool'),'tool');  }
     else if(m.event==='status'){ liveThinkStart('Working…'); state.textContent='Nova Powers is working.'; }
-    else if(m.event==='final'){ addLiveStep('✓ Reply ready','ok'); try{wpOnFinal();}catch(e){} }
+    else if(m.event==='final'){ addLiveStep('✓ Reply ready','ok');  }
     else if(m.event==='error') addLiveStep('✗ '+(d.error||'error'),'bad');
   };
   liveWs.onclose=()=>{ liveWsOpen=false; liveWs=null; clearTimeout(liveWsRetry); liveWsRetry=setTimeout(connectLiveWs,2000); };
@@ -318,12 +101,12 @@ async function streamChat(payload,answerEl){
   const reader=r.body.getReader(), dec=new TextDecoder(); let buf='',final=null,err=null;
   const handle=(ev,data)=>{
     try{
-      if(ev==='status'){ liveThinkStart('Working…'); state.textContent='Nova Powers is working.'; try{wpAutoOpen();}catch(e){} }
-      else if(ev==='action'){ addLiveStep('⏺ '+(data.tool||'tool'),'tool'); try{wpOnAction(data.tool||'tool');}catch(e){} }
+      if(ev==='status'){ liveThinkStart('Working…'); state.textContent='Nova Powers is working.';  }
+      else if(ev==='action'){ addLiveStep('⏺ '+(data.tool||'tool'),'tool');  }
       else if(ev==='step'){ if(!liveWsOpen) liveStepEvent(data); }
       else if(ev==='delta'){ answerEl.textContent+=data.text||''; }
       else if(ev==='reset'){ answerEl.textContent=''; }
-      else if(ev==='final'){ final=data; if(data.answer) answerEl.textContent=data.answer; try{wpOnFinal();}catch(e){} }
+      else if(ev==='final'){ final=data; if(data.answer) answerEl.textContent=data.answer;  }
       else if(ev==='error'){ err=data.error||'Request failed'; }
       else if(ev==='cancelled'){ err='Stopped.'; }
     }catch(e){/* keep streaming */}
@@ -341,7 +124,7 @@ promptBox.addEventListener('paste',e=>{const items=[...((e.clipboardData||{}).it
 form.addEventListener('dragover',e=>e.preventDefault());
 form.addEventListener('drop',e=>{e.preventDefault();stageFiles(e.dataTransfer.files||[])});
 async function uploadStaged(){const out=[];for(const f of stagedFiles){const dataBase64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(f)});const resp=await fetch('/api/upload',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:f.name,mime:f.type,dataBase64})});if(!resp.ok)throw Error('Upload failed: '+f.name);const j=await resp.json();out.push({name:f.name,path:j.path,size:j.size})}return out}
-form.onsubmit=async e=>{e.preventDefault();if(waiting)return;const text=promptBox.value.trim();if(!text)return;if(text==='/'){menu.showModal();return}waiting=true;resetLive();try{wpAutoOpen();}catch(e){}liveThinkStart('Thinking…');state.textContent='Nova Powers is working.';form.querySelector('.send').disabled=true;try{if(!sessionId){const r=await fetch('/api/session',{method:'POST'});if(!r.ok)throw Error('Could not start a chat.');sessionId=(await r.json()).id;connectLiveWs()}let attachments=[];if(stagedFiles.length){try{attachments=await uploadStaged()}catch(err){state.textContent='Upload failed: '+err.message;waiting=false;form.querySelector('.send').disabled=false;promptBox.focus();return}stagedFiles=[];renderStage()}
+form.onsubmit=async e=>{e.preventDefault();if(waiting)return;const text=promptBox.value.trim();if(!text)return;if(text==='/'){menu.showModal();return}waiting=true;resetLive();liveThinkStart('Thinking…');state.textContent='Nova Powers is working.';form.querySelector('.send').disabled=true;try{if(!sessionId){const r=await fetch('/api/session',{method:'POST'});if(!r.ok)throw Error('Could not start a chat.');sessionId=(await r.json()).id;connectLiveWs()}let attachments=[];if(stagedFiles.length){try{attachments=await uploadStaged()}catch(err){state.textContent='Upload failed: '+err.message;waiting=false;form.querySelector('.send').disabled=false;promptBox.focus();return}stagedFiles=[];renderStage()}
 add('You',text,attachments.length?attachments.map(a=>'📎 '+a.name).join(' · '):null);promptBox.value='';const answerEl=add('Nova Powers','');const payload=Object.assign({sessionId,text,attachments}, window.__novaUiModelSelection ? window.__novaUiModelSelection() : {});const data=await streamChat(payload,answerEl);if(data.answer && answerEl.textContent!==data.answer) answerEl.textContent=data.answer;addLiveStep('✓ Reply ready','ok');liveThinkStop('Thought for');state.textContent='Ready'}catch(err){add('Nova Powers',err.message);addLiveStep('✗ '+err.message,'bad');liveThinkStop('Thought for');state.textContent='Could not finish'}finally{waiting=false;form.querySelector('.send').disabled=false;promptBox.focus()}};
 document.querySelector('#new').onclick=()=>{if(waiting)return;newSession().catch(e=>state.textContent=e.message)};
 document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>{promptBox.value=b.textContent;promptBox.focus()});

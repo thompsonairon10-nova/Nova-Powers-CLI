@@ -424,6 +424,16 @@ function digest() {
   const last = readJson(LAST, null);
   const facts = factsRead();
   const factList = Object.entries(facts).slice(-100).map(([k, v]) => ({ key: k, value: v.value, tags: v.tags || [], ts: v.ts }));
+  let experience = [];
+  try {
+    const lines = readFileSync(join(MEM, 'experience.jsonl'), 'utf8').split('\n').filter(Boolean).slice(-20);
+    experience = lines.map((l) => {
+      try {
+        const r = JSON.parse(l);
+        return { ts: r.ts || '', outcome: r.outcome || '', task: String(r.task || '').slice(0, 240), evidence: String(r.evidence || '').slice(0, 300), lesson: String(r.lesson || '').slice(0, 300) };
+      } catch { return null; }
+    }).filter(Boolean);
+  } catch {}
   return {
     updatedISO: nowISO(),
     host: 'pc',
@@ -432,6 +442,7 @@ function digest() {
     facts: factList,
     notes: notesIndex().slice(0, 60).map(n => ({ id: n.id, title: n.title, url: n.url, tags: n.tags, createdISO: n.createdISO })),
     openItems: last?.openItems || [],
+    experience,
   };
 }
 

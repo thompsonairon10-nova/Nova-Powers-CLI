@@ -804,6 +804,10 @@ function scanStepFiles() {
 const pushedSignatures = new Map();
 function logicalOutboxEntries() {
   const byName = new Map();
+  // Owner order 2026-12-14: old messages must never replay into the
+  // phone. Outbox frames older than 24h are expired to
+  // stream-outbox-expired/ instead of being pushed on reconnect.
+  const TTL_MS = 24 * 60 * 60 * 1000;
   for (const root of ROOTS) {
     let entries = [];
     try { entries = fs.readdirSync(path.join(root, OUTBOX_NAME)); } catch {}
@@ -811,6 +815,16 @@ function logicalOutboxEntries() {
       const m = name.match(/^(.+)\.(result|envelope|brain)\.json$/);
       if (!m || byName.has(name)) continue;
       const file = path.join(root, OUTBOX_NAME, name);
+      let mt = 0;
+      try { mt = fs.statSync(file).mtimeMs; } catch { continue; }
+      if (mt && (Date.now() - mt) > TTL_MS) {
+        try {
+          const exp = path.join(root, OUTBOX_NAME + '-expired');
+          fs.mkdirSync(exp, { recursive: true });
+          fs.renameSync(file, path.join(exp, name));
+        } catch {}
+        continue;
+      }
       let sig = '';
       try { sig = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch { continue; }
       byName.set(name, { name, id: m[1], kind: m[2], file, sig });
@@ -1154,6 +1168,37 @@ const server = http.createServer((req, res) => {
         else broadcast(evt);
       }
       send(200, { ok: true, clients: clients.size });
+    });
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/mcp') {
+    // Additive MCP door on this same listener (owner 2026-12-14):
+    // Antigravity's bridge reaches Nova-Powers tools through the
+    // Nova link listener itself; proxied verbatim (incl. Bearer
+    // auth passthrough) to the MCP server on 127.0.0.1:17658. The
+    // WebSocket link, pairing and bind are unchanged.
+    let body = '';
+    let tooBig = false;
+    req.on('data', (c) => { if (tooBig) return; body += c; if (body.length > 1048576) { tooBig = true; body = ''; } });
+    req.on('end', async () => {
+      if (tooBig) { send(413, { ok: false, error: 'mcp body too large' }); return; }
+      resetIdle();
+      try {
+        const up = await fetch('http://127.0.0.1:17658/mcp', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'accept': 'application/json',
+            ...(req.headers.authorization ? { authorization: String(req.headers.authorization) } : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(10 * 60 * 1000),
+        });
+        const text = await up.text();
+        try { res.writeHead(up.status, { 'Content-Type': 'application/json' }); res.end(text); } catch {}
+      } catch (e) {
+        send(502, { ok: false, error: `mcp upstream unreachable: ${String(e?.message || e).slice(0, 160)}` });
+      }
     });
     return;
   }

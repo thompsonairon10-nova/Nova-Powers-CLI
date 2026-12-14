@@ -22,6 +22,12 @@ import { NovaDebugger } from './nova-debugger.mjs';
 import { runAgentPool } from './nova-agent-pool.mjs';
 import { SisterAppForge } from './nova-appforge.mjs';
 import { SisterMind } from './nova-mind.mjs';
+import { antigravityAction } from './cli/nova-antigravity.mjs';
+import { opencodeAction } from './cli/nova-opencode.mjs';
+import { hermesAction } from './cli/nova-hermes.mjs';
+import { learnSync } from './cli/nova-learn-sync.mjs';
+import { routeTask } from './cli/nova-router.mjs';
+import { searchHybrid, hybridText, logExperience } from './nova-rag.mjs';
 import { NovaCapabilities } from './nova-capabilities.mjs';
 import { NovaTransaction } from './nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt } from './nova-recovery.mjs';
@@ -48,9 +54,53 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
     const mirrorPathTop = process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log');
     try { if (statSync(mirrorPathTop).size > 5 * 1024 * 1024) renameSync(mirrorPathTop, mirrorPathTop + '.1'); } catch {}
     const stripAnsiTop = s2 => String(s2).replace(/\x1b\[[0-9;]*m/g, '');
+    // Message grouping (owner 2026-12-14: keep the layout, change how
+    // messages render): tool/command bursts print ONE summary line on
+    // the PC terminal; the full lines still go to the mirror file so
+    // the phone terminal dropdowns keep their detail. Her lines and
+    // all other text print plain and flush the burst summary first.
+    let burstTop = [];
+    let burstTimerTop = null;
+    const flushBurstTop = () => {
+      if (!burstTop.length) return;
+      const n = burstTop.length;
+      burstTop = [];
+      if (burstTimerTop) { clearTimeout(burstTimerTop); burstTimerTop = null; }
+      try { process.stdout.write(`  \x1b[2m▸ 💻 Tools & commands (${n} lines) — full details in phone terminal / job record\x1b[0m\n`); } catch {}
+    };
+    const scheduleFlushTop = () => {
+      if (burstTimerTop) return;
+      burstTimerTop = setTimeout(flushBurstTop, 4000);
+      burstTimerTop.unref?.();
+    };
+    const isToolTop = (line) => {
+      const t = line.trim();
+      if (!t) return false;
+      if (t.startsWith('[step:') || t.startsWith('[Sister-Worker]') || t.startsWith('[job ') || t.startsWith('[ctrl]') || t.startsWith('[PC display]')) return true;
+      if (/^\[\d{2}:\d{2}:\d{2}\s*(AM|PM)\]/.test(t)) return true;
+      if (t.includes('Sister — Nova Powers was restarted')) return true;
+      if (t.startsWith('⎿')) return true;
+      if (/running…$|running\.\.\.$/.test(t)) return true;
+      if (/^\p{Extended_Pictographic}/u.test(t) && /^\S+\s+[a-z][a-z_]+\b/.test(t)) return true;
+      if (/^ {2}[+-]/.test(line) || /^ {2}@@/.test(line)) return true;
+      if (t.includes('ctx') && (t.includes('⏱') || t.includes('t/s'))) return true;
+      if (t.startsWith('Nova-Powers interface:')) return true;
+      if (t.startsWith('Traceback') || t.includes('ModuleNotFoundError') || t.includes('Cannot find module')) return true;
+      return false;
+    };
     const teeTop = orig => (...args) => {
+      const text = args.map(a => (typeof a === 'string' ? a : String(a))).join(' ');
+      try { appendFileSync(mirrorPathTop, text.split('\n').map(l => l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
+      const cleanLines = stripAnsiTop(text).split('\n');
+      const nonEmpty = cleanLines.filter(l => l.trim());
+      const allTool = nonEmpty.length > 0 && nonEmpty.every(l => isToolTop(l));
+      if (allTool) {
+        burstTop.push(...nonEmpty);
+        scheduleFlushTop();
+        return;
+      }
+      flushBurstTop();
       orig(...args);
-      try { appendFileSync(mirrorPathTop, args.map(a => (typeof a === 'string' ? a : String(a))).join(' ').split('\n').map(l => l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
     };
     console.log = teeTop(console.log.bind(console));
     console.info = teeTop(console.info.bind(console));
@@ -206,7 +256,7 @@ export function printNovaPowersBoot() {
   const cols = termCols();
   const hash = gitShortHash();
   const versionLine = `Nova Powers · PC terminal · stable · local${hash ? ' ' + hash : ''}`;
-  const hint = 'Commands: /models /model <id> /openrouter /local /status /save /busy /queue | skills | phone status | debug state | pc ps | browser open <url> | app create <name> | exit';
+  const hint = 'Commands: /models /model <id> /openrouter /local /status /save /busy /queue | skills | phone status | debug state | pc ps | browser open <url> | app create <name> | /gemini start|stop|status | /rag <query> | /route <task> | /learn | /antigravity | /opencode | /hermes | /help | exit';
   if (!isThemeFancy()) {
     console.log('\nNOVA-POWERS');
     console.log(versionLine);
@@ -325,7 +375,11 @@ export function planFlowLine(plan) {
   if (!steps.length) return '';
   const done = steps.filter(s => s.done).length;
   const current = steps.find(s => !s.done);
-  const parts = steps.map((s, i) => `${s.done ? '☑' : (current && s.id === current.id ? '▶' : '○')} ${i + 1}. ${String(s.text || '').slice(0, 56)}${s.done ? ' ✓' : ''}`);
+  const parts = steps.map((s, i) => {
+    const rawTxt = typeof s?.text === 'string' ? s.text : (s?.title || s?.label || s?.step || '');
+    const txt = String(rawTxt || '').slice(0, 56);
+    return `${s.done ? '☑' : (current && s.id === current.id ? '▶' : '○')} ${i + 1}. ${txt}${s.done ? ' ✓' : ''}`;
+  });
   const line = `${done}/${steps.length} done · ${steps.length - done} remaining — ${parts.join('  ·  ')}`;
   return line.length > 200 ? line.slice(0, 197) + '…' : line;
 }
@@ -1212,13 +1266,60 @@ function liveLoopPids(scriptName = 'mac-voice-gemini-live.py') {
   } catch { return []; }
 }
 
-/** "live" anywhere in Powers pulls up the live voice loop. While the
- * ElevenLabs quota is blocked (status file quota window), the quota-free
- * LOCAL loop (Whisper + Muse + local TTS) is used instead. */
+/** Gemini Live bridge control (manual only — owner order 2026-12-14:
+ * nothing auto-starts it; `live`/`go live` in Powers, `/gemini start`,
+ * or the Powers web Gemini Live button starts it, `/gemini stop` stops it). */
+function geminiEnvKeyPresent() {
+  try {
+    return readFileSync(join(homedir(), 'nova', '.env'), 'utf8').split('\n')
+      .some((l) => l.startsWith('GEMINI_API_KEY=') && l.slice('GEMINI_API_KEY='.length).trim());
+  } catch { return false; }
+}
+function geminiBridgePids() { return liveLoopPids('gemini_live_bridge.py'); }
+function geminiLiveStatus() {
+  let st = null;
+  try { st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8')); } catch {}
+  const pids = geminiBridgePids();
+  return { keyPresent: geminiEnvKeyPresent(), running: pids.length > 0, pids, bridgeStatus: st && st.gemini === true ? { pid: st.pid || null, at: st.at || null } : null };
+}
+function launchGeminiLive() {
+  if (process.platform !== 'darwin') return { ok: false, error: 'Gemini Live bridge is wired for this Mac (macOS).' };
+  const cur = geminiBridgePids();
+  if (cur.length) {
+    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
+    return { ok: true, already: true, gemini: true, pids: cur, output: `Gemini Live is already up (pid ${cur.join(', ')}). Talk to your Mac mic — she's listening.` };
+  }
+  if (!geminiEnvKeyPresent()) return { ok: false, error: 'GEMINI_API_KEY is not set in ~/nova/.env — add the line there yourself (never paste it in chat), then run /gemini start again.' };
+  const venvPy = join(homedir(), 'nova', 'gemini-live-bridge', '.venv', 'bin', 'python');
+  if (!existsSync(venvPy)) return { ok: false, error: 'Gemini bridge venv missing — deps not installed yet (~/nova/gemini-live-bridge/.venv).' };
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const log = `/tmp/nova-gemini-bridge-live-${stamp}.log`;
+  const script = `sleep 1; cd ${join(homedir(), 'nova')} && ${venvPy} gemini-live-bridge/gemini_live_bridge.py 2>&1 | tee ${log}`;
+  const r = spawnSync('osascript', ['-e', 'tell application "Terminal" to activate', '-e', `tell application "Terminal" to do script "${script.replaceAll('"', '\\"')}"`], { encoding: 'utf8', timeout: 30000 });
+  const win = ((r.stdout || '').match(/window id (\d+)/) || [])[1] || null;
+  if (r.status !== 0 && !win) return { ok: false, error: `Could not open Terminal for Gemini Live: ${String(r.stderr || 'osascript failed').slice(0, 300)}` };
+  let pids = [];
+  for (let i = 0; i < 16 && !pids.length; i++) { pids = geminiBridgePids(); if (!pids.length) spawnSync('sleep', ['0.3']); }
+  return { ok: true, launched: true, gemini: true, window: win, pids, log, output: `Pulling up Gemini Live in its own Terminal window${win ? ` (window ${win})` : ''}${pids.length ? ` (pid ${pids.join(', ')})` : ''} — give it a few seconds, then talk to your Mac mic: she's listening.` };
+}
+function stopGeminiLive() {
+  const pids = geminiBridgePids();
+  if (!pids.length) return { ok: true, stopped: [], output: 'Gemini Live is not running.' };
+  const stopped = [];
+  for (const pid of pids) { try { spawnSync('kill', ['-TERM', String(pid)], { timeout: 15000 }); stopped.push(pid); } catch {} }
+  return { ok: true, stopped, output: `Gemini Live stopped (pid ${stopped.join(', ') || 'none'}).` };
+}
+
+/** "live" anywhere in Powers pulls up the live voice loop. When a
+ * GEMINI_API_KEY stands in ~/nova/.env, Gemini Live (manual start only)
+ * is the loop. Otherwise, while the ElevenLabs quota is blocked (status
+ * file quota window), the quota-free LOCAL loop (Whisper + Muse +
+ * local TTS) is used instead. */
 export function launchLiveVoice() {
   if (process.platform !== 'darwin') {
     return { ok: false, error: 'Live voice auto-launch is wired for this Mac (macOS). Start it with: cd ~/nova && python3 mac-voice-gemini-live.py' };
   }
+  if (geminiEnvKeyPresent()) return launchGeminiLive();
   const localRunning = liveLoopPids('local-voice-loop.py');
   if (localRunning.length) {
     try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
@@ -1545,9 +1646,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (action === 'end' || action === 'close') return SisterMind.endSession();
     if (action === 'live' || action === 'current') return SisterMind.liveSession();
     if (action === 'remember' || action === 'set') return SisterMind.remember(act.key || act.name, act.value, { tags: act.tags || [], source: act.source || 'pc' });
-    if (action === 'recall' || action === 'get') return SisterMind.recall(act.query || act.key || act.name || '');
+    if (action === 'log-experience' || action === 'experience') return logExperience({ source: 'pc', task: act.task || act.text || act.query || '', outcome: act.outcome || 'verified', method: act.method || '', evidence: act.evidence || act.result || '', lesson: act.lesson || '' });
+    if (action === 'recall' || action === 'get') return hybridText(act.query || act.key || act.name || '');
     if (action === 'forget' || action === 'delete') return SisterMind.forget(act.key || act.name);
-    if (action === 'search' || action === 'find') return SisterMind.search(act.query || act.text || '');
+    if (action === 'search' || action === 'find') { const hr = searchHybrid(act.query || act.text || ''); return hr.ok ? { ok: true, count: hr.count, hits: hr.hits } : hr; }
     if (action === 'note' || action === 'save-note') return SisterMind.note(act.title || act.name || 'Note', act.body || act.text || '', { url: act.url || '', tags: act.tags || [], source: act.source || 'pc' });
     if (action === 'notes' || action === 'list-notes') return SisterMind.notes({ limit: act.limit });
     if (action === 'read-note' || action === 'note-read') return SisterMind.readNote(act.id || act.title);
@@ -1578,6 +1680,27 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return await NovaCapabilities.runAssistant(act.assistant || act.name || '', act.task || act.prompt || '', { cwd: act.cwd || act.path || '', timeoutMs: act.timeout });
     }
     return { ok: false, error: `Unsupported capabilities action: ${act.action}. Use discover|registry|read|route|forge_protocol|run_assistant.` };
+  }
+  if (act.tool === 'hermes') {
+    const a = String(act.action || 'status').toLowerCase();
+    if (['ask', 'send', 'new'].includes(a) && act.approved !== true && act.confirm !== true) {
+      return upgradeHold(`hermes:${a}`, { prompt: String(act.prompt || act.text || '').slice(0, 200), note: 'Runs a Hermes Agent session on this PC. Nova-Powers stays accountable and must independently verify its result before integration.' });
+    }
+    return await hermesAction(act);
+  }
+  if (act.tool === 'opencode') {
+    const a = String(act.action || 'status').toLowerCase();
+    if (['ask', 'send', 'new'].includes(a) && act.approved !== true && act.confirm !== true) {
+      return upgradeHold(`opencode:${a}`, { prompt: String(act.prompt || act.text || '').slice(0, 200), note: 'Runs an OpenCode agent session on this PC. Nova-Powers stays accountable and must independently verify its result before integration.' });
+    }
+    return await opencodeAction(act);
+  }
+  if (act.tool === 'antigravity') {
+    const a = String(act.action || 'status').toLowerCase();
+    if (['ask', 'send', 'new'].includes(a) && act.approved !== true && act.confirm !== true) {
+      return upgradeHold(`antigravity:${a}`, { prompt: String(act.prompt || act.text || '').slice(0, 200), note: 'Runs the Antigravity agent (agy) on this PC. Nova-Powers stays accountable and must independently verify its result before integration.' });
+    }
+    return antigravityAction(act);
   }
   if (act.tool === 'go_live') {
     return launchLiveVoice();
@@ -2594,6 +2717,9 @@ const TOOL_DEFS = [
   ['droid_phone', 'Droid phone MCP control (action: status/tools/call; name + arguments for call)'],
   ['computer', 'Full PC control (action: exec/ps/kill/services/registry/net/disk/screenshot/windows/keys/click/audio/env/power/apps...)'],
   ['browser', 'Playwright browser automation (action: open/click/fill/text/shot/evaluate/run flow...)'],
+  ['antigravity', 'Google Antigravity agent via agy CLI (action: status|ask|new|send|metadata; prompt, conversation/session, model, mode plan|accept-edits|auto, sandbox default true, timeoutMs). ask/send/new need approval.'],
+  ['opencode', 'OpenCode agent CLI (action: status|ask|new|send|metadata; prompt, session, title, model, archived, timeoutMs). ask/send/new need approval.'],
+  ['hermes', 'Hermes Agent CLI (action: status|ask|new|send|metadata; prompt, session, model, timeoutMs). ask/send/new need approval.'],
   ['app_forge', 'Build full-stack apps (action: templates/create/install/build/dev/logs/test/git/files...)'],
   ['git', 'Git operations in a repo (action + repo/cwd + args)'],
   ['github', 'GitHub account work (action: auth/repos/clone/status/diff/commit/push/issues/prs; repo)'],
@@ -3116,9 +3242,9 @@ async function handleMemoryCommand(input) {
     if (eq === -1) res = { ok: false, error: 'use: memory remember <key> = <value>' };
     else res = SisterMind.remember(rest.slice(0, eq).trim(), rest.slice(eq + 1).trim());
   }
-  else if (cmd === 'recall' || cmd === 'get') res = SisterMind.recall(parts.join(' '));
+  else if (cmd === 'recall' || cmd === 'get') res = hybridText(parts.join(' '));
   else if (cmd === 'forget' || cmd === 'delete') res = SisterMind.forget(parts.join(' '));
-  else if (cmd === 'search' || cmd === 'find') res = SisterMind.search(parts.join(' '));
+  else if (cmd === 'search' || cmd === 'find') { const hr = searchHybrid(parts.join(' ')); res = hr.ok ? { ok: true, count: hr.count, hits: hr.hits } : hr; }
   else if (cmd === 'note' || cmd === 'save') {
     const rest = parts.join(' ');
     const bar = rest.indexOf('|');
@@ -3291,22 +3417,37 @@ async function runSlashTool(act, opts = {}) {
   console.log(`  ⎿ ${out?.ok === false || out?.error ? `${RD}✗${R}` : `${GR}✓${R}`} ${toolIcon(act.tool)} ${act.tool} ${D}· ${((Date.now() - slashStartedAt) / 1000).toFixed(1)}s${R}`);
   const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
   if (diff) {
-    for (const line of diff.split('\n').slice(0, 40)) {
+    // Collapsed by default (owner 2026-12-14, Powers PC + app): the
+    // diff preview is 3 lines; the full diff lives in the job record.
+    const dlines = diff.split('\n');
+    for (const line of dlines.slice(0, 3)) {
       const colored = line.startsWith('+') && !line.startsWith('+++') ? `${GR}${line}${R}` : line.startsWith('-') && !line.startsWith('---') ? `${RD}${line}${R}` : line.startsWith('@@') ? `${CY}${line}${R}` : line;
       console.log(`  ${colored}`);
     }
+    if (dlines.length > 3) console.log(`  ${D}⎿ diff collapsed · ${dlines.length} lines total (full diff in the job record)${R}`);
   }
   if (out?.ok === false || out?.error) {
     console.log(`  ${RD}✗${R} ${out.error || 'failed'}`);
-    if (out.output || out.outputText) console.log(String(out.output || out.outputText).slice(0, 4000));
+    if (out.output || out.outputText) {
+      const et = String(out.output || out.outputText).split('\n');
+      for (const l of et.slice(0, 4)) console.log(l.slice(0, 300));
+      if (et.length > 4) console.log(`${D}⎿ output collapsed · ${et.length} lines total${R}`);
+    }
     return;
   }
   let body = '';
   if (Array.isArray(out)) body = JSON.stringify(out, null, 2);
   else body = String(out?.output || out?.msg || out?.message || out?.result || out?.summary || out?.content || out?.text || '');
   if (!body) { try { body = JSON.stringify(out, null, 2); } catch { body = String(out ?? 'done'); } }
-  if (body.length > 20000) body = body.slice(0, 20000) + `\n…(${body.length - 20000} more chars)`;
-  console.log(body);
+  // Collapsed by default (owner 2026-12-14): long tool/command output
+  // previews here; the full result stays in the job record/message.
+  const blines = body.split('\n');
+  if (blines.length > 12) {
+    for (const l of blines.slice(0, 8)) console.log(l);
+    console.log(`${D}⎿ output collapsed · ${blines.length} lines total (full output in the job record)${R}`);
+  } else {
+    console.log(body);
+  }
   console.log('');
 }
 
@@ -3327,6 +3468,18 @@ export async function handleInput(input, rl = null, opts = {}) {
     const parts = raw.split(/\s+/).filter(Boolean);
     const cmd = (parts.shift() || '').toLowerCase();
     const rest = parts.join(' ').trim();
+    if (cmd === 'help') {
+      console.log([
+        'Commands — session: /status /jobs /busy /queue /steer /interrupt /stop /clear',
+        'model: /models /model <id> /pick <n> /level /save /provider /openrouter /local',
+        'memory: /rag <q> /learn /memory recall|search|remember',
+        'routing: /route <task> /live /gemini start|stop|status',
+        'view: /theme /banner /logo /help',
+        'typed (no slash): skills · phone status · debug state · pc ps · browser open <url> · app create <name>',
+        'agents: /antigravity /opencode /hermes — status|ask|new|send|metadata',
+      ].join('\n'));
+      return;
+    }
     if (cmd === 'provider' || cmd === 'p') { await handleProviderCommand('provider ' + rest); return; }
     if (cmd === 'chat') {
       // No chat/plan mode anymore: /chat <text> runs as an agent request.
@@ -3412,6 +3565,62 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'logo') {
       if (isThemeFancy()) for (const l of NOVA_LOGO_ART_LINES) console.log(l);
       else console.log('Nova logo (classic theme: colours off — /theme nova)');
+      return;
+    }
+    if (cmd === 'gemini') {
+      const sub = (rest || 'status').toLowerCase();
+      if (sub === 'start' || sub === 'live' || sub === 'on') {
+        const r = launchGeminiLive();
+        console.log(r.ok ? `${ELECTRIC}🔴 Gemini Live${R} ${r.output}` : `${RD}Gemini Live failed: ${r.error}${R}`);
+      } else if (sub === 'stop' || sub === 'off') {
+        const r = stopGeminiLive();
+        console.log(`${GR}Gemini Live${R} ${r.output}`);
+      } else if (sub === 'status') {
+        const s = geminiLiveStatus();
+        console.log(`Gemini Live: key ${s.keyPresent ? `${GR}set${R}` : `${YL}not set (~/nova/.env)${R}`} · ${s.running ? `${GR}running pid ${s.pids.join(', ')}${R}` : 'not running (manual start only — /gemini start)'}`);
+      } else {
+        console.log(`${YL}Usage:${R} /gemini [start|stop|status]`);
+      }
+      return;
+    }
+    if (cmd === 'antigravity' || cmd === 'opencode' || cmd === 'hermes') {
+      const sub = (parts[1] || 'status').toLowerCase();
+      const act = { tool: cmd, action: sub, approved: true };
+      if (sub === 'send') {
+        act.session = parts[2] || '';
+        act.prompt = parts.slice(3).join(' ').trim();
+      } else if (sub === 'status' || sub === 'metadata') {
+        act.prompt = '';
+      } else {
+        act.prompt = parts.slice(2).join(' ').trim();
+      }
+      if ((sub === 'ask' || sub === 'new') && !act.prompt) { console.log(`${YL}Usage:${R} /${cmd} ${sub} <prompt> · /${cmd} status · /${cmd} send <session> <prompt> · /${cmd} metadata`); return; }
+      if (sub === 'send' && (!act.session || !act.prompt)) { console.log(`${YL}Usage:${R} /${cmd} send <session> <prompt>`); return; }
+      await runSlashTool(act, opts);
+      return;
+    }
+    if (cmd === 'learn') {
+      const sub = (rest || 'status').toLowerCase();
+      if (sub === 'status' || sub === 'sync') {
+        const r = await learnSync({ dryRun: sub === 'status' });
+        console.log(`${ELECTRIC}⛭ learn${R} ${JSON.stringify(r).slice(0, 1200)}`);
+      } else {
+        console.log(`${YL}Usage:${R} /learn [status|sync] — status = dry-run preview, sync = learn from all agents + sync to Nova phone.`);
+      }
+      return;
+    }
+    if (cmd === 'route') {
+      if (!rest) { console.log(`${YL}Usage:${R} /route <task> — debug/build→OpenCode, phone→Nova, Antigravity/second opinion→agy, memory→RAG, else local.`); return; }
+      const rr = await routeTask({ task: rest, approved: true });
+      console.log(`${ELECTRIC}⛭ route: ${B}${rr.route}${R} ${D}(${rr.reason})${R}`);
+      console.log(String(rr.result || rr.error || 'done').slice(0, 4000));
+      return;
+    }
+    if (cmd === 'rag' || cmd === 'knowledge') {
+      if (!rest) { console.log(`${YL}Usage:${R} /rag <query> — hybrid search over Obsidian, skills, memory, experience.`); return; }
+      const hr = searchHybrid(rest, { limit: 8 });
+      if (hr.ok && hr.hits.length) for (const h of hr.hits) console.log(`- [${h.source}] ${h.title}: ${h.snippet}`);
+      else console.log(`${D}No matching knowledge for "${rest}".${R}`);
       return;
     }
     if (cmd === 'clear' || cmd === 'cls') {
