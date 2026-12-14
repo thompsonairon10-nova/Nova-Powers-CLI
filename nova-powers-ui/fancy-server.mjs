@@ -21,6 +21,8 @@ let queueTail = Promise.resolve();
 // on any host/port. Token headers still gate the write endpoints.
 const subscribers = new Map(); // sessionId -> Set<res> for /api/events SSE
 const phoneSteps = [];
+const thumbMetaCache = new Map();
+const thumbImgCache = new Map();
 function publish(sessionId, event) {
   const set = subscribers.get(sessionId);
   if (!set) return;
@@ -53,6 +55,38 @@ function safeEventValue(value, key = '') {
   if (Array.isArray(value)) return value.slice(0, 100).map(item => safeEventValue(item));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 100).map(([k,v]) => [k, safeEventValue(v, k)]));
   return value;
+}
+const resultQueue = new Map();
+const SOURCE_TOOLS = new Set(['read_file','read_window','edit_file','write_file','surgical_edit']);
+function sourceForResult(act, out) {
+  const tool = String(act?.tool || out?.tool || '');
+  if (!SOURCE_TOOLS.has(tool)) return null;
+  const path = String(act?.path || out?.path || '');
+  if (!path) return null;
+  try {
+    const st = statSync(path);
+    if (!st.isFile() || st.size > 524288) return null;
+    const lines = readFileSync(path, 'utf8').split('\n');
+    let start = 1;
+    const dm = String(out?.diff || '').match(/@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (dm) start = Math.max(1, Number(dm[1]) - 6);
+    else { const ln = Number(act?.line ?? act?.start ?? act?.offset ?? 0); if (Number.isFinite(ln) && ln > 0) start = Math.max(1, Math.floor(ln)); }
+    return { path, start, lines: lines.slice(start - 1, start - 1 + 36).map(l => l.slice(0, 300)) };
+  } catch { return null; }
+}
+function enrichResult(act, out) {
+  const entry = {};
+  const src = sourceForResult(act, out);
+  if (src) entry.source = src;
+  const output = String(out?.output || out?.msg || '').slice(0, 6000);
+  if (output) entry.output = output;
+  const diff = String(out?.diff || '').slice(0, 6000);
+  if (diff) entry.diff = diff;
+  const key = String(act?.tool || 'tool');
+  if (!resultQueue.has(key)) resultQueue.set(key, []);
+  const q = resultQueue.get(key);
+  q.push(entry);
+  if (q.length > 6) q.shift();
 }
 const server = http.createServer(async (req, res) => {
   const path = new URL(req.url || '/', 'http://127.0.0.1').pathname;
@@ -191,6 +225,56 @@ const server = http.createServer(async (req, res) => {
       return respond(res, 200, { ok: true, path: pth, name, size: statSync(pth).size });
     } catch(e) { return respond(res, 500, { error: String(e.message || e) }); }
   }
+  if (req.method === 'GET' && path === '/api/thumb-meta') {
+    let u; try { u = new URL(String(new URL(req.url, 'http://127.0.0.1').searchParams.get('u') || '')); } catch { return respond(res, 400, { ok:false, error:'Bad url.' }); }
+    if (!['http:','https:'].includes(u.protocol)) return respond(res, 400, { ok:false, error:'Only http(s) links.' });
+    const key = u.toString();
+    if (thumbMetaCache.has(key)) return respond(res, 200, thumbMetaCache.get(key));
+    const meta = { ok:true, title:'', desc:'', domain:u.hostname, image:null, favicon:null, url:key };
+    try {
+      const r = await fetch(u, { headers:{ 'user-agent':'Mozilla/5.0 (compatible; NovaPowersThumb/1.0)', accept:'text/html,*/*' }, signal:AbortSignal.timeout(8000), redirect:'follow' });
+      if (r.ok) {
+        const html = (await r.text()).slice(0, 600000);
+        const tagAttrs = tag => { const o = {}; for (const a of (tag.match(/[\w:-]+\s*=\s*["'][^"']*["']/g) || [])) { const eq = a.indexOf('='); o[a.slice(0,eq).trim().toLowerCase()] = a.slice(eq+1).trim().replace(/^["']|["']$/g,''); } return o; };
+        let title = '', desc = '', image = '', favicon = '';
+        for (const m of html.matchAll(/<meta\s[^>]*>/gi)) {
+          const a = tagAttrs(m[0]);
+          const k = String(a.property || a.name || '').toLowerCase();
+          if (k === 'og:title' || k === 'twitter:title') title = title || a.content || '';
+          else if (k === 'og:description' || k === 'twitter:description' || k === 'description') desc = desc || a.content || '';
+          else if (k === 'og:image' || k === 'twitter:image') image = image || a.content || '';
+        }
+        if (!title) { const t = html.match(/<title[^>]*>([^<]*)<\/title>/i); if (t) title = t[1].trim(); }
+        const lm = html.match(/<link\s[^>]*rel=["'][^"']*icon[^"']*["'][^>]*>/i);
+        if (lm) favicon = tagAttrs(lm[0]).href || '';
+        const abs = v => { try { return v ? new URL(v, r.url || u).toString() : null; } catch { return null; } };
+        meta.title = title.slice(0, 300); meta.desc = desc.slice(0, 500);
+        const imageAbs = abs(image), favAbs = abs(favicon);
+        if (imageAbs) meta.image = '/api/thumb-img?u=' + encodeURIComponent(imageAbs);
+        if (favAbs) meta.favicon = '/api/thumb-img?u=' + encodeURIComponent(favAbs);
+      }
+    } catch {}
+    if (thumbMetaCache.size > 200) thumbMetaCache.clear();
+    thumbMetaCache.set(key, meta);
+    return respond(res, 200, meta);
+  }
+  if (req.method === 'GET' && path === '/api/thumb-img') {
+    let u; try { u = new URL(String(new URL(req.url, 'http://127.0.0.1').searchParams.get('u') || '')); } catch { return respond(res, 400, 'Bad url', 'text/plain'); }
+    if (!['http:','https:'].includes(u.protocol)) return respond(res, 400, 'Only http(s).', 'text/plain');
+    const key = u.toString();
+    if (thumbImgCache.has(key)) { const c = thumbImgCache.get(key); res.writeHead(200, { 'content-type': c.type, 'cache-control':'public, max-age=3600' }); return res.end(c.buf); }
+    try {
+      const r = await fetch(u, { headers:{ 'user-agent':'Mozilla/5.0 (compatible; NovaPowersThumb/1.0)' }, signal:AbortSignal.timeout(8000), redirect:'follow' });
+      const ctype = String(r.headers.get('content-type') || '').split(';')[0].trim();
+      if (!r.ok || !ctype.startsWith('image/')) return respond(res, 502, 'No image.', 'text/plain');
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.byteLength > 1500000) return respond(res, 413, 'Image too large.', 'text/plain');
+      if (thumbImgCache.size > 40) thumbImgCache.clear();
+      thumbImgCache.set(key, { type: ctype, buf });
+      res.writeHead(200, { 'content-type': ctype, 'cache-control':'public, max-age=3600' });
+      return res.end(buf);
+    } catch { return respond(res, 502, 'Image fetch failed.', 'text/plain'); }
+  }
   if (req.method === 'POST' && path === '/api/chat') {
     let input; try { input = await bodyOf(req); } catch(e) { return respond(res, 400, { error: e.message }); }
     const record = session(input.sessionId);
@@ -261,13 +345,22 @@ const server = http.createServer(async (req, res) => {
           signal: task.controller.signal,
           onConversation: conversation => { record.messages = conversation; },
           onAction: async action => { const event={ at:new Date().toISOString(), type:'action', tool:String(action.tool||'tool') }; task.timeline.push(event); if(task.timeline.length>120)task.timeline.shift(); sendEvent(res,'action',event); },
+          onToolResult: async (act, out) => { try { enrichResult(act, out); } catch {} },
           onToken: token => {
             if (token && typeof token === 'object' && token.type === 'reset') { visibleBuffer=''; hidingCode=false; sendEvent(res,'reset',{}); }
             else streamVisible(token);
           },
           onStep: async step => {
             task.steps++;
-            const safeStep = step?.type === 'action' ? { ...step, input:{ tool:step.input?.tool || 'tool', action:step.input?.action || undefined } } : step;
+            let safeStep = step;
+            if (step?.type === 'action') {
+              const pick = {};
+              for (const k of ['tool','action','path','cmd','command','url','query','pattern','name','app','repo','task','model','text','selector']) if (step.input?.[k] !== undefined) pick[k] = step.input[k];
+              safeStep = { ...step, input: pick };
+            } else if (step?.type === 'result') {
+              const queued = (resultQueue.get(step.tool) || []).shift();
+              if (queued) { if (queued.source) safeStep = { ...safeStep, source: queued.source }; if (queued.output) safeStep = { ...safeStep, output: queued.output }; if (queued.diff && !safeStep.diff) safeStep = { ...safeStep, diff: queued.diff }; }
+            }
             const event=safeEventValue({ ...safeStep, at:new Date().toISOString() });
             task.timeline.push(event); if(task.timeline.length>120)task.timeline.shift();
             sendEvent(res,'step',event);
@@ -399,7 +492,7 @@ const server = http.createServer(async (req, res) => {
     if (!text) return respond(res, 400, { error: 'Empty step text.' });
     const ev = { type: 'phone-step', source: 'phone', kind: String(input.kind || 'step').slice(0, 40), text, at: Date.now() };
     phoneSteps.push(ev); if (phoneSteps.length > 200) phoneSteps.shift();
-    publishAll(ev);
+    // Muted 2026-12-13 (owner): work chatter no longer broadcasts into every session. History stays pull-only via GET /api/phone-steps.
     return respond(res, 200, { ok: true });
   }
   if (req.method === 'GET' && path === '/api/phone-steps') {
