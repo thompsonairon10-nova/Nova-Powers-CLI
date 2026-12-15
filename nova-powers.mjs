@@ -55,42 +55,12 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
     const mirrorPathTop = process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log');
     try { if (statSync(mirrorPathTop).size > 5 * 1024 * 1024) renameSync(mirrorPathTop, mirrorPathTop + '.1'); } catch {}
     const stripAnsiTop = s2 => String(s2).replace(/\x1b\[[0-9;]*m/g, '');
-    // Message grouping (owner 2026-12-14: keep the layout, change how
-    // messages render): tool/command bursts print ONE summary line on
-    // the PC terminal; the full lines still go to the mirror file so
-    // the phone terminal dropdowns keep their detail. Her lines and
-    // all other text print plain and flush the burst summary first.
-    let burstTop = [];
-    let burstTimerTop = null;
-    const flushBurstTop = () => {
-      if (!burstTop.length) return;
-      const n = burstTop.length;
-      burstTop = [];
-      if (burstTimerTop) { clearTimeout(burstTimerTop); burstTimerTop = null; }
-      const summary = `  \x1b[2m▸ 💻 Tools & commands (${n} lines) — full details in phone terminal / job record\x1b[0m\n`;
-      try { appendFileSync(mirrorPathTop, summary.split('\n').map(l => l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
-      try { process.stdout.write(summary); } catch {}
-    };
-    const scheduleFlushTop = () => {
-      if (burstTimerTop) return;
-      burstTimerTop = setTimeout(flushBurstTop, 4000);
-      burstTimerTop.unref?.();
-    };
-    const isToolTop = (line) => {
-      const t = line.trim();
-      if (!t) return false;
-      if (t.startsWith('[step:') || t.startsWith('[Sister-Worker]') || t.startsWith('[job ') || t.startsWith('[ctrl]') || t.startsWith('[PC display]')) return true;
-      if (/^\[\d{2}:\d{2}:\d{2}\s*(AM|PM)\]/.test(t)) return true;
-      if (t.includes('Sister — Nova Powers was restarted')) return true;
-      if (t.startsWith('⎿')) return true;
-      if (/running…$|running\.\.\.$/.test(t)) return true;
-      if (/^\p{Extended_Pictographic}/u.test(t) && /^\S+\s+[a-z][a-z_]+\b/.test(t)) return true;
-      if (/^ {2}[+-]/.test(line) || /^ {2}@@/.test(line)) return true;
-      if (t.includes('ctx') && (t.includes('⏱') || t.includes('t/s'))) return true;
-      if (t.startsWith('Nova-Powers interface:')) return true;
-      if (t.startsWith('Traceback') || t.includes('ModuleNotFoundError') || t.includes('Cannot find module')) return true;
-      return false;
-    };
+    // NO DROPDOWN (owner order 2026-12-15): every tool/command line
+    // prints FLAT and FULL in chat/terminal - never collapsed into a
+    // "Tools & commands" summary line. Mirror file keeps all lines.
+    const isToolTop = (line) => false;
+    const flushBurstTop = () => {};
+    const scheduleFlushTop = () => {};
     const teeTop = orig => (...args) => {
       const text = args.map(a => (typeof a === 'string' ? a : String(a))).join(' ');
       try { appendFileSync(mirrorPathTop, text.split('\n').map(l => l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
@@ -105,11 +75,8 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
         orig(...args);
         return;
       }
-      if (allTool) {
-        burstTop.push(...nonEmpty);
-        scheduleFlushTop();
-        return;
-      }
+      // allTool is always false now (no dropdown): every line prints flat.
+      void allTool;
       flushBurstTop();
       orig(...args);
     };
