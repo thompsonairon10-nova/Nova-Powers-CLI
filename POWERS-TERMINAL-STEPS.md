@@ -22,4 +22,4 @@ Public updates are generated from the action kind and safe file name. They descr
 
 Run `node --test tests/terminal-step.test.mjs` from the Powers CLI directory. Run `bash tests/terminal-bubble/run.sh` from the Android project repository. The tests cover record content, protected paths, preview status and bubble timing.
 
-The running Powers CLI and intake worker must load the new source before new records appear. Phone interaction and link opening require an on-device check after installing the matching APK.
+The running Powers CLI and intake worker must load the new source before new records appear. Conversation rendering requires an on-device check after installing the matching APK.

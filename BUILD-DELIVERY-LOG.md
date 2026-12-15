@@ -94,3 +94,15 @@ credentials, private keys and pairing data out of this log.
 - Rebuilt code graphs for Nova, Powers and Combine from their local working trees. Verified the new terminal-step symbols in the relevant graphs.
 - Graphify reported 12 partially parsed source files and 7 files without symbols in Combine. Graphs are useful for navigation, and those files need direct source inspection.
 - Code-only updates leave documentation semantics unchanged. No paid model or MCP pairing changes were used.
+
+
+### Powers conversation and source navigation — 2026-12-15
+
+- The Powers conversation now shows user messages, agent replies, and short public updates describing the action and its immediate purpose. Terminal output, commands, source excerpts, timestamps and diagnostics are excluded from this conversation. The existing banner bubble remains unchanged. Separate shell tabs retain their terminal behavior.
+- Public progress is derived from action kinds and safe file names. It can describe the immediate purpose of a tool action and does not expose private model reasoning. Structured replies preserve multiline text. The running Mac CLI and intake worker must load the updated source.
+- Graphify code graphs were refreshed in all three repositories, with skill-to-tool references added from explicit source mentions. Graphify reported partial extraction for 15 Nova and 12 Combine files, and no symbols for 31 Nova, 9 Powers and 8 Combine code files. Inspect those sources directly when needed.
+- Document indexes and text fallbacks were regenerated. The index provides searchable records and the original text fallback remains available. The generic wording audit and source graph guides are documented separately.
+- Focused Node tests passed 18/18 across Powers and Combine. The Android bubble timing fixture passed. Kotlin compilation, APK build gates, ZIP integrity, v3 signature and signer comparison with vc317 passed.
+- An initial build was stopped before completion to include the final source changes. The subsequent build succeeded. A mirror-path setup attempt also failed and was corrected before the successful tests.
+- Signed APK vc322 (15.5.230) was copied to phone Downloads and its SHA-256 matched. SHA-256 5bd71f2f8bbe3f106b9f170b660685d91882b1453f7f19be47757050830efa23
+- Installation and live phone rendering were not tested. MCP connections and pairing were untouched.
