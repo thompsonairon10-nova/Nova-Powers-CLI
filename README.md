@@ -1,3 +1,5 @@
+[Adaptive runtime engineering record](ADAPTIVE-RUNTIME.md)
+
 # Nova Powers CLI (Sister Terminal)
 
 Nova-Powers is the PC-side brain/workshop for Nova: a terminal agent + web UI + MCP tool

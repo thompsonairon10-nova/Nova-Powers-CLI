@@ -1,5 +1,7 @@
 # Nova-Powers Recovery and Root-Cause Protocol
 
+See [the adaptive runtime record](ADAPTIVE-RUNTIME.md) for the controller changes, tests, measurements and rollback guidance.
+
 <!-- runtime-excerpt:start -->
 - Progress means new verified evidence: a reproduced failure, a narrowed cause, a passing check, a changed state confirmed by inspection, or a completed verified milestone.
 - Changing arguments, wording, or repeating the same command is not progress.

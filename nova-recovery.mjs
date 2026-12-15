@@ -39,46 +39,72 @@ export function isExemptResult(result = {}) {
   return /(?:approval|held for your approval|owner approval|signing keys|confirmation prompt|protected|STOP|user cancelled|job cancelled)/i.test(err);
 }
 
+
+/** A tracker belongs to one controller turn. Successful operations alone
+ * do not establish progress. Only explicit verification clears failures. */
 export function createRecoveryTracker() {
-  return { attempts: new Map(), totalFailures: 0, switches: 0, blocker: '' };
+  return { totalFailures: 0, failures: 0, method: '', alternate: '', blocker: '', rejected: 0 };
+}
+
+function methodFor(act = {}) {
+  const tool = String(act.tool || 'unknown');
+  if (tool === 'verify') return 'verification';
+  if (['run_command', 'debug_run', 'repro', 'rerun_last'].includes(tool)) return 'command';
+  if (['read_file', 'read_window', 'grep', 'search_files', 'glob', 'list_dir'].includes(tool)) return 'inspection';
+  return tool;
 }
 
 export function recoveryBlockerText(tool, error) {
-  return `BLOCKED after two evidence-backed method switches: ${tool} kept failing (${String(error || 'failed').slice(0, 300)}). ` +
-    'Best next route: inspect the exact error/source first, then choose one materially different approach and verify it before reporting completion.';
+  return `BLOCKED after two failures with the initial method and two with an alternative: ${tool} (${String(error || 'failed').slice(0, 300)}). Preserve the current task state and inspect the recorded error before continuing.`;
 }
 
-/**
- * Record one attempt. Returns:
- *  - progress: result ok (counter for this signature clears)
- *  - exempt:   security/approval/STOP result (never counted)
- *  - continue: first failure for this signature
- *  - switch:   second no-progress attempt -> change method now
- *  - block:    fourth no-progress attempt (two after the switch)
- */
+/** Check before executing. A cosmetic command or argument change does not
+ * authorize retrying the method that reached the failure limit. */
+export function checkRecoveryAttempt(tracker, act = {}) {
+  const method = methodFor(act);
+  if (tracker.blocker) return { allowed: false, message: tracker.blocker };
+  // Verification must remain available after a method switch.
+  if (act.tool === 'verify' && (tracker.method !== 'verification' || tracker.alternate)) return { allowed: true };
+  let message = '';
+  if (tracker.failures >= 2 && method === tracker.method) {
+    message = 'The initial method failed twice. Inspect the evidence and use a different method before retrying.';
+  } else if (tracker.failures >= 2 && tracker.alternate && method !== tracker.alternate) {
+    message = 'Finish and verify the selected alternative method before switching again.';
+  }
+  if (message) {
+    tracker.rejected++;
+    if (tracker.rejected >= 2) tracker.blocker = `BLOCKED: recovery could not select an allowed alternative. ${message}`;
+    return { allowed: false, message: tracker.blocker || message };
+  }
+  return { allowed: true };
+}
+
 export function noteAttempt(tracker, act = {}, result = {}) {
   const tool = String(act.tool || result.tool || 'unknown');
-  const sig = actionSignature(act);
-  if (isExemptResult(result)) return { action: 'exempt', tool, signature: sig, count: tracker.attempts.get(sig) || 0 };
-  if (result && result.ok !== false) {
-    tracker.attempts.delete(sig);
-    return { action: 'progress', tool, signature: sig, count: 0 };
+  const signature = actionSignature(act);
+  const method = methodFor(act);
+  if (isExemptResult(result)) return { action: 'exempt', tool, signature, count: tracker.failures };
+  if (result?.ok !== false && (result?.verified === true || result?.verdict === 'PASS')) {
+    tracker.failures = 0;
+    tracker.method = '';
+    tracker.alternate = '';
+    tracker.blocker = '';
+    tracker.rejected = 0;
+    return { action: 'progress', tool, signature, count: 0 };
   }
+  if (result?.ok !== false) return { action: 'observed', tool, signature, count: tracker.failures };
   const error = String(result?.error || result?.output || 'failed').slice(0, 300);
-  const count = (tracker.attempts.get(sig) || 0) + 1;
-  tracker.attempts.set(sig, count);
   tracker.totalFailures++;
-  if (count === 2) {
-    tracker.switches++;
-    return {
-      action: 'switch', tool, signature: sig, count, error,
-      message: `RECOVERY (two-failure rule): ${tool} has made no verified progress in 2 attempts with the same approach (${error}). ` +
-        'Do not repeat it or merely reword it. Switch NOW to a materially different, evidence-backed method: another tool, a reproduction/inspection step, or focused research — then verify. Changing arguments alone is not progress.',
-    };
-  }
-  if (count >= 4) {
+  if (!tracker.method) tracker.method = method;
+  if (tracker.failures >= 2 && !tracker.alternate && method !== tracker.method) tracker.alternate = method;
+  tracker.failures++;
+  if (tracker.failures >= 4 && tracker.alternate) {
     tracker.blocker = recoveryBlockerText(tool, error);
-    return { action: 'block', tool, signature: sig, count, error, message: tracker.blocker };
+    return { action: 'block', tool, signature, count: tracker.failures, error, message: tracker.blocker };
   }
-  return { action: 'continue', tool, signature: sig, count, error };
+  if (tracker.failures === 2) {
+    return { action: 'switch', tool, signature, count: 2, error,
+      message: `RECOVERY: Two attempts made no verified progress (${error}). Inspect the evidence and switch to a different method. Verify the result. Changing arguments alone does not reset the counter.` };
+  }
+  return { action: 'continue', tool, signature, count: tracker.failures, error };
 }

@@ -31,7 +31,7 @@ import { routeTask } from './cli/nova-router.mjs';
 import { searchHybrid, hybridText, logExperience } from './nova-rag.mjs';
 import { NovaCapabilities } from './nova-capabilities.mjs';
 import { NovaTransaction } from './nova-transaction.mjs';
-import { createRecoveryTracker, noteAttempt } from './nova-recovery.mjs';
+import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt } from './nova-recovery.mjs';
 import { SisterEngines } from './nova-engines.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
@@ -2815,9 +2815,6 @@ async function runSisterRequestInner(input, opts = {}) {
   let lastMutatingAction = 0;
   let lastVerifiedAction = 0;
   let truncationRetried = false;
-  let lastSig = '';
-  let stallCount = 0;
-  let stallBounces = 0;
   const recovery = createRecoveryTracker();
   let recoveryBlocker = '';
   const pendingRecoveryNotes = [];
@@ -2957,10 +2954,16 @@ async function runSisterRequestInner(input, opts = {}) {
     const parallelReadTools = new Set(['read_file', 'list_skills', 'load_skill', 'list_dir', 'search_files', 'verify_syntax', 'audit_code']);
     const outputLimit = localMode ? 6000 : 8000;
     const execOne = async act => {
+      const recoveryGate = checkRecoveryAttempt(recovery, act);
+      if (!recoveryGate.allowed) {
+        pendingRecoveryNotes.push(recoveryGate.message);
+        if (recovery.blocker) recoveryBlocker = recovery.blocker;
+        return { act, out: { ok: false, recoveryHold: true, error: recoveryGate.message } };
+      }
       await onAction(act);
       const announceText = SisterTools._redact(`${act.tool} ${String(act.cmd || act.command || act.path || act.url || act.query || act.selector || act.text || act.task || '').slice(0, 160)}`).trim();
       await onStep({ type: 'action', round: round + 1, tool: act.tool, input: act, announce: `About to run ${announceText}` });
-      actionsRun++;
+      const actionNumber = ++actionsRun;
       if (_job) _job.lastTool = act.tool;
       let out;
       try { out = await executeAction(act, requestLLM, localMode, signal, workerDepth); }
@@ -2974,9 +2977,9 @@ async function runSisterRequestInner(input, opts = {}) {
         if (verifyTools.has(act.tool)
           || (act.tool === 'run_command' && /\b(tests?|check|verify|lint|build|cat|ls|stat|type)\b/i.test(cmdText))
           || (act.tool === 'git' && /\b(status|log|diff|show)\b/i.test((act.args || []).join(' ')))) {
-          lastVerifiedAction = Math.max(lastVerifiedAction, actionsRun);
+          if (out?.ok !== false && out?.verified !== false) lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
         } else if (!readOnlyTools.has(act.tool)) {
-          lastMutatingAction = actionsRun;
+          lastMutatingAction = Math.max(lastMutatingAction, actionNumber);
         }
       }
       try {
@@ -2998,39 +3001,26 @@ async function runSisterRequestInner(input, opts = {}) {
       while (pendingRecoveryNotes.length) conversation.push({ role: 'system', content: pendingRecoveryNotes.shift() });
     };
     if (acts.length > 1 && acts.every(a => parallelReadTools.has(a.tool))) {
-      const results = await Promise.all(acts.map(act => execOne(act).catch(e => {
-        throwIfAborted();
-        return { act, out: { ok: false, error: e?.message || String(e), tool: act.tool } };
-      })));
+      const results = [];
+      // Bound concurrent inspection and observe recovery decisions between batches.
+      for (let i = 0; i < acts.length && !recoveryBlocker; i += 2) {
+        const batch = acts.slice(i, i + 2);
+        results.push(...await Promise.all(batch.map(act => execOne(act).catch(e => {
+          throwIfAborted();
+          return { act, out: { ok: false, error: e?.message || String(e), tool: act.tool } };
+        }))));
+      }
       for (const r of results) pushResult(r);
       flushRecoveryNotes();
+      if (recoveryBlocker) return recoveryBlocker;
     } else {
-      let stallBounced = false;
       for (const act of acts) {
         const { out } = await execOne(act);
-        const sig = act.tool + '|' + String(out?.error || out?.summary || out?.msg || '').slice(0, 160);
-        if (sig === lastSig && out?.ok === false) stallCount++; else { stallCount = 0; lastSig = sig; }
-        if (stallCount >= 3 && stallBounces < 3) {
-          // Hit a wall: pick up exactly where she is (tool results so far
-          // are the state) and continue by a different route — never
-          // restart the task from zero, never repeat the identical call.
-          stallBounces++;
-          stallCount = 0;
-          pushResult({ act, out });
-          conversation.push({ role: 'system', content: `STOP — you hit a wall: ${act.tool} failed repeatedly with the same error. Do not stop, do not restart the task from zero, and do not repeat that identical failing call. Pick up exactly where you are — everything above is your current state — and continue by a DIFFERENT route now: another tool, another command, another approach, or research_workaround/search_resources. Keep working until the task is verifiably done or a tool you ran proves a concrete blocker; then report professionally ending with the single best route you recommend and why.` });
-          stallBounced = true;
-          flushRecoveryNotes();
-          break;
-        }
-        if (stallCount >= 3) {
-          const msg = `Repeated failures from ${act.tool}: ${String(out?.error || out?.summary || 'failed').slice(0, 300)}. Best route: change approach rather than repeating the same failing call — describe the outcome you need, different wording is fine, and I will take a different route and verify the result before reporting completion.`;
-          conversation.push({ role: 'assistant', content: msg });
-          return msg;
-        }
         pushResult({ act, out });
         flushRecoveryNotes();
+        if (recoveryBlocker) return recoveryBlocker;
       }
-      if (stallBounced) continue;
+
     }
   }
 
