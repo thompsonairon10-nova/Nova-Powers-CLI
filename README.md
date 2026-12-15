@@ -470,3 +470,7 @@ at the bundle, and the local keepalive runs Powers' own model on `:17656`
 ports — Codex `:8765`/`:8081` (if Codex runs them), Powers `:11434`/`:17656` —
 with no shared port and no respawn of the other side's servers.
 
+
+## Authorized work guidance
+
+The agent guidance prioritizes direct execution of authorized tasks, clear reporting of genuine blockers, and existing security and approval gates. See the applicable AGENTS.md, SOUL.md and AUTHORITY.md documents.
