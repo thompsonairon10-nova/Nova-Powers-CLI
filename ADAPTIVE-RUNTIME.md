@@ -1,83 +1,65 @@
 # Adaptive runtime engineering record
 
-## Scope and architecture
+## Architecture
 
-Nova owns the phone task and its verification. Powers supplies computer
-execution through the existing tools and controller. Existing reach and
-pairing code remains in place. No additional worker or connection service
-was introduced in this change.
+Nova owns the phone task and its verification. Powers provides PC tools
+through the existing controller. The runtime changes extend that controller;
+no competing task worker or new connection service is introduced.
 
-## Capability inventory
+## Implemented
 
-| Responsibility | Existing implementation | Status in this pass |
+| Area | Implementation | Verification |
 | --- | --- | --- |
-| Controller and tool execution | `nova-powers.mjs`, `nova-tools.mjs` | Local smoke checks pass; live task execution untested |
-| Recovery | `nova-recovery.mjs`, controller | Updated and unit-tested offline |
-| Snapshots and rollback | `nova-transaction.mjs`, `nova-self-heal.mjs` | Temporary-file restore and tamper refusal previously verified |
-| Scheduling and workers | `nova-agent-pool.mjs`, `nova-supervisor.mjs` | Implemented, live lifecycle untested |
-| Model routing | `callLLM` in `nova-powers.mjs` | Implemented, provider latency and routing untested |
-| Memory and retrieval | `nova-mind.mjs`, `nova-rag.mjs` | Implemented, retrieval quality untested |
-| Reach and assistant integrations | `nova-phone-bridge.mjs`, assistant adapters | Implemented, live connections untested |
-| Resource governance | Existing worker and process helpers | Partial; unified thermal/battery policy unverified |
-| Adaptive fast/work/deep routing | Existing conversation and task routes | Partial; full lane policy remains unverified |
-| Durable cross-device reconciliation | Existing link and project state | Partial; interruption and duplicate-delivery tests outstanding |
+| Recovery | `nova-recovery.mjs` and controller method gates | Unit and simulated controller tests |
+| Execution lanes | `nova-runtime-policy.mjs` selects fast, work or deep budgets and effort | Policy tests |
+| Resource limits | CPU and memory pressure reduce parallel read capacity | Policy tests |
+| Context | Relevant fact selection, per-conversation summary cache | Selection tests; live model quality untested |
+| Job state | `nova-job-state.mjs` stores atomic checkpoints and reserves request IDs | Temporary-directory and controller tests |
+| Retrieval | `nova-rag.mjs` reuses unchanged chunks, fingerprints source paths and excludes credential files | Offline retrieval test |
+| Cancellation | Job and caller abort signals are combined | Offline cancellation test |
 
-## Recovery change
+Explicit reasoning settings take precedence over automatic lane effort.
+The selected model and provider are preserved. Recovery escalates after
+two failures and can return to its original lane after verification.
 
-The previous tracker keyed failures by exact arguments and cleared a
-signature on any successful result. The controller also had a separate
-same-error retry loop. Failures now accumulate for the request, with a
-method switch after two failures. Changing command arguments or error
-text does not reset the count. Explicit successful verification clears the
-streak. Approval holds remain exempt. The controller holds repeated
-methods and stops after the alternative fails twice.
+An interrupted job may have performed its last action before its receipt
+was saved. Startup surfaces its checkpoint for reconciliation and avoids
+automatically replaying uncertain side effects. A repeated request ID
+returns the saved status. Reusing it for different input is refused.
+Legacy records without a process ID require manual review.
 
-Method grouping is deliberately conservative. Shell commands share one
-method and file inspection tools share another. Verification remains
-available during recovery. Task state is retained in the current
-conversation; this tracker is not a durable cross-process journal.
+## Verification
 
-## Verification and measurements
+Run `node --test tests/*.test.mjs` and
+`node --check nova-powers.mjs`. Run the smoke suite with an isolated
+home and network access disabled. The controller tests use a simulated
+model response and temporary files.
 
-Run `node --test tests/recovery.test.mjs`, `node --check nova-powers.mjs`,
-and the offline smoke suite. The five recovery tests and 21 smoke checks
-passed in this environment. Smoke checks were run with networking
-disabled and a temporary home directory.
+The earlier recovery microbenchmark measured 311.93 ms before and
+253.31 ms after for 100,000 tracker pairs. This measures that isolated
+operation only. It does not establish end-to-end speed or battery gains.
+Run `node tests/recovery-benchmark.mjs aa78d5d` to repeat it.
 
-The recovery microbenchmark, `node tests/recovery-benchmark.mjs aa78d5d`,
-measured 100,000 tracker pairs over seven alternating samples. Median
-baseline 311.93 ms, updated 253.31 ms. The process RSS at the end was
-49.9 MiB. Results vary by hardware and runtime.
+## Remaining limits
 
-A separate five-process offline import profile measured median process
-elapsed 205.89 ms, module import 74.25 ms, cached import 0.06 ms and
-RSS 54.1 MiB. This is a local module-load measurement, not a model response
-or phone startup measurement. No before/after claim is made for it.
+Semantic embedding retrieval, automatic cross-device reconciliation,
+phone thermal and battery scheduling, live model routing quality and
+long-running device behavior remain unverified or incomplete. The local
+retrieval implementation uses lexical ranking and rank fusion. A saved
+job requires review before a side-effecting action is resumed.
 
-## Recovery and rollback
+Live pairing, MCP, credentials and installed apps were left untouched.
+No release was signed or installed.
 
-Review the commit diff before reverting. Revert the specific recovery
-commit with `git revert <commit>` on a clean branch, or restore only the
-affected files from the recorded baseline after preserving local edits.
-Re-run the recovery tests and syntax checks. Existing unrelated working
-changes must be retained.
+## Rollback
 
-## Outstanding verification
+Preserve unrelated local edits and revert the specific runtime commits
+on a clean branch. Re-run the tests above. Review any saved job records
+before resuming work. The earlier starting commit was `aa78d5d`.
 
-Live model latency, phone rendering, battery, thermal behavior, network
-interruptions, connection resumption, long-running memory growth and
-device ANRs were not tested. No connection settings, pairing, credentials,
-signed releases or installed applications were changed. The full
-adaptive runtime directive remains partially implemented.
+## Files changed in this phase
 
-## Change inventory
-
-Starting Powers commit `aa78d5d648a6d8431fd7fa733eb9cdfb04e026b8`.
-
-- `nova-recovery.mjs` — request-scoped failure tracking and method gates.
-- `nova-powers.mjs` — integrate the gate, bound parallel reads to two,
-  and avoid marking failed verification as successful.
-- `acceptance-test.mjs` — exercise a distinct alternative method.
-- `tests/recovery.test.mjs` — five focused regression cases.
-- `tests/recovery-benchmark.mjs` — offline baseline comparison.
-- `README.md`, `RECOVERY.md`, `ADAPTIVE-RUNTIME.md` — documentation.
+`nova-powers.mjs`, `nova-runtime-policy.mjs`, `nova-job-state.mjs`,
+`nova-rag.mjs`, the controller, job-state, runtime-policy and retrieval
+tests under `tests/`, and this README. Existing recovery tests remain
+in the repository.

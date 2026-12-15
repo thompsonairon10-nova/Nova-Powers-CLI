@@ -7,6 +7,7 @@
 import { readFileSync, readdirSync, statSync, existsSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, basename, relative } from 'node:path';
 import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SisterMind } from './nova-mind.mjs';
 import { SisterTools } from './nova-tools.mjs';
@@ -23,7 +24,7 @@ const MAX_CHUNK = 1600;
 
 function excludedFile(file) {
   const b = basename(file).toLowerCase();
-  return EXCLUDE_NAMES.has(b) || b.endsWith('.env');
+  return EXCLUDE_NAMES.has(b) || b.endsWith('.env') || /(?:^|[._-])(secret|secrets|credentials|tokens|passwords|private-key)(?:[._-]|$)/i.test(b);
 }
 
 function redact(s) {
@@ -74,15 +75,33 @@ function relSource(p) {
   return relative(HOME, p);
 }
 
+// Reuse unchanged Markdown chunks when the corpus changes.
+const fileChunks = new Map();
+function fileStamp(p) {
+  try {
+    const st = statSync(p);
+    return [p, st.size, st.mtimeMs, st.ctimeMs].join('\0');
+  } catch { return ''; }
+}
+
 function buildCorpus() {
+  const seen = new Set();
   const chunks = [];
   const files = [];
   const addFile = (p) => {
+    if (seen.has(p) || excludedFile(p)) return;
+    seen.add(p);
     files.push(p);
-    let text = '';
-    try { text = readFileSync(p, 'utf8'); } catch { return; }
-    if (!text.trim()) return;
-    for (const c of chunkMarkdown(text, relSource(p))) chunks.push(c);
+    const stamp = fileStamp(p);
+    let cached = fileChunks.get(p);
+    if (!cached || cached.stamp !== stamp) {
+      let text = '';
+      try { text = readFileSync(p, 'utf8'); } catch { return; }
+      cached = { stamp, chunks: chunkMarkdown(redact(text), relSource(p)) };
+      fileChunks.set(p, cached);
+    }
+    // Ranking annotates chunks, so each corpus gets its own objects.
+    chunks.push(...cached.chunks.map(c => ({ ...c })));
   };
   for (const f of walkMd(join(VAULT, 'Nova'))) addFile(f);
   for (const f of walkMd(join(VAULT, 'Powers'))) addFile(f);
@@ -96,8 +115,9 @@ function buildCorpus() {
   try {
     const facts = JSON.parse(readFileSync(join(STORE, 'memory', 'facts.json'), 'utf8'));
     for (const [k, v] of Object.entries(facts)) {
-      const val = v && typeof v.value === 'string' ? v.value : JSON.stringify(v?.value ?? v ?? '');
-      const tags = v?.tags ? ' ' + v.tags.join(' ') : '';
+      if (/(?:key|token|secret|password|credential|authorization)/i.test(k)) continue;
+      const val = redact(v && typeof v.value === 'string' ? v.value : JSON.stringify(v?.value ?? v ?? ''));
+      const tags = Array.isArray(v?.tags) ? redact(' ' + v.tags.join(' ')) : '';
       chunks.push({ source: '.nova-cli/memory/facts.json', title: k, text: `${k}: ${val}${tags}` });
     }
   } catch {}
@@ -108,8 +128,8 @@ function buildCorpus() {
         const r = JSON.parse(line);
         chunks.push({
           source: '.nova-cli/memory/experience.jsonl',
-          title: `${r.outcome || 'experience'} · ${String(r.task || '').slice(0, 80)}`,
-          text: `outcome=${r.outcome || ''} task=${r.task || ''} method=${r.method || ''} evidence=${r.evidence || ''} lesson=${r.lesson || ''}`,
+          title: redact(`${r.outcome || 'experience'} · ${String(r.task || '').slice(0, 80)}`),
+          text: redact(`outcome=${r.outcome || ''} task=${r.task || ''} method=${r.method || ''} evidence=${r.evidence || ''} lesson=${r.lesson || ''}`),
         });
       } catch {}
     }
@@ -123,31 +143,20 @@ function buildCorpus() {
     total += c.dl;
     for (const t of new Set(c.tokens)) df.set(t, (df.get(t) || 0) + 1);
   }
+  for (const p of fileChunks.keys()) if (!seen.has(p)) fileChunks.delete(p);
   return { chunks, df, avgdl: chunks.length ? total / chunks.length : 0, files: files.length };
 }
 
 function corpusSig() {
-  let sig = '';
-  const dirs = [join(VAULT, 'Nova'), join(VAULT, 'Powers'), join(VAULT, 'repos'), VAULT, join(HOME, 'skills'), join(STORE, 'memory', 'notes')];
-  let count = 0, sizeSum = 0, mtMax = 0;
-  const statWalk = (dir, recursive) => {
-    let entries = [];
-    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const p = join(dir, e.name);
-      if (e.isDirectory()) { if (recursive && !EXCLUDE_DIRS.has(e.name)) statWalk(p, recursive); }
-      else if (e.name.toLowerCase().endsWith('.md')) {
-        count++;
-        try { const st = statSync(p); sizeSum += st.size; mtMax = Math.max(mtMax, Math.floor(st.mtimeMs)); } catch {}
-      }
-    }
-  };
-  for (const d of dirs) statWalk(d, true);
-  for (const extra of [join(CLI_DIR, 'SOUL.md'), join(STORE, 'memory', 'facts.json'), EXPERIENCE_FILE]) {
-    try { const st = statSync(extra); count++; sizeSum += st.size; mtMax = Math.max(mtMax, Math.floor(st.mtimeMs)); } catch {}
+  const paths = new Set();
+  for (const dir of [join(VAULT, 'Nova'), join(VAULT, 'Powers'), join(VAULT, 'repos'), join(HOME, 'skills'), join(STORE, 'memory', 'notes')]) {
+    for (const p of walkMd(dir)) paths.add(p);
   }
-  sig = `${count}:${sizeSum}:${mtMax}`;
-  return sig;
+  for (const p of walkMd(VAULT, { recursive: false })) paths.add(p);
+  for (const p of [join(CLI_DIR, 'SOUL.md'), join(STORE, 'memory', 'facts.json'), EXPERIENCE_FILE]) paths.add(p);
+  const hash = createHash('sha256');
+  for (const p of [...paths].sort()) hash.update(fileStamp(p)).update('\n');
+  return hash.digest('hex');
 }
 
 let CACHE = null;
@@ -196,11 +205,11 @@ export function logExperience(rec = {}) {
   const row = {
     ts: new Date().toISOString(),
     source: String(rec.source || 'pc'),
-    task: String(rec.task || '').slice(0, 300),
+    task: redact(rec.task).slice(0, 300),
     outcome: ['verified', 'failed', 'blocked', 'unverified'].includes(rec.outcome) ? rec.outcome : 'unverified',
-    method: String(rec.method || '').slice(0, 200),
-    evidence: String(rec.evidence || '').slice(0, 600),
-    lesson: String(rec.lesson || '').slice(0, 400),
+    method: redact(rec.method).slice(0, 200),
+    evidence: redact(rec.evidence).slice(0, 600),
+    lesson: redact(rec.lesson).slice(0, 400),
   };
   try {
     mkdirSync(dirname(EXPERIENCE_FILE), { recursive: true });

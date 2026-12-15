@@ -9,7 +9,9 @@ import { createInterface } from 'node:readline';
 import { execFile, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync, appendFileSync, statSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, freemem, totalmem, loadavg, availableParallelism } from 'node:os';
+import { executionLane, runtimeBudget, relevantFacts } from './nova-runtime-policy.mjs';
+import { fingerprint, requestJobId, readJobRecord, writeJobRecord, reserveJobRecord, reconcileJob } from './nova-job-state.mjs';
 import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
 import { slaySamsungPhoneProblems } from './nova-level5.mjs';
 import { SisterForge } from './nova-forge.mjs';
@@ -550,6 +552,7 @@ const session = {
   model: '',       // generic session override (active provider)
   localModel: '',  // session override for local provider
   orModel: '',     // session override for OpenRouter provider
+  levelExplicit: ['low', 'medium', 'high'].includes(String(cfg.Level || '').toLowerCase()),
   level: ['low', 'medium', 'high'].includes(String(cfg.Level || '').toLowerCase()) ? String(cfg.Level).toLowerCase() : 'low',
   provider: '',
   apiBaseOverride: '', // runtime-only, never persisted
@@ -606,6 +609,7 @@ function parseArgs(argv) {
       const lvl = t.value.trim().toLowerCase();
       if (!['low', 'medium', 'high'].includes(lvl)) throw new Error(`Invalid --level "${t.value}". Use low, medium, or high.`);
       session.level = lvl;
+      session.levelExplicit = true;
     }
     else if (a === '--api-base') { const t = takeArg(argv, i, a); session.apiBaseOverride = t.value.trim(); i = t.next; }
     else if (a === '--api-key') { const t = takeArg(argv, i, a); session.apiKeyOverride = t.value.trim(); i = t.next; } // runtime-only
@@ -959,6 +963,7 @@ async function summarizeTurns(turns, provider) {
 // Compress instead of drop: when over budget, the oldest turns are
 // summarized (incrementally cached on the session) into one system block;
 // the newest turns always ride along verbatim.
+const contextSummaries = new WeakMap();
 export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TOKEN_BUDGET) {
   if (!Array.isArray(items) || !items.length) return items;
   const est = (msg) => Math.ceil(String(msg?.content ?? '').length / 4) + 4;
@@ -987,12 +992,16 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   const plainTrim = () => (system ? [system, ...rest.slice(keepFrom)] : rest.slice(keepFrom));
   if (!dropped.length || droppedTokens < 2000) return plainTrim();
   try {
-    if (!session._ctxSummary || session._ctxSummary.upto > keepFrom) session._ctxSummary = { upto: 0, text: '' };
-    const st = session._ctxSummary;
+    let st = contextSummaries.get(items);
+    if (!st || st.upto > keepFrom || st.prefix !== JSON.stringify(rest.slice(0, st.upto))) {
+      st = { upto: 0, text: '', prefix: '' };
+      contextSummaries.set(items, st);
+    }
     if (keepFrom > st.upto) {
       const chunk = await summarizeTurns(rest.slice(st.upto, keepFrom), provider);
       if (chunk) st.text = (st.text ? st.text + '\n' + chunk : chunk).slice(-16000);
       st.upto = keepFrom;
+      st.prefix = JSON.stringify(rest.slice(0, keepFrom));
     }
     if (st.text) {
       const summaryMsg = { role: 'system', content: `[Compressed earlier context — ${keepFrom} earlier message(s) summarized]\n${st.text}` };
@@ -1625,7 +1634,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (action === 'end' || action === 'close') return SisterMind.endSession();
     if (action === 'live' || action === 'current') return SisterMind.liveSession();
     if (action === 'remember' || action === 'set') return SisterMind.remember(act.key || act.name, act.value, { tags: act.tags || [], source: act.source || 'pc' });
-    if (action === 'log-experience' || action === 'experience') return logExperience({ source: 'pc', task: act.task || act.text || act.query || '', outcome: act.outcome || 'verified', method: act.method || '', evidence: act.evidence || act.result || '', lesson: act.lesson || '' });
+    if (action === 'log-experience' || action === 'experience') return logExperience({ source: 'pc', task: act.task || act.text || act.query || '', outcome: act.outcome || 'unverified', method: act.method || '', evidence: act.evidence || act.result || '', lesson: act.lesson || '' });
     if (action === 'recall' || action === 'get') return hybridText(act.query || act.key || act.name || '');
     if (action === 'forget' || action === 'delete') return SisterMind.forget(act.key || act.name);
     if (action === 'search' || action === 'find') { const hr = searchHybrid(act.query || act.text || ''); return hr.ok ? { ok: true, count: hr.count, hits: hr.hits } : hr; }
@@ -2551,36 +2560,62 @@ export function salvageActionJson(text) {
 
 let activeJob = null;
 let jobTail = Promise.resolve();
+const inFlightRequests = new Map();
 function jobsDir() { return join(STORE, 'jobs'); }
-function persistJob(job, status, note = '') {
-  try {
-    mkdirSync(jobsDir(), { recursive: true });
-    const file = join(jobsDir(), job.id + '.json');
-    const tmp = file + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ id: job.id, input: String(job.input || '').slice(0, 2000), status, round: job.round || 0, lastTool: job.lastTool || '', startedAt: job.startedAt, updatedAt: new Date().toISOString(), note: String(note || '').slice(0, 500) }, null, 2), 'utf8');
-    renameSync(tmp, file);
-  } catch {}
+function jobRecord(job, status, note = '') {
+  const redact = value => SisterTools._redact(String(value || '')).slice(0, 500);
+  return {
+    id: job.id, ownerPid: process.pid, input: redact(job.input), inputHash: job.inputHash || '',
+    status, round: job.round || 0, lastTool: job.lastTool || '',
+    phase: job.phase || '', actionHash: job.actionHash || '',
+    startedAt: job.startedAt, updatedAt: new Date().toISOString(), note: redact(note)
+  };
 }
-async function runAsJob(input, fn) {
-  const id = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+function persistJob(job, status, note = '') {
+  writeJobRecord(jobsDir(), jobRecord(job, status, note));
+}
+async function runAsJob(input, fn, { requestId = '', signal } = {}) {
+  const id = requestId ? requestJobId(requestId) : `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const inputHash = fingerprint(input);
+  if (requestId) {
+    const active = inFlightRequests.get(id);
+    if (active) {
+      if (active.inputHash !== inputHash) return 'BLOCKED: This request ID belongs to a different task.';
+      return active.promise;
+    }
+    const previous = readJobRecord(jobsDir(), id);
+    if (previous) return reconcileJob(previous, input);
+  }
+  const job = { id, input: String(input || '').slice(0, 300), inputHash, round: 0,
+    lastTool: '', startedAt: new Date().toISOString(), cancelRequested: false, controller: new AbortController() };
+  if (requestId && !reserveJobRecord(jobsDir(), jobRecord(job, 'queued'))) {
+    return reconcileJob(readJobRecord(jobsDir(), id), input);
+  }
   const prev = jobTail;
   let release;
   jobTail = new Promise(r => { release = r; });
-  await prev.catch(() => {});
-  const job = { id, input: String(input || '').slice(0, 300), round: 0, lastTool: '', startedAt: new Date().toISOString(), cancelRequested: false, controller: new AbortController() };
-  activeJob = job;
-  persistJob(job, 'running');
-  try {
-    const out = await fn(job);
-    persistJob(job, 'done', String(out || '').slice(0, 500));
-    return out;
-  } catch (e) {
-    persistJob(job, job.controller.signal.aborted ? 'cancelled' : 'failed', String(e?.message || e).slice(0, 500));
-    throw e;
-  } finally {
-    if (activeJob === job) activeJob = null;
-    release();
-  }
+  const promise = (async () => {
+    try {
+      persistJob(job, 'queued');
+      await prev.catch(() => {});
+      if (signal?.aborted) throw signal.reason || new Error('Request cancelled.');
+      activeJob = job;
+      persistJob(job, 'running');
+      const out = await fn(job);
+      persistJob(job, String(out || '').startsWith('BLOCKED:') ? 'blocked' : 'done', out);
+      return out;
+    } catch (e) {
+      persistJob(job, job.controller.signal.aborted || signal?.aborted ? 'cancelled' : 'failed', e?.message || e);
+      throw e;
+    } finally {
+      if (activeJob === job) activeJob = null;
+      await prev.catch(() => {});
+      release();
+      if (requestId) inFlightRequests.delete(id);
+    }
+  })();
+  if (requestId) inFlightRequests.set(id, { inputHash, promise });
+  return promise;
 }
 // Background subagents (owner order): jobs that run detached while
 // the main conversation stays live. Bypasses the serial runAsJob
@@ -2627,23 +2662,27 @@ function startBackgroundTask(task, { localOnly } = {}) {
 }
 
 export async function resumeInterruptedJobs() {
-  const resumed = [];
-  try {
-    const dir = jobsDir();
-    if (!existsSync(dir)) return resumed;
-    const files = readdirSync(dir).filter(f => f.endsWith('.json')).sort().slice(-3);
-    for (const f of files) {
-      let j;
-      try { j = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
-      if (j?.status !== 'running' || !j.input) continue;
-      persistJob({ id: j.id, input: j.input, startedAt: j.startedAt, round: j.round || 0, lastTool: j.lastTool || '' }, 'resumed');
-      runSisterRequest(j.input, { context: `Resumed after interruption (previous run reached round ${j.round || '?'}, last tool ${j.lastTool || 'none'}). Continue and finish the task.` })
-        .then(out => { try { console.log(`[job ${j.id} resumed and finished] ${String(out || '').slice(0, 200)}`); } catch {} })
-        .catch(() => {});
-      resumed.push(j.id);
+  // An interrupted action may have completed before its receipt was saved.
+  // Never replay it automatically. Surface the checkpoint for reconciliation.
+  const pending = [];
+  const dir = jobsDir();
+  if (!existsSync(dir)) return pending;
+  for (const file of readdirSync(dir).filter(f => f.endsWith('.json'))) {
+    let job;
+    try { job = JSON.parse(readFileSync(join(dir, file), 'utf8')); } catch { continue; }
+    if (!['running', 'queued'].includes(job.status)) continue;
+    if (job.ownerPid) {
+      try { process.kill(job.ownerPid, 0); continue; }
+      catch (e) { if (e.code !== 'ESRCH') continue; }
+      try {
+        writeJobRecord(dir, { ...job, status: 'blocked',
+          note: 'Process ended before reconciliation. Review the last action before resuming.',
+          updatedAt: new Date().toISOString() });
+      } catch { /* Keep the original checkpoint available. */ }
     }
-  } catch {}
-  return resumed;
+    pending.push(job.id);
+  }
+  return pending;
 }
 
 // Native tool definitions (OpenAI-style) for her agent loop — the
@@ -2763,7 +2802,7 @@ const TOOL_DEFS = [
 ].map(([n, d]) => _mkTool(n, d));
 
 async function runSisterRequestInner(input, opts = {}) {
-  const { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = 'low', allowTools = true, signal: suppliedSignal, _job = null, workerDepth = 0, recordHistory = true, steerInbox = null, onSteer = null } = opts;
+  const { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = '', allowTools = true, signal: suppliedSignal, _job = null, workerDepth = 0, recordHistory = true, steerInbox = null, onSteer = null } = opts;
   const signal = suppliedSignal || _job?.controller?.signal;
   const throwIfAborted = () => { if (signal?.aborted) throw signal.reason || new DOMException('Request cancelled.', 'AbortError'); };
   const conversation = messages || [
@@ -2782,8 +2821,8 @@ async function runSisterRequestInner(input, opts = {}) {
   try {
     if (conversation[0]?.role === 'system' && !String(conversation[0].content || '').includes('[Memory brief')) {
       const factsObj = JSON.parse(readFileSync(SisterMind.paths.FACTS, 'utf8'));
-      const entries = Object.entries(factsObj && typeof factsObj === 'object' ? factsObj : {}).slice(-24)
-        .map(([k, v]) => `- ${k}: ${String(typeof v?.value === 'string' ? v.value : JSON.stringify(v?.value ?? v)).slice(0, 300)}`);
+      const entries = relevantFacts(factsObj, input).map(({ key, text }) =>
+        `- ${SisterTools._redact(key)}: ${SisterTools._redact(String(text || '')).slice(0, 300)}`);
       if (entries.length) conversation[0].content += `\n[Memory brief — durable facts from SisterMind (search memory for more)]\n${entries.join('\n')}`;
     }
   } catch {}
@@ -2797,15 +2836,14 @@ async function runSisterRequestInner(input, opts = {}) {
   const explicitModel = String(model || '').trim();
   const orModel = explicitModel || session.orModel || session.model || '';
   const localModel = explicitModel || session.localModel || (session.provider === 'local' ? session.model : '') || '';
-  const resolvedLevel = String(level || session.level || 'low').trim().toLowerCase();
   const localMode = resolvedLocalOnly;
 
   const requestLLM = async (items, maxTokens) => {
     throwIfAborted();
-    const provider = { localOnly: localMode, modelOverride: localMode ? localModel : orModel, level: resolvedLevel, signal, onToken: opts.onToken };
-    const trimmedItems = await fitContext(items, provider);
+    const provider = { localOnly: localMode, modelOverride: localMode ? localModel : orModel, level: policy().effort, signal, onToken: opts.onToken };
+    const trimmedItems = await fitContext(items, provider, policy().contextTokens);
     throwIfAborted();
-    return callLLM(trimmedItems, maxTokens, { ...provider, localOnly: localMode, modelOverride: localMode ? localModel : orModel });
+    return callLLM(trimmedItems, Math.min(maxTokens, policy().outputTokens), { ...provider, localOnly: localMode, modelOverride: localMode ? localModel : orModel });
   };
 
   let actionsRun = 0;
@@ -2816,6 +2854,17 @@ async function runSisterRequestInner(input, opts = {}) {
   let lastVerifiedAction = 0;
   let truncationRetried = false;
   const recovery = createRecoveryTracker();
+  const explicitLevel = ['low', 'medium', 'high'].includes(String(level).toLowerCase())
+    ? String(level).toLowerCase() : session.levelExplicit ? session.level : '';
+  const policy = () => {
+    const lane = executionLane(input, recovery.failures);
+    const budget = runtimeBudget(lane, {
+      freeBytes: freemem(), totalBytes: totalmem(),
+      loadPerCpu: loadavg()[0] / Math.max(1, availableParallelism()),
+    });
+    return { lane, ...budget, effort: explicitLevel || budget.effort };
+  };
+
   let recoveryBlocker = '';
   const pendingRecoveryNotes = [];
   const maxRounds = Math.max(10, Number(process.env.NOVA_MAX_ROUNDS || 100) || 100);
@@ -2846,10 +2895,10 @@ async function runSisterRequestInner(input, opts = {}) {
     let reply; let nativeCalls = [];
     if (allowTools && !localMode) {
       try {
-        const _provider = { localOnly: false, modelOverride: orModel, level: resolvedLevel, signal, onToken: opts.onToken };
-        const _trimmed = await fitContext(conversation, _provider);
+        const _provider = { localOnly: false, modelOverride: orModel, level: policy().effort, signal, onToken: opts.onToken };
+        const _trimmed = await fitContext(conversation, _provider, policy().contextTokens);
         throwIfAborted();
-        const _r = await callLLM(_trimmed, 4000, { ..._provider, tools: TOOL_DEFS });
+        const _r = await callLLM(_trimmed, policy().outputTokens, { ..._provider, tools: TOOL_DEFS });
         reply = _r.text;
         nativeCalls = Array.isArray(_r.toolCalls) ? _r.toolCalls : [];
       } catch (e) {
@@ -2964,11 +3013,21 @@ async function runSisterRequestInner(input, opts = {}) {
       const announceText = SisterTools._redact(`${act.tool} ${String(act.cmd || act.command || act.path || act.url || act.query || act.selector || act.text || act.task || '').slice(0, 160)}`).trim();
       await onStep({ type: 'action', round: round + 1, tool: act.tool, input: act, announce: `About to run ${announceText}` });
       const actionNumber = ++actionsRun;
-      if (_job) _job.lastTool = act.tool;
+      if (_job) {
+        _job.lastTool = act.tool;
+        _job.round = round + 1;
+        _job.phase = 'executing';
+        _job.actionHash = fingerprint(JSON.stringify(act));
+        persistJob(_job, 'running');
+      }
       let out;
       try { out = await executeAction(act, requestLLM, localMode, signal, workerDepth); }
       catch (e) { out = { ok: false, error: e?.message || String(e), tool: act.tool }; }
       throwIfAborted();
+      if (_job) {
+        _job.phase = out?.ok === false ? 'action-failed' : 'action-returned';
+        persistJob(_job, 'running');
+      }
       { // Verify-before-done bookkeeping: remember the latest mutating
         // action and whether any verification tool ran at/after it.
         const verifyTools = new Set(['verify', 'debug_run', 'verify_syntax', 'compile_all', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'search_files', 'doctor']);
@@ -3003,8 +3062,9 @@ async function runSisterRequestInner(input, opts = {}) {
     if (acts.length > 1 && acts.every(a => parallelReadTools.has(a.tool))) {
       const results = [];
       // Bound concurrent inspection and observe recovery decisions between batches.
-      for (let i = 0; i < acts.length && !recoveryBlocker; i += 2) {
-        const batch = acts.slice(i, i + 2);
+      const parallelReads = policy().parallelReads;
+      for (let i = 0; i < acts.length && !recoveryBlocker; i += parallelReads) {
+        const batch = acts.slice(i, i + parallelReads);
         results.push(...await Promise.all(batch.map(act => execOne(act).catch(e => {
           throwIfAborted();
           return { act, out: { ok: false, error: e?.message || String(e), tool: act.tool } };
@@ -3028,7 +3088,10 @@ async function runSisterRequestInner(input, opts = {}) {
 }
 
 export async function runSisterRequest(input, opts = {}) {
-  return runAsJob(input, (job) => runSisterRequestInner(input, { ...opts, signal: opts.signal || job.controller.signal, _job: job }));
+  return runAsJob(input, (job) => {
+    const signal = opts.signal ? AbortSignal.any([opts.signal, job.controller.signal]) : job.controller.signal;
+    return runSisterRequestInner(input, { ...opts, signal, _job: job });
+  }, { requestId: opts.requestId || '', signal: opts.signal });
 }
 
 async function handlePhoneCommand(input) {
@@ -3350,6 +3413,7 @@ async function handleProviderCommand(input, rl = null) {
     const lvl = String(parts[2] || '').trim().toLowerCase();
     if (!['low', 'medium', 'high'].includes(lvl)) { console.log(`${YL}Usage:${R} provider level <low|medium|high>`); return; }
     session.level = lvl;
+    session.levelExplicit = true;
     console.log(`${GR}Reasoning level set:${R} ${lvl}`);
     return;
   }
@@ -4199,7 +4263,7 @@ In-chat commands:
     if (gov?.loaded?.length) console.log(`${CY}${B}Governing docs${R}\nLoaded: ${gov.loaded.join(', ')} (${gov.chars} chars)\n`);
     SisterMind.journal?.({ kind: 'boot', surface: 'terminal-cli', governingLoaded: gov?.loaded || [], sessionId: mind.sessionId || '' });
   } catch {}
-  resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Resuming interrupted job(s): ${ids.join(', ')}${R}`); }).catch(() => {});
+  resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Saved job(s) require reconciliation: ${ids.join(', ')}${R}`); }).catch(() => {});
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: normalPromptStr() });
   termState.bootAt = Date.now();
