@@ -199,6 +199,9 @@ A('nova_powers_search_skills','Search skills/tools: local+GitHub+web (read-only)
     A('nova_powers_sync_all_to_nova','Sync all to Nova (blocked by policy)','Attempts sync of allowed artifacts; secrets/signing material remain blocked.',{},[],{needsApproval:true}),
 
     // Convenience wrapper (kept)
+    A('nova_powers_hermes','Hermes Agent (hermes chat)','Delegate work to a local Hermes Agent session: status/metadata (read-only), ask/new/send a prompt via hermes chat --oneshot (approval required).',{ action:{type:'string',enum:['status','ask','new','send','metadata']}, prompt:{type:'string'}, session:{type:'string'}, model:{type:'string'}, timeoutMs:{type:'number'} },['action'],{}),
+    A('nova_powers_opencode','OpenCode agent (opencode run)','Delegate work to a local OpenCode agent session: status/metadata (read-only), ask/new/send a prompt via opencode run (approval required).',{ action:{type:'string',enum:['status','ask','new','send','metadata']}, prompt:{type:'string'}, session:{type:'string'}, title:{type:'string'}, model:{type:'string'}, archived:{type:'boolean'}, fork:{type:'boolean'}, timeoutMs:{type:'number'} },['action'],{}),
+    A('nova_powers_antigravity','Antigravity agent (agy)','Drive Google Antigravity CLI on this Mac: status/metadata (read-only), ask/new/send a prompt via agy print mode (sandboxed by default; approval required).',{ action:{type:'string',enum:['status','ask','new','send','metadata']}, prompt:{type:'string'}, conversation:{type:'string'}, session:{type:'string'}, model:{type:'string'}, mode:{type:'string',enum:['plan','accept-edits','auto']}, sandbox:{type:'boolean'}, timeoutMs:{type:'number'} },['action'],{}),
     A('nova_powers_task','Run a Nova-Powers task (agent wrapper)','Convenience wrapper that lets Nova-Powers run a multi-step PC task. Prefer specific tools when possible. Nova remains the assistant and should answer the user using the result. Does NOT switch Nova active model.',{ task:{type:'string',description:'Task to perform (aliases: message/prompt)'}, mode:{type:'string',enum:['workshop','chat','phone_help']}, model:{type:'string'}, level:{type:'string',enum:['low','medium','high']}, localOnly:{type:'boolean'} },['task'],{needsApproval:true}),
   ];
 }
@@ -320,6 +323,9 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       }
       if (name === 'nova_powers_process_manager') return !['status','logs'].includes(String(a.action || '').toLowerCase());
       if (name === 'nova_powers_debugger') return !['list','status','stack','locals'].includes(String(a.action || '').toLowerCase());
+      if (name === 'nova_powers_hermes') return !['status', 'metadata'].includes(String(a.action || 'status').toLowerCase());
+      if (name === 'nova_powers_opencode') return !['status', 'metadata'].includes(String(a.action || 'status').toLowerCase());
+      if (name === 'nova_powers_antigravity') return !['status', 'metadata'].includes(String(a.action || 'status').toLowerCase());
       if (name === 'nova_powers_git') return true; // shelling git can write; require approval
       return true; // actions/commands/file changes/phone/browser/system tools require explicit approval
     };
@@ -493,7 +499,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
 
   const connection = {
     name: 'Nova-Powers PC',
-    url: 'https://desktop-tsl2l30.tail90a916.ts.net/mcp',
+    url: 'https://airons-macbook-pro.tail90a916.ts.net/mcp',
     bearerTokenFile: TOKEN_FILE,
     readOnlyTokenFile: READONLY_TOKEN_FILE,
     protocol: MCP_PROTOCOL,

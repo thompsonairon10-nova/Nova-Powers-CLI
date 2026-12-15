@@ -97,3 +97,44 @@ const ocLive = document.getElementById('ocLiveNav');
 if (ocLive) ocLive.addEventListener('click', () => document.getElementById('liveVoiceBtn')?.click());
 const ocSpeak = document.getElementById('ocSpeakNav');
 if (ocSpeak) ocSpeak.addEventListener('click', () => document.getElementById('speakBtn')?.click());
+
+// Gemini Live bridge (Mac mic/speakers; manual start/stop only — the
+// watchdog never auto-starts it, owner order 2026-12-14).
+const geminiBtn = document.getElementById('geminiLiveBtn');
+let geminiOn = false;
+async function geminiRefresh() {
+  try {
+    const r = await fetch('/api/gemini-live/status');
+    const d = await r.json().catch(() => ({}));
+    geminiOn = !!d.running;
+    if (geminiBtn) geminiBtn.textContent = geminiOn ? 'Stop Gemini Live' : 'Gemini Live';
+    return d;
+  } catch { return {}; }
+}
+if (geminiBtn) {
+  geminiBtn.addEventListener('click', async () => {
+    try {
+      geminiBtn.disabled = true;
+      if (geminiOn) {
+        const r = await fetch('/api/gemini-live/stop', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+        setStatus('Gemini Live stopped.');
+      } else {
+        setStatus('Starting Gemini Live on this Mac… talk to your mic.');
+        const r = await fetch('/api/gemini-live/start', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+        setStatus('Gemini Live starting (pid ' + (d.pid || '?') + ') — talk to your Mac mic.');
+      }
+      await geminiRefresh();
+    } catch (e) {
+      setStatus('Gemini Live: ' + String(e?.message || e).slice(0, 200));
+    } finally {
+      geminiBtn.disabled = false;
+    }
+  });
+  geminiRefresh();
+}
+const ocGemini = document.getElementById('ocGeminiNav');
+if (ocGemini) ocGemini.addEventListener('click', () => geminiBtn?.click());

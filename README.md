@@ -297,7 +297,7 @@ live in `~/.nova-cli/self-heal/`.
 ### MCP tool server (Nova phone brain → PC tools)
 
 - Server name **“Nova-Powers PC”**, local `http://127.0.0.1:17658/mcp`
-- Tailscale: `https://desktop-tsl2l30.tail90a916.ts.net/mcp` (Serve, tailnet-only)
+- Tailscale: `https://airons-macbook-pro.tail90a916.ts.net/mcp` (Serve, tailnet-only; MagicDNS @100.100.100.100 → 100.109.8.46. Do NOT use public DNS — public resolves to DERP relay IPs (199.38.181.x / 209.177.145.x / 2607:f740:f::/…), not the tailnet, and cannot reach tailnet-only Serve)
 - Tokens in `~/.nova-cli/`: full (`nova-powers-mcp-token.txt`) and **read-only scoped**
   (`nova-powers-mcp-readonly-token.txt`, Desktop copies of both) — read-only token can
   read/discover only; actions are refused with a scoped message
@@ -337,8 +337,9 @@ opencode pair --url https://desktop-tsl2l30.tail90a916.ts.net:28443
 
 | Public (tailnet) | Proxies to |
 |---|---|
-| `https://desktop-tsl2l30.tail90a916.ts.net/mcp` | `http://127.0.0.1:17658/mcp` (MCP) |
-| `https://desktop-tsl2l30.tail90a916.ts.net:28443/` | `http://127.0.0.1:28894` (OpenCode) |
+| `https://airons-macbook-pro.tail90a916.ts.net/mcp` | `http://127.0.0.1:17658/mcp` (MCP) |
+| `https://airons-macbook-pro.tail90a916.ts.net:8443/` | `http://127.0.0.1:17660` (Powers terminal UI — owner-locked; verified live 2026-12-15) |
+| `https://airons-macbook-pro.tail90a916.ts.net:10000/` | `http://127.0.0.1:17661` (Funnel, public) |
 
 ## Autostart, watchdog, logs, firewall
 
