@@ -488,6 +488,10 @@ export async function startNovaPowersUi() {
     if (!r.ok && !r.unavailable) for (const f of r.findings || []) await healMod.NovaSelfHeal.rollback(f.file).catch(() => {});
   } catch {}
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid NOVA_POWERS_UI_PORT.');
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/status`, { signal: AbortSignal.timeout(500) });
+    if (response.ok && (await response.json())?.ok === true) return { server: null, url: `http://127.0.0.1:${port}/` };
+  } catch {}
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '0.0.0.0', resolve); });
   return { server, url: `http://127.0.0.1:${port}/` };
 }
