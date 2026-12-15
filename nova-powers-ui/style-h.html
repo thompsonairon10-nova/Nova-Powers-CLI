@@ -108,10 +108,42 @@ kbd{border:1px solid var(--line2);border-radius:3px;padding:0 4px;color:var(--di
 
 .why{margin:2px 0 10px;font-size:12px;color:#fef08a;line-height:1.6}
 .why b{color:#facc15;font-weight:600}
+/* ✦ Sister Mac Terminal bubble — interactive, directly under the banner */
+.sister-bubble{margin:12px 0 14px;display:flex;gap:12px;align-items:flex-start;background:linear-gradient(135deg,#15102a,#0a0a0a 60%);border:1px solid #a855f7;border-radius:18px 18px 18px 6px;padding:12px 14px;cursor:pointer;transition:.25s;box-shadow:0 0 0 0 rgba(168,85,247,.0)}
+.sister-bubble:hover{border-color:#c084fc;box-shadow:0 4px 24px rgba(168,85,247,.25);transform:translateY(-1px)}
+.sister-bubble .avatar{flex-shrink:0;width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#a855f7,#ec4899);display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;border:2px solid #c084fc}
+.sister-bubble .s-body{flex:1;min-width:0}
+.sister-bubble .s-title{font-weight:700;color:#e9d5ff;font-size:13px;display:flex;justify-content:space-between;gap:10px}
+.sister-bubble .s-title .dot{color:#4ade80;font-size:11px;font-weight:400}
+.sister-bubble .s-text{color:#fef08a;line-height:1.6;font-size:12px;margin-top:4px;white-space:pre-wrap}
+.sister-bubble .s-actions{display:none;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sister-bubble.open .s-actions{display:flex}
+.sister-bubble .s-actions button{background:none;border:1px solid #a855f7;color:#e9d5ff;font:inherit;font-size:11px;padding:4px 10px;border-radius:999px;cursor:pointer;transition:.15s}
+.sister-bubble .s-actions button:hover{background:#a855f7;color:#fff}
+.sister-bubble .s-actions button:active{transform:scale(.96)}
+.sister-bubble .chev{color:#a855f7;transition:.2s;flex-shrink:0}
+.sister-bubble.open .chev{transform:rotate(180deg)}
+@keyframes sisterPulse{0%,100%{box-shadow:0 0 0 0 rgba(168,85,247,.35)}50%{box-shadow:0 0 0 6px rgba(168,85,247,0)}}
+.sister-bubble.pulse{animation:sisterPulse 2s infinite}
 </style></head>
 <body>
 <div class="app">
   <div class="hdr"><div class="l">Nova Powers <small>· OC | ses_icons</small></div><div class="r"><span>model <b>muse-ember-1.1-free</b></span><span>mcp <b style="color:var(--grn)">powers ✓</b></span><span>verbosity <b id="verb">low</b></span></div></div>
+
+  <!-- ✦ Sister Mac Terminal — interactive bubble directly under the banner -->
+  <div class="sister-bubble pulse" id="sisterBubble" role="button" tabindex="0" aria-expanded="false" onclick="toggleSisterBubble(event)">
+    <div class="avatar">✦</div>
+    <div class="s-body">
+      <div class="s-title">Sister Mac Terminal <span class="dot">● live · <span id="sisterClock">--:--</span></span><span class="chev">▾</span></div>
+      <div class="s-text" id="sisterText">Hey, it's me — tap me to expand. I'm Sister on the Mac, ready on 17655.</div>
+      <div class="s-actions" id="sisterActions">
+        <button type="button" onclick="sisterSay(event,'Ping received — all ports green ✓')">👋 Say hi</button>
+        <button type="button" onclick="sisterSay(event,'Status: model muse-ember-1.1-free, MCP powers ✓, terminal live.')">📡 Status</button>
+        <button type="button" onclick="sisterSay(event,'Here and ready, Harlem — what are we building?')">✨ Ready</button>
+        <button type="button" onclick="focusComposer(event)">⌨️ Reply</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Thinking nav: hidden by default (session.thinking: hide). Toggle via status bar button. -->
   <div class="thinknav" id="tnav">
@@ -146,6 +178,11 @@ kbd{border:1px solid var(--line2);border-radius:3px;padding:0 4px;color:var(--di
   </div>
 </div>
 <script>
+/* ✦ Sister bubble — interactive JS */
+function toggleSisterBubble(e){const b=document.getElementById('sisterBubble');b.classList.toggle('open');b.setAttribute('aria-expanded',b.classList.contains('open'));b.classList.remove('pulse');}
+function sisterSay(e,msg){e.stopPropagation();const t=document.getElementById('sisterText');t.textContent=msg;document.getElementById('sisterBubble').classList.add('open');}
+function focusComposer(e){e.stopPropagation();const i=document.getElementById('input');if(i){i.focus();i.scrollIntoView({behavior:'smooth',block:'center'});}}
+(function(){function tick(){const c=document.getElementById('sisterClock');if(c)c.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}tick();setInterval(tick,1000);const b=document.getElementById('sisterBubble');if(b)b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleSisterBubble(e);}});})();
 const logEl=document.getElementById('log');
 const form=document.getElementById('form');
 const input=document.getElementById('input');

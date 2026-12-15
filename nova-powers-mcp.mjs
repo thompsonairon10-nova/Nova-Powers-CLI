@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { verificationEvidence } from './nova-verification-evidence.mjs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -464,7 +465,9 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       const { executeAction, callLLM } = await import(pathToFileURL(entry).href);
       if (typeof executeAction !== 'function') throw new Error('Nova-Powers executeAction export is unavailable.');
       const result = await executeAction(action, typeof callLLM === 'function' ? (items, maxTokens) => callLLM(items, maxTokens, {}) : async () => { throw new Error('No LLM callback available for this direct MCP tool call. Use nova_powers_task for autonomous multi-step work.'); }, undefined);
-      const text = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+      const response = mapped === 'verify' && result && typeof result === 'object' && 'verdict' in result
+        ? verificationEvidence(result) : result;
+      const text = typeof response === 'string' ? response : JSON.stringify(response, null, 2);
       const _resultObj = { isError: !!(result && result.ok === false), content: [{ type: 'text', text: String(text).slice(0, 24000) }] };
       if (wantsStream2) { stopKeepalive(); try { res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: _resultObj })}\n\n`); res.end(); } catch {} return; }
       stopKeepalive();
