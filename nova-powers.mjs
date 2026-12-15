@@ -25,6 +25,7 @@ import { SisterMind } from './nova-mind.mjs';
 import { antigravityAction } from './cli/nova-antigravity.mjs';
 import { opencodeAction } from './cli/nova-opencode.mjs';
 import { hermesAction } from './cli/nova-hermes.mjs';
+import { codexAction } from './cli/nova-codex.mjs';
 import { learnSync } from './cli/nova-learn-sync.mjs';
 import { routeTask } from './cli/nova-router.mjs';
 import { searchHybrid, hybridText, logExperience } from './nova-rag.mjs';
@@ -1712,6 +1713,13 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return upgradeHold(`antigravity:${a}`, { prompt: String(act.prompt || act.text || '').slice(0, 200), note: 'Runs the Antigravity agent (agy) on this PC. Nova-Powers stays accountable and must independently verify its result before integration.' });
     }
     return antigravityAction(act);
+  }
+  if (act.tool === 'codex') {
+    const a = String(act.action || 'status').toLowerCase();
+    if (['ask', 'send', 'new'].includes(a) && act.approved !== true && act.confirm !== true) {
+      return upgradeHold(`codex:${a}`, { prompt: String(act.prompt || act.text || '').slice(0, 200), note: 'Runs a Codex agent session on this PC. Nova-Powers stays accountable and must independently verify its artifacts before any completion claim.' });
+    }
+    return await codexAction(act);
   }
   if (act.tool === 'go_live') {
     return launchLiveVoice();
