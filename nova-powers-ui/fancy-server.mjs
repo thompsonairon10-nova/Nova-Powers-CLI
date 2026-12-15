@@ -86,6 +86,15 @@ const server = http.createServer((req, res) => {
 });
 async function runFancyRequest(req, res) {
   const path = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+  // Mutating doors are loopback/tailnet-only (LAN blocked):
+  // chat/upload/settings/browser-control must not be open to
+  // the home Wi-Fi. Reads (status/models/page) stay open.
+  if ((req.method !== 'GET' || path === '/api/elevenlabs/live-voice/session') && path.startsWith('/api/')) {
+    const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+    const tm = remote.match(/^100\.(\d+)\./);
+    const okRoad = remote === '::1' || remote.startsWith('127.') || (!!tm && Number(tm[1]) >= 64 && Number(tm[1]) <= 127);
+    if (!okRoad) return respond(res, 403, { error: 'Mutating API is loopback/tailnet-only.' });
+  }
   // No origin permit (owner): the pane is the terminal UI itself.
   if (req.method === 'GET' && path === '/') {
     const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script><script src="/vendor/elevenlabs-client.js"></script><script type="module" src="/live-voice-ui.js"></script></body>');
