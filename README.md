@@ -474,3 +474,7 @@ with no shared port and no respawn of the other side's servers.
 ## Authorized work guidance
 
 The agent guidance prioritizes direct execution of authorized tasks, clear reporting of genuine blockers, and existing security and approval gates. See the applicable AGENTS.md, SOUL.md and AUTHORITY.md documents.
+
+## Build delivery records
+
+See [BUILD-DELIVERY-LOG.md](BUILD-DELIVERY-LOG.md) for verified results, failures and recovery steps. Signed builds are delivered to the phone after verification. Installation requires a separate request.
