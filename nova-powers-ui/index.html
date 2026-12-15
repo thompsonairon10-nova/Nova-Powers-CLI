@@ -43,7 +43,6 @@ button:hover{border-color:#5b8def}
 #form{position:sticky;bottom:16px}
 @media (max-width:900px){.oc-sidebar{display:none}main{margin-left:auto!important}}
 </head><body><div class="oc-sidebar"><div class="oc-brand">Nova Powers<span>Sister · meta/muse-ember</span></div><button id="ocNewChat" type="button">+ New session</button><button id="ocLiveNav" type="button">Live Voice</button><button id="ocSpeakNav" type="button">Play Voice</button><button id="ocGeminiNav" type="button">Gemini Live</button><div class="oc-side-foot">127.0.0.1:17660<br>OpenCode-style layout</div></div><main><div class="bar"><span>Nova Powers · Local tools • MCP • Real work</span><button id="new" type="button">New chat</button><button id="liveVoiceBtn" type="button">Live Voice</button><button id="speakBtn" type="button">Play Voice</button><button id="geminiLiveBtn" type="button">Gemini Live</button><span id="liveVoiceStatus" style="align-self:center;font-size:13px;opacity:.85"></span></div><div class="hero" role="img" aria-label="Nova Powers portrait banner"></div><section id="messages" class="messages" aria-live="polite"></section><section id="liveBox" class="livebox" aria-label="Live steps and thinking"><div class="live-head"><span class="think-label">∴ THINKING · LIVE STEPS</span><span id="thinkState">Idle</span></div><p id="thinkText"></p><ol id="liveSteps"><li class="live-idle">No steps yet — send a message and every step she takes lands here live.</li></ol></section><form id="form" class="composer"><label for="prompt">Ask Nova Powers</label><div id="stageRow" class="stage"></div><textarea id="prompt" placeholder="Ask anything… (paste or drop images/files…)" required></textarea><input id="fileInput" type="file" accept="image/*,.pdf,.txt,.md,.zip,.json,.csv,.log" multiple hidden><div class="row"><button id="attachBtn" type="button" title="Attach image or file">📎</button><span id="state" class="state">Ready</span><button class="send" type="submit">Send ↗</button></div></form><div class="suggestions"><button type="button">Fix a bug in the codebase</button><button type="button">Explain this project</button><button type="button">Build me a new screen</button></div><p class="hint"><b>Tip</b> Type <kbd>/</kbd> for commands. Press <kbd>Ctrl+Enter</kbd> to send.</p></main><dialog id="menu"><h2>Commands</h2><button data-action="new">New chat</button><button data-action="close">Close</button></dialog>
-<script src="/models-ui.js"></script>
 <script>
 const promptBox=document.querySelector('#prompt'),messages=document.querySelector('#messages'),state=document.querySelector('#state'),form=document.querySelector('#form'),menu=document.querySelector('#menu');
 const liveSteps=document.querySelector('#liveSteps'),thinkState=document.querySelector('#thinkState'),thinkText=document.querySelector('#thinkText');
@@ -74,24 +73,7 @@ function liveStepEvent(step){
    SSE stream still carries the answer deltas. If the socket drops,
    streamChat falls back to rendering steps from SSE. */
 let liveWs=null,liveWsOpen=false,liveWsSid=null,liveWsRetry=null;
-function connectLiveWs(){
-  if(!sessionId) return;
-  if(liveWs && liveWsSid===sessionId && (liveWs.readyState===0||liveWs.readyState===1)) return;
-  try{ if(liveWs) liveWs.close(); }catch(e){}
-  liveWsSid=sessionId;
-  const proto=location.protocol==='wss:'?'wss://':'ws://';
-  try{ liveWs=new WebSocket(proto+location.host+'/live?sessionId='+encodeURIComponent(sessionId)); }catch(e){ return; }
-  liveWs.onopen=()=>{ liveWsOpen=true; };
-  liveWs.onmessage=ev=>{ let m; try{m=JSON.parse(ev.data)}catch(e){return} const d=m.data||{};
-    if(m.event==='step') liveStepEvent(d);
-    else if(m.event==='action'){ addLiveStep(toolIcon(d.tool)+' '+(d.tool||'tool'),'tool');  }
-    else if(m.event==='status'){ liveThinkStart('Working…'); state.textContent='Nova Powers is working.'; }
-    else if(m.event==='final'){ addLiveStep('✓ Reply ready','ok');  }
-    else if(m.event==='error') addLiveStep('✗ '+(d.error||'error'),'bad');
-  };
-  liveWs.onclose=()=>{ liveWsOpen=false; liveWs=null; clearTimeout(liveWsRetry); liveWsRetry=setTimeout(connectLiveWs,2000); };
-  liveWs.onerror=()=>{ try{liveWs.close()}catch(e){} };
-}
+function connectLiveWs(){ /* no-op: fancy-server has no /live WS; SSE /api/chat is the live path */ }
 /* Consume the /api/chat SSE stream live: steps + thinking + deltas as
    she produces them; final answer replaces the streamed draft. */
 async function streamChat(payload,answerEl){

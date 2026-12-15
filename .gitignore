@@ -17,3 +17,6 @@ cli/mac-mic-record
 cli/mac-transcribe
 *.orig
 nul
+/~
+cli/stream-outbox/
+config-backups/

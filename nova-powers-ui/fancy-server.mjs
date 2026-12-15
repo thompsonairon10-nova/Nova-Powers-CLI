@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { readFileSync, mkdirSync, writeFileSync, statSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { readFileSync, mkdirSync, writeFileSync, statSync, existsSync, openSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,8 +22,6 @@ let queueTail = Promise.resolve();
 // on any host/port. Token headers still gate the write endpoints.
 const subscribers = new Map(); // sessionId -> Set<res> for /api/events SSE
 const phoneSteps = [];
-const thumbMetaCache = new Map();
-const thumbImgCache = new Map();
 function publish(sessionId, event) {
   const set = subscribers.get(sessionId);
   if (!set) return;
@@ -56,39 +55,36 @@ function safeEventValue(value, key = '') {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 100).map(([k,v]) => [k, safeEventValue(v, k)]));
   return value;
 }
-const resultQueue = new Map();
-const SOURCE_TOOLS = new Set(['read_file','read_window','edit_file','write_file','surgical_edit']);
-function sourceForResult(act, out) {
-  const tool = String(act?.tool || out?.tool || '');
-  if (!SOURCE_TOOLS.has(tool)) return null;
-  const path = String(act?.path || out?.path || '');
-  if (!path) return null;
+// Gemini Live bridge control — MANUAL ONLY (owner order 2026-12-14):
+// nothing auto-starts the bridge; these endpoints start/stop it on the
+// owner's button press, on this Mac (Mac mic/speakers). The API key
+// value is never read out, returned, or logged — presence only.
+const GEMINI_BRIDGE = join(homedir(), 'nova', 'gemini-live-bridge', 'gemini_live_bridge.py');
+const GEMINI_VENV_PY = join(homedir(), 'nova', 'gemini-live-bridge', '.venv', 'bin', 'python');
+function geminiKeyPresent() {
   try {
-    const st = statSync(path);
-    if (!st.isFile() || st.size > 524288) return null;
-    const lines = readFileSync(path, 'utf8').split('\n');
-    let start = 1;
-    const dm = String(out?.diff || '').match(/@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (dm) start = Math.max(1, Number(dm[1]) - 6);
-    else { const ln = Number(act?.line ?? act?.start ?? act?.offset ?? 0); if (Number.isFinite(ln) && ln > 0) start = Math.max(1, Math.floor(ln)); }
-    return { path, start, lines: lines.slice(start - 1, start - 1 + 36).map(l => l.slice(0, 300)) };
-  } catch { return null; }
+    return readFileSync(join(homedir(), 'nova', '.env'), 'utf8').split('\n')
+      .some((l) => l.startsWith('GEMINI_API_KEY=') && l.slice('GEMINI_API_KEY='.length).trim());
+  } catch { return false; }
 }
-function enrichResult(act, out) {
-  const entry = {};
-  const src = sourceForResult(act, out);
-  if (src) entry.source = src;
-  const output = String(out?.output || out?.msg || '').slice(0, 6000);
-  if (output) entry.output = output;
-  const diff = String(out?.diff || '').slice(0, 6000);
-  if (diff) entry.diff = diff;
-  const key = String(act?.tool || 'tool');
-  if (!resultQueue.has(key)) resultQueue.set(key, []);
-  const q = resultQueue.get(key);
-  q.push(entry);
-  if (q.length > 6) q.shift();
+function geminiPids() {
+  try {
+    const out = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 15000 });
+    return out.split('\n').map((l) => l.trim())
+      .filter((l) => l.includes('gemini_live_bridge.py') && !l.includes('python3 -'))
+      .map((l) => Number(l.split(/\s+/)[0])).filter((n) => Number.isInteger(n) && n > 0);
+  } catch { return []; }
 }
-const server = http.createServer(async (req, res) => {
+function geminiStatus() {
+  let st = null;
+  try { st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8')); } catch {}
+  const pids = geminiPids();
+  return { keyPresent: geminiKeyPresent(), running: pids.length > 0, pids, bridgeStatus: st && st.gemini === true ? { pid: st.pid || null, at: st.at || null } : null };
+}
+const server = http.createServer((req, res) => {
+  runFancyRequest(req, res).catch(() => { try { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); } catch {} });
+});
+async function runFancyRequest(req, res) {
   const path = new URL(req.url || '/', 'http://127.0.0.1').pathname;
   // No origin permit (owner): the pane is the terminal UI itself.
   if (req.method === 'GET' && path === '/') {
@@ -126,6 +122,30 @@ const server = http.createServer(async (req, res) => {
       const audio = Buffer.from(await r.arrayBuffer());
       return respond(res, 200, audio, 'audio/mpeg');
     } catch (e) { return respond(res, 502, { error: 'ElevenLabs TTS request failed', detail: String(e?.message || e).slice(0, 200) }); }
+  }
+  if (req.method === 'GET' && path === '/api/gemini-live/status') return respond(res, 200, geminiStatus());
+  if (req.method === 'POST' && path === '/api/gemini-live/start') {
+    const cur = geminiPids();
+    if (cur.length) return respond(res, 200, { ok: true, already: true, pids: cur });
+    if (!geminiKeyPresent()) return respond(res, 409, { error: 'GEMINI_API_KEY is not set in ~/nova/.env — add that line there yourself (never in chat), then start again.' });
+    if (!existsSync(GEMINI_VENV_PY)) return respond(res, 500, { error: 'Gemini bridge venv missing (deps not installed yet)' });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const logPath = `/tmp/nova-gemini-bridge-live-${stamp}.log`;
+    let fd;
+    try { fd = openSync(logPath, 'a'); } catch (e) { return respond(res, 500, { error: 'Cannot open bridge log', detail: String(e?.message || e).slice(0, 200) }); }
+    const child = spawn(GEMINI_VENV_PY, [GEMINI_BRIDGE], { cwd: join(homedir(), 'nova'), detached: true, stdio: ['ignore', fd, fd] });
+    child.unref();
+    return respond(res, 200, { ok: true, pid: child.pid, log: logPath });
+  }
+  if (req.method === 'POST' && path === '/api/gemini-live/stop') {
+    const stopped = [];
+    for (const pid of geminiPids()) {
+      try {
+        const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 15000 });
+        if (cmd.includes('gemini_live_bridge.py')) { process.kill(pid, 'SIGTERM'); stopped.push(pid); }
+      } catch {}
+    }
+    return respond(res, 200, { ok: true, stopped });
   }
   if (req.method === 'GET' && path === '/preview.png') return respond(res, 200, readFileSync(join(root, 'preview.png')), 'image/png');
   if (req.method === 'GET' && path === '/api/status') {
@@ -170,7 +190,7 @@ const server = http.createServer(async (req, res) => {
     return respond(res, 200, { ok:true, status:'stopping' });
   }
   if (req.method === 'GET' && path === '/api/models') {
-    const configPath = join(process.env.USERPROFILE || '', '.nova-cli', 'config.json');
+    const configPath = join(process.env.USERPROFILE || homedir(), '.nova-cli', 'config.json');
     let config = {}; try { config = JSON.parse(readFileSync(configPath, 'utf8')); } catch {}
     const base = String(config.ApiBase || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
     const selected = String(config.ModelOR || 'z-ai/glm-5.3-flash');
@@ -224,56 +244,6 @@ const server = http.createServer(async (req, res) => {
       writeFileSync(pth, Buffer.from(b64, 'base64'));
       return respond(res, 200, { ok: true, path: pth, name, size: statSync(pth).size });
     } catch(e) { return respond(res, 500, { error: String(e.message || e) }); }
-  }
-  if (req.method === 'GET' && path === '/api/thumb-meta') {
-    let u; try { u = new URL(String(new URL(req.url, 'http://127.0.0.1').searchParams.get('u') || '')); } catch { return respond(res, 400, { ok:false, error:'Bad url.' }); }
-    if (!['http:','https:'].includes(u.protocol)) return respond(res, 400, { ok:false, error:'Only http(s) links.' });
-    const key = u.toString();
-    if (thumbMetaCache.has(key)) return respond(res, 200, thumbMetaCache.get(key));
-    const meta = { ok:true, title:'', desc:'', domain:u.hostname, image:null, favicon:null, url:key };
-    try {
-      const r = await fetch(u, { headers:{ 'user-agent':'Mozilla/5.0 (compatible; NovaPowersThumb/1.0)', accept:'text/html,*/*' }, signal:AbortSignal.timeout(8000), redirect:'follow' });
-      if (r.ok) {
-        const html = (await r.text()).slice(0, 600000);
-        const tagAttrs = tag => { const o = {}; for (const a of (tag.match(/[\w:-]+\s*=\s*["'][^"']*["']/g) || [])) { const eq = a.indexOf('='); o[a.slice(0,eq).trim().toLowerCase()] = a.slice(eq+1).trim().replace(/^["']|["']$/g,''); } return o; };
-        let title = '', desc = '', image = '', favicon = '';
-        for (const m of html.matchAll(/<meta\s[^>]*>/gi)) {
-          const a = tagAttrs(m[0]);
-          const k = String(a.property || a.name || '').toLowerCase();
-          if (k === 'og:title' || k === 'twitter:title') title = title || a.content || '';
-          else if (k === 'og:description' || k === 'twitter:description' || k === 'description') desc = desc || a.content || '';
-          else if (k === 'og:image' || k === 'twitter:image') image = image || a.content || '';
-        }
-        if (!title) { const t = html.match(/<title[^>]*>([^<]*)<\/title>/i); if (t) title = t[1].trim(); }
-        const lm = html.match(/<link\s[^>]*rel=["'][^"']*icon[^"']*["'][^>]*>/i);
-        if (lm) favicon = tagAttrs(lm[0]).href || '';
-        const abs = v => { try { return v ? new URL(v, r.url || u).toString() : null; } catch { return null; } };
-        meta.title = title.slice(0, 300); meta.desc = desc.slice(0, 500);
-        const imageAbs = abs(image), favAbs = abs(favicon);
-        if (imageAbs) meta.image = '/api/thumb-img?u=' + encodeURIComponent(imageAbs);
-        if (favAbs) meta.favicon = '/api/thumb-img?u=' + encodeURIComponent(favAbs);
-      }
-    } catch {}
-    if (thumbMetaCache.size > 200) thumbMetaCache.clear();
-    thumbMetaCache.set(key, meta);
-    return respond(res, 200, meta);
-  }
-  if (req.method === 'GET' && path === '/api/thumb-img') {
-    let u; try { u = new URL(String(new URL(req.url, 'http://127.0.0.1').searchParams.get('u') || '')); } catch { return respond(res, 400, 'Bad url', 'text/plain'); }
-    if (!['http:','https:'].includes(u.protocol)) return respond(res, 400, 'Only http(s).', 'text/plain');
-    const key = u.toString();
-    if (thumbImgCache.has(key)) { const c = thumbImgCache.get(key); res.writeHead(200, { 'content-type': c.type, 'cache-control':'public, max-age=3600' }); return res.end(c.buf); }
-    try {
-      const r = await fetch(u, { headers:{ 'user-agent':'Mozilla/5.0 (compatible; NovaPowersThumb/1.0)' }, signal:AbortSignal.timeout(8000), redirect:'follow' });
-      const ctype = String(r.headers.get('content-type') || '').split(';')[0].trim();
-      if (!r.ok || !ctype.startsWith('image/')) return respond(res, 502, 'No image.', 'text/plain');
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (buf.byteLength > 1500000) return respond(res, 413, 'Image too large.', 'text/plain');
-      if (thumbImgCache.size > 40) thumbImgCache.clear();
-      thumbImgCache.set(key, { type: ctype, buf });
-      res.writeHead(200, { 'content-type': ctype, 'cache-control':'public, max-age=3600' });
-      return res.end(buf);
-    } catch { return respond(res, 502, 'Image fetch failed.', 'text/plain'); }
   }
   if (req.method === 'POST' && path === '/api/chat') {
     let input; try { input = await bodyOf(req); } catch(e) { return respond(res, 400, { error: e.message }); }
@@ -345,7 +315,6 @@ const server = http.createServer(async (req, res) => {
           signal: task.controller.signal,
           onConversation: conversation => { record.messages = conversation; },
           onAction: async action => { const event={ at:new Date().toISOString(), type:'action', tool:String(action.tool||'tool') }; task.timeline.push(event); if(task.timeline.length>120)task.timeline.shift(); sendEvent(res,'action',event); },
-          onToolResult: async (act, out) => { try { enrichResult(act, out); } catch {} },
           onToken: token => {
             if (token && typeof token === 'object' && token.type === 'reset') { visibleBuffer=''; hidingCode=false; sendEvent(res,'reset',{}); }
             else streamVisible(token);
@@ -357,9 +326,6 @@ const server = http.createServer(async (req, res) => {
               const pick = {};
               for (const k of ['tool','action','path','cmd','command','url','query','pattern','name','app','repo','task','model','text','selector']) if (step.input?.[k] !== undefined) pick[k] = step.input[k];
               safeStep = { ...step, input: pick };
-            } else if (step?.type === 'result') {
-              const queued = (resultQueue.get(step.tool) || []).shift();
-              if (queued) { if (queued.source) safeStep = { ...safeStep, source: queued.source }; if (queued.output) safeStep = { ...safeStep, output: queued.output }; if (queued.diff && !safeStep.diff) safeStep = { ...safeStep, diff: queued.diff }; }
             }
             const event=safeEventValue({ ...safeStep, at:new Date().toISOString() });
             task.timeline.push(event); if(task.timeline.length>120)task.timeline.shift();
@@ -480,6 +446,11 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && path === '/api/term-token') {
     if (process.env.NOVA_NO_TERM_TOKEN === '1') return respond(res, 403, { error: 'Term token disabled (public mode).' });
+    const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+    const isLoop = remote === '::1' || remote.startsWith('127.');
+    const tm = remote.match(/^100\.(\d+)\./);
+    const isTailnet = !!tm && Number(tm[1]) >= 64 && Number(tm[1]) <= 127;
+    if (!isLoop && !isTailnet) return respond(res, 403, { error: 'Term token is loopback/tailnet-only.' });
     const token = readTermToken();
     if (!token) return respond(res, 404, { error: 'No term token on this PC yet.' });
     return respond(res, 200, { token });
@@ -499,7 +470,7 @@ const server = http.createServer(async (req, res) => {
     return respond(res, 200, { steps: phoneSteps.slice(-50) });
   }
   respond(res, 404, { error: 'Not found.' });
-});
+}
 
 export async function startNovaPowersUi() {
   try {

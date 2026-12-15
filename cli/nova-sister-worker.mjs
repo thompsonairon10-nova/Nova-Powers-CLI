@@ -285,7 +285,7 @@ function scanIntake() {
   }
 }
 
-import('./nova-terminal/nova-pc-display.mjs').catch(error => console.error(`[PC display] ${error.message}`));
+if (fs.existsSync(new URL('./nova-terminal/nova-pc-display.mjs', import.meta.url))) { import('./nova-terminal/nova-pc-display.mjs').catch(error => console.error(`[PC display] ${error.message}`)); }
 console.log('[Sister-Worker] Live intake worker watching stream-intake/ for Nova jobs...');
 setInterval(scanIntake, 400);
 scanIntake();
