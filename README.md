@@ -1,4 +1,4 @@
-[Adaptive runtime engineering record](ADAPTIVE-RUNTIME.md)
+[Adaptive runtime engineering record](ADAPTIVE-RUNTIME.md) · [Memory skill](skills/adaptive-runtime-memory.md)
 
 # Nova Powers CLI (Sister Terminal)
 

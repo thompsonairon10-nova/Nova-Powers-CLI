@@ -105,10 +105,11 @@ function runBackgroundBuildCycle() {
     $aligned = 'C:\\Users\\Watson\\NovaCLI\\android-build\\Nova-aligned.apk';
     $out = 'C:\\Users\\Watson\\NovaCLI\\android-build\\Nova-Assistant-v1.0-release-signed.apk';
     $ks = 'C:\\Users\\Watson\\NovaCLI\\android-build\\keystore\\nova-release.jks';
+    if (-not $env:NOVA_KS_PASS -or -not $env:NOVA_KEY_PASS) { throw 'Signing credentials are not configured.' };
     if (Test-Path $aligned) { Remove-Item $aligned -Force };
     if (Test-Path $out) { Remove-Item $out -Force };
     & \\"$tools\\zipalign.exe\\" -v -p 4 $src $aligned 2>&1 | Out-Null;
-    & \\"$tools\\apksigner.bat\\" sign --ks $ks --ks-key-alias nova --ks-pass 'pass:novapass123' --key-pass 'pass:novapass123' --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out $out $aligned 2>&1 | Out-Null;
+    & \\"$tools\\apksigner.bat\\" sign --ks $ks --ks-key-alias nova --ks-pass 'env:NOVA_KS_PASS' --key-pass 'env:NOVA_KEY_PASS' --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out $out $aligned 2>&1 | Out-Null;
     Write-Host 'BUILD_SUCCESS';
   }"`;
 

@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdir
 import { dirname, join } from 'node:path';
 import { homedir, freemem, totalmem, loadavg, availableParallelism } from 'node:os';
 import { executionLane, runtimeBudget, relevantFacts } from './nova-runtime-policy.mjs';
+import { compressToolHistory } from './nova-context-compressor.mjs';
 import { fingerprint, requestJobId, readJobRecord, writeJobRecord, reserveJobRecord, reconcileJob } from './nova-job-state.mjs';
 import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
 import { slaySamsungPhoneProblems } from './nova-level5.mjs';
@@ -926,6 +927,8 @@ async function printOpenRouterModels(filter = '', opts = {}) {
 const CONTEXT_TOKEN_BUDGET = Math.max(16000, Number(process.env.NOVA_CONTEXT_TOKENS || 980000) || 980000);
 export function trimForContext(items, budgetTokens = CONTEXT_TOKEN_BUDGET) {
   if (!Array.isArray(items) || !items.length) return items;
+  const cacheKey = items;
+  items = compressToolHistory(items);
   const est = (msg) => Math.ceil(String(msg?.content ?? '').length / 4) + 4;
   let total = 0;
   for (const msg of items) total += est(msg);
@@ -992,10 +995,10 @@ export async function fitContext(items, provider = {}, budgetTokens = CONTEXT_TO
   const plainTrim = () => (system ? [system, ...rest.slice(keepFrom)] : rest.slice(keepFrom));
   if (!dropped.length || droppedTokens < 2000) return plainTrim();
   try {
-    let st = contextSummaries.get(items);
+    let st = contextSummaries.get(cacheKey);
     if (!st || st.upto > keepFrom || st.prefix !== JSON.stringify(rest.slice(0, st.upto))) {
       st = { upto: 0, text: '', prefix: '' };
-      contextSummaries.set(items, st);
+      contextSummaries.set(cacheKey, st);
     }
     if (keepFrom > st.upto) {
       const chunk = await summarizeTurns(rest.slice(st.upto, keepFrom), provider);
