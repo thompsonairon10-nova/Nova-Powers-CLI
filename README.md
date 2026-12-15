@@ -508,3 +508,6 @@ See [desktop control, recovery and knowledge maintenance](DESKTOP-RECOVERY-KNOWL
 ### Latest build verification
 
 See [vc324 verification and recovery notes](BUILD-VERIFICATION.md) for passed checks, corrected failures and remaining device checks.
+
+
+[Mobile ADB recovery](MOBILE-ADB-RECOVERY.md) — verified mobile-data connection and recovery precautions.
