@@ -84,3 +84,16 @@ SHA-256: `7f0feb1055588c92bb0d5e3dec48989d87fd614782577d4599417f2d3d3123a4`
 
 Signing requires the matching lineage keystore and a securely configured
 password on the workshop computer. Keep both outside the repositories.
+
+## Mac terminal mirror model selection
+
+The default phone Powers tab sends model selections through the existing
+control intake. Powers stores the validated selection locally and the Mac
+terminal and intake worker read new revisions before their next request.
+Independent Powers tabs keep their own selection. Plan steps are formatted
+from text fields, with an explicit unavailable label for malformed steps.
+
+The running Powers terminal and intake worker must load the updated source
+before this behavior takes effect. Existing mirrored history remains intact.
+
+Direct Mac CLI tool calls also write short start and finish markers to the terminal mirror. The phone uses these markers for its live step bubble. Tool arguments are excluded.
