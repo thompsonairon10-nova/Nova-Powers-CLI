@@ -1,6 +1,6 @@
 param(
   [switch]$Elevated,
-  [string]$ModelUrl = 'http://127.0.0.1:17656/v1',
+  [string]$ModelUrl = 'http://127.0.0.1:17664/v1',
   [string]$NodeExe = 'C:\Program Files\nodejs\node.exe',
   [string]$Worker = 'C:\Users\Watson\NovaCLI\nova-sister-worker.mjs',
   [string]$LlamaExe = 'C:\Users\Watson\NovaCLI\local-runtime\llama-server.exe',
@@ -29,13 +29,13 @@ function Ensure-LocalModel {
   if (-not (Test-Path $LlamaExe) -or -not (Test-Path $LlamaModel)) { return }
 
   $running = @(Get-CimInstance Win32_Process | Where-Object {
-    $_.Name -eq 'llama-server.exe' -and $_.CommandLine -like '*17656*'
+    $_.Name -eq 'llama-server.exe' -and $_.CommandLine -like '*17664*'
   })
   if ($running.Count -eq 0) {
     Start-Process -FilePath $LlamaExe -ArgumentList @(
       '-m', "`"$LlamaModel`"",
       '--host', '127.0.0.1',
-      '--port', '17656',
+      '--port', '17664',
       '-c', '4096',
       '-ngl', '0'
     ) -WindowStyle Hidden | Out-Null

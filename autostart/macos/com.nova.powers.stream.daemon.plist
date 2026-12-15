@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Root (system) daemon template for the NovaLink stream server (:17655).
+     WARNING: do not install verbatim — injecting NOVA_STREAM_SECRET_HASH below
+     is mandatory (server fail-fast otherwise crash-loops under KeepAlive).
+     Also inject NOVA_STREAM_TOKEN from a 0600 file if /event is needed;
+     the server logs which vars are set (booleans only).
      Before installing: set NOVA_STREAM_SECRET_HASH below to the secretHash
      from ~/.nova-cli/pairing.json (sha256 of the link secret; the server
      refuses to start without a 64-hex hash). Install:
@@ -39,7 +43,7 @@
   <key>KeepAlive</key>
   <true/>
   <key>ThrottleInterval</key>
-  <integer>10</integer>
+  <integer>60</integer>
   <key>StandardOutPath</key>
   <string>/Users/aironthompson/.nova-cli/stream-daemon.log</string>
   <key>StandardErrorPath</key>

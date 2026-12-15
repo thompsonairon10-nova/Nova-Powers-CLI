@@ -17,7 +17,7 @@ const CLI_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const ROOTS = [CLI_ROOT, HOME_CLI];
 const INTAKE_NAME = 'stream-intake';
 const OUTBOX_NAME = 'stream-outbox';
-const LOCAL_MODEL_PORT = Number(process.env.NOVA_LOCAL_MODEL_PORT || 17656);
+const LOCAL_MODEL_PORT = Number(process.env.NOVA_LOCAL_MODEL_PORT || 17664); // 17656 is the external term-sync server; never collide
 const LOCAL_MODEL_URL = process.env.NOVA_LOCAL_MODEL_URL || `http://127.0.0.1:${LOCAL_MODEL_PORT}/v1`;
 const LOCAL_MODEL_SERVER = path.join(CLI_ROOT, 'local-runtime', 'llama-server.exe');
 const LOCAL_MODEL_FILE = path.join(CLI_ROOT, 'local-models', 'qwen3.5-2b-gguf--Qwen3.5-2B-Q4_K_M.gguf');
@@ -76,6 +76,59 @@ function writeResult(jobId, status, answer, steps, road) {
   const dst = path.join(ROOTS[0], OUTBOX_NAME, `${jobId}.result.json`);
   fs.writeFileSync(tmp, JSON.stringify(frame), 'utf8');
   fs.renameSync(tmp, dst);
+}
+
+function logExperienceLocal(rec) {
+  try {
+    const row = { ts: new Date().toISOString(), ...rec };
+    fs.appendFileSync(path.join(HOME_CLI, 'memory', 'experience.jsonl'), JSON.stringify(row) + '\n', 'utf8');
+  } catch {}
+}
+function stampNow() { return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19); }
+function archiveMove(src, dstDir) {
+  try { fs.mkdirSync(dstDir, { recursive: true }); fs.renameSync(src, path.join(dstDir, path.basename(src))); return true; }
+  catch { return false; }
+}
+// [ctrl] session-delete/session-clear (owner 2026-12-14): archive the
+// Mac-side record for one phone chat so it can never come back.
+function macSessionDelete(sessionId) {
+  const id = String(sessionId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+  if (!id) return 'No session id given — nothing deleted on the PC.';
+  const arch = path.join(HOME_CLI, 'account-archives', `session-delete-${stampNow()}`);
+  let n = 0;
+  for (const t of [path.join(HOME_CLI, 'memory', `session-${id}.json`), path.join(HOME_CLI, 'term-sessions', `${id}.log`)]) {
+    if (fs.existsSync(t) && archiveMove(t, arch)) n++;
+  }
+  // Owner law 2026-12-14: link ledger, pairing and connections are
+  // NEVER touched by session deletes.
+  return `PC session record archived (${n} file(s)) for ${id}.`;
+}
+// [ctrl] account-reset (owner 2026-12-14): logout + new account must
+// start Powers fresh. Episodic/session state is archived (recoverable,
+// invisible to the new account); standing facts, SOUL, skills, config
+// and vault are kept — they are the fresh-install baseline.
+function macAccountReset() {
+  const arch = path.join(HOME_CLI, 'account-archives', `reset-${stampNow()}`);
+  const memDir = path.join(HOME_CLI, 'memory');
+  const move = (src, sub) => { if (fs.existsSync(src)) archiveMove(src, path.join(arch, sub)); };
+  try {
+    for (const n of fs.readdirSync(memDir)) {
+      if (/^session-.*\.json$/.test(n) || ['current-session.json', 'last-session.json', 'phone-memory.json', 'experience.jsonl'].includes(n)) {
+        move(path.join(memDir, n), 'memory');
+      }
+    }
+  } catch {}
+  move(path.join(memDir, 'notes'), 'memory');
+  try { fs.mkdirSync(path.join(memDir, 'notes'), { recursive: true }); } catch {}
+  move(path.join(HOME_CLI, 'term-sessions'), 'root');
+  move(path.join(HOME_CLI, 'jobs'), 'root');
+  for (const r of ROOTS) {
+    move(path.join(r, OUTBOX_NAME), 'outbox');
+    move(path.join(r, INTAKE_NAME), 'intake');
+  }
+  // Owner law 2026-12-14: account reset archives session state only —
+  // the link ledger, pairing and connections are never touched.
+  return `Powers reset fresh for the new account: prior session state archived to ${arch}. Standing memory, SOUL and skills kept.`;
 }
 
 const activeJobs = new Set();
@@ -175,6 +228,24 @@ async function processJobFile(filePath, fileName) {
   steps.push(appendStep(jobId, 'start', 'Sister claimed this task on your PC and is working on it.'));
   console.log(`\nPhone › ${promptText}\n[Sister-Worker] Claimed ${jobId}.`);
 
+  // Deterministic control jobs from the phone UI (owner 2026-12-14):
+  // session delete/clear + account reset run here with no LLM
+  // round-trip, so a fresh account can never inherit old state.
+  if (promptText.startsWith('[ctrl]')) {
+    const parts = promptText.split(/\s+/);
+    const cmd = parts[1] || '';
+    let msg;
+    if (cmd === 'session-delete' || cmd === 'session-clear') msg = macSessionDelete(parts[2] || '');
+    else if (cmd === 'account-reset') msg = macAccountReset();
+    else msg = `Unknown control command: ${cmd}`;
+    steps.push(appendStep(jobId, 'done', msg));
+    writeResult(jobId, 'done', msg, steps, road);
+    console.log(`[ctrl] ${cmd} -> ${msg}`);
+    doneJobs.add(jobId);
+    activeJobs.delete(jobId);
+    return;
+  }
+
   try {
     // OpenRouter ONLY (owner order 2026-12-09): phone-origin work runs
     // on the configured OpenRouter model (cfg.ModelOR, Muse Ember) —
@@ -189,10 +260,12 @@ async function processJobFile(filePath, fileName) {
     });
     steps.push(appendStep(jobId, 'done', 'Sister finished the task.'));
     writeResult(jobId, 'done', finalAnswer, steps, road);
+    logExperienceLocal({ jobId, source: 'phone', task: promptText.slice(0, 240), outcome: 'verified', evidence: String(finalAnswer).slice(0, 400) });
     console.log(`Sister › ${finalAnswer}\n[Sister-Worker] Completed ${jobId}\n`);
   } catch (e) {
     steps.push(appendStep(jobId, 'failed', `Sister error: ${e.message}`));
     writeResult(jobId, 'error', `Hit an error on the PC: ${e.message}`, steps, road);
+    logExperienceLocal({ jobId, source: 'phone', task: promptText.slice(0, 240), outcome: 'failed', evidence: String(e.message || '').slice(0, 400) });
     console.error(`[Sister-Worker] Failed job ${jobId}:`, e.message);
   } finally {
     doneJobs.add(jobId);

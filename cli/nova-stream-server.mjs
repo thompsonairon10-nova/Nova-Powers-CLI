@@ -604,6 +604,23 @@ function isLoopbackAddress(address) {
   if (a.startsWith('::ffff:')) a = a.slice(7);
   return a === '::1' || a.startsWith('127.');
 }
+function safeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+// Style H term doors gate (fix-all 2026-12-14, P0-1): the proxy
+// supplies the :17656 term credential itself, so it must not be
+// reachable unauthenticated off-box. Loopback (Electron/Mac) and
+// the phone's own tunnel address (cryptokey identity, same
+// narrowing as the WS whois exemption) pass; anything else must
+// present the stream token.
+function styleHTermAuthorized(req) {
+  const remote = String(req.socket?.remoteAddress || '');
+  if (isLoopbackAddress(remote) || isTunnelPhoneAddress(remote)) return true;
+  return !!TOKEN && safeEqualStr(req.headers['x-nova-token'] || '', TOKEN);
+}
 // FIX3 (D3): Nova's own WireGuard tunnel subnet, 10.77.66.0/24
 // (the phone is .1, this PC's endpoint is .2). Lock (2), the
 // secret hash above, applies in full on every road.
@@ -1142,16 +1159,44 @@ function attachClient(socket, road) {
 // reconnect.
 setInterval(() => { try { scanStepFiles(); pushOutbox(false); } catch {} }, SCAN_MS);
 
+// Style H live Mac-terminal doors (addition 2026-12-14, owner go):
+// same listener/bind, WebSocket link + pairing unchanged (the /mcp
+// additive-door pattern). The :17656 term token is read server-side
+// from its existing file for the proxy below and is never returned.
+const STYLE_H_CANDIDATES = [
+  path.join(SELF_DIR, '..', 'nova-powers-ui', 'style-h.html'),
+  path.join(path.dirname(SELF_DIR), '..', 'Nova-Powers-CLI', 'nova-powers-ui', 'style-h.html'),
+];
+function readStyleHTermToken() {
+  const candidates = [
+    path.join(SELF_DIR, '..', '..', '.nova-cli', 'term-token.txt'),
+    path.join(SELF_DIR, '..', '.nova-cli', 'term-token.txt'),
+    path.join(SELF_DIR, '..', 'term-token.txt'),
+  ];
+  for (const root of ROOTS) candidates.push(path.join(root, '..', '.nova-cli', 'term-token.txt'));
+  for (const file of candidates) {
+    try { const t = fs.readFileSync(file, 'utf8').trim(); if (t) return t; } catch {}
+  }
+  return '';
+}
+function readStyleHPage() {
+  for (const file of STYLE_H_CANDIDATES) {
+    try { if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8'); } catch {}
+  }
+  return null;
+}
 const server = http.createServer((req, res) => {
+  try {
   const send = (code, obj) => { try { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); } catch {} };
-  if (req.url === '/health') {
+  const urlPathname = (() => { try { return new URL(req.url || '/', 'http://localhost').pathname; } catch { return req.url || ''; } })();
+  if (urlPathname === '/health') {
     const roads = [];
     for (const c of clients) roads.push(c.road);
     send(200, { ok: true, th: TOKEN_HASH, clients: clients.size, roads });
     return;
   }
-  if (req.method === 'POST' && req.url === '/event') {
-    if (!TOKEN || req.headers['x-nova-token'] !== TOKEN) { send(403, { ok: false, error: 'bad token' }); return; }
+  if (req.method === 'POST' && urlPathname === '/event') {
+    if (!TOKEN || !safeEqualStr(req.headers['x-nova-token'] || '', TOKEN)) { send(403, { ok: false, error: 'bad token' }); return; }
     let body = '';
     let tooBig = false;
     req.on('data', (c) => { if (tooBig) return; body += c; if (body.length > 65536) { tooBig = true; body = ''; } });
@@ -1171,7 +1216,7 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method === 'POST' && req.url === '/mcp') {
+  if (req.method === 'POST' && urlPathname === '/mcp') {
     // Additive MCP door on this same listener (owner 2026-12-14):
     // Antigravity's bridge reaches Nova-Powers tools through the
     // Nova link listener itself; proxied verbatim (incl. Bearer
@@ -1202,7 +1247,56 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  const styleHPath = urlPathname;
+  if (req.method === 'GET' && styleHPath === '/style-h.html') {
+    const page = readStyleHPage();
+    if (page === null) { send(404, { ok: false, error: 'style-h page not built' }); return; }
+    try { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(page); } catch {}
+    return;
+  }
+  if (req.method === 'GET' && styleHPath === '/api/term-state') {
+    if (!styleHTermAuthorized(req)) { send(403, { ok: false, error: 'term-state requires a local or token-authed client' }); return; }
+    resetIdle();
+    const u = (() => { try { return new URL(req.url || '/', 'http://localhost'); } catch { return { searchParams: new URLSearchParams() }; } })();
+    const since = encodeURIComponent(u.searchParams.get('since') || '0');
+    const sess = encodeURIComponent(u.searchParams.get('session') || 'powers');
+    (async () => {
+      try {
+        const up = await fetch(`http://127.0.0.1:17656/term/state?since=${since}&session=${sess}`, { headers: { 'x-nova-term-token': readStyleHTermToken() }, signal: AbortSignal.timeout(10000) });
+        const text = await up.text();
+        try { res.writeHead(up.status, { 'Content-Type': 'application/json' }); res.end(text); } catch {}
+      } catch (e) { send(502, { ok: false, error: 'term-sync unreachable: ' + String(e?.message || e).slice(0, 160) }); }
+    })();
+    return;
+  }
+  if (req.method === 'POST' && styleHPath === '/api/term-input') {
+    if (!styleHTermAuthorized(req)) { send(403, { ok: false, error: 'term-input requires a local or token-authed client' }); return; }
+    let body = '';
+    let tooBig = false;
+    req.on('data', (c) => { if (tooBig) return; body += c; if (body.length > 65536) { tooBig = true; body = ''; } });
+    req.on('end', async () => {
+      if (tooBig) { send(413, { ok: false, error: 'term-input too large' }); return; }
+      resetIdle();
+      let parsed = null;
+      try { parsed = JSON.parse(body || '{}'); } catch {}
+      const line = String(parsed?.line || '').trim();
+      const sess = String(parsed?.session || 'powers');
+      if (!line) { send(400, { ok: false, error: 'Empty line.' }); return; }
+      try {
+        const up = await fetch('http://127.0.0.1:17656/term/input', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-nova-term-token': readStyleHTermToken() },
+          body: JSON.stringify({ line: line.slice(0, 8000), session: sess }),
+          signal: AbortSignal.timeout(30000),
+        });
+        const text = await up.text();
+        try { res.writeHead(up.status, { 'Content-Type': 'application/json' }); res.end(text); } catch {}
+      } catch (e) { send(502, { ok: false, error: 'term-sync unreachable: ' + String(e?.message || e).slice(0, 160) }); }
+    });
+    return;
+  }
   send(404, { ok: false, error: 'not found' });
+  } catch (e) { try { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'internal: ' + String(e?.message || e).slice(0, 120) })); } catch {} }
 });
 
 server.on('upgrade', (req, socket, head) => {
@@ -1223,7 +1317,7 @@ server.on('upgrade', (req, socket, head) => {
     const q = new URL(req.url || '', 'http://localhost').searchParams.get('h');
     if (q) candidates.push(String(q).toLowerCase());
   } catch {}
-  if (!key || !SECRET_HASH || !candidates.includes(SECRET_HASH)) {
+  if (!key || !SECRET_HASH || !candidates.some((c) => safeEqualStr(c, SECRET_HASH))) {
     try { socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); socket.destroy(); } catch {}
     return;
   }
@@ -1268,11 +1362,14 @@ function completeUpgrade(req, socket, head, key, protoUsed) {
 }
 
 server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') { console.error('nova-stream-server: port ' + PORT + ' already owned by a healthy instance; exiting without disturbing it.'); process.exit(0); }
   console.error('nova-stream-server failed:', err.message);
   process.exit(1);
 });
+process.on('uncaughtException', (e) => { console.error('nova-stream-server uncaughtException:', String(e?.message || e).slice(0, 240)); process.exit(1); });
+process.on('unhandledRejection', (e) => { console.error('nova-stream-server unhandledRejection:', String(e?.message || e).slice(0, 240)); });
 ensureDirs();
 baselineStepFiles();
 statusSinceISO = nowISO();
 writeStatus(false, '');
-server.listen(PORT, '0.0.0.0', () => { resetIdle(); console.log('nova-stream-server on ' + PORT); });
+server.listen(PORT, '0.0.0.0', () => { resetIdle(); console.log('nova-stream-server on ' + PORT + ' (NOVA_STREAM_TOKEN=' + (TOKEN ? 'set' : 'unset') + ', NOVA_STREAM_SECRET_HASH=set)'); });
