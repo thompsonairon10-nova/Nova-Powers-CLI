@@ -45,3 +45,6 @@ Run in order, first failing layer is the problem:
 - `networkQuality` takes ~25s; grep its SUMMARY block.
 - Long inline commands get truncated — write scripts to file first.
 - memory remember with bare `text` can store empty — always verify with recall and re-store if value comes back "".
+
+## Owner rule (2026-12-16)
+- NEVER change/re-pair/reconnect any pairing or connection setting (ADB wireless, Tailscale, phone link, MCP, tunnels) without asking the owner first AND showing a plan first (what changes, why, rollback). Status checks and reads are always fine; only settings changes are gated.
