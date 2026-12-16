@@ -2861,6 +2861,7 @@ async function runSisterRequestInner(input, opts = {}) {
   let refusalRetries = 0;
   let intentRetries = 0;
   let verifyRetries = 0;
+  let blockerResumeRetries = 0;
   let lastMutatingAction = 0;
   let lastVerifiedAction = 0;
   let truncationRetried = false;
@@ -2952,6 +2953,15 @@ async function runSisterRequestInner(input, opts = {}) {
     // No plan mode (owner order): proposed actions always run.
     if (actionMatches.length === 0) {
       if (!reply) throw new Error('Model returned an empty response.');
+      // A recoverable wall after work has started resumes in this job.
+      // Keep approval holds and the recovery tracker's terminal blocker intact.
+      if (allowTools && actionsRun > 0 && !recoveryBlocker && blockerResumeRetries < 2
+          && isRefusalReply(reply) && !/needsApproval|approval required|permission denied|owner approval/i.test(reply)) {
+        blockerResumeRetries++;
+        conversation.push({ role: 'assistant', content: reply });
+        conversation.push({ role: 'system', content: 'Resume the same job now. Inspect the failed tool result, choose a materially different permitted method, and call a real tool. Discover an existing skill or create a small local helper only if needed; verify its result on this task. Do not repeat the failed call or claim completion without evidence. Respect approval and protected-path gates.' });
+        continue;
+      }
       // Refusal/deflection guard (owner order: never say no): any
       // refusal-shaped reply with nothing run yet bounces her back
       // IN THE SAME TURN (up to 3x) to emit a real tool call.

@@ -581,3 +581,7 @@ on; read-only tokens remain read-only. Existing pairing data was unchanged.
 ## Evidence before completion
 
 The Powers task loop tracks the last mutating action. After changing files or state, use an explicit verification tool (`verify`, `verify_syntax`, `compile_all`, a file read, or a status/diff read) and inspect its successful result before claiming completion. A generic `run_command` no longer counts merely because its command text contains words such as “check”; the agent can still use it for work, then verify through the explicit tool path. Standard 10 is loaded at startup for every task.
+
+## Recovery after a wall
+
+When a Powers task has already used tools and then produces a recoverable blocker response, the agent loop now resumes the same job for up to two additional model rounds. It asks for a materially different permitted tool route and verification on the real task. Approval holds, permission errors, and the recovery tracker's terminal blocker still end at their existing gates; the loop does not retry a forbidden action. This change takes effect when the Powers CLI process reloads the updated source.
