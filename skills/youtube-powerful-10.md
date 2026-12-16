@@ -6,6 +6,7 @@ Owner order 2026-12-16: Apply these as standing operating rules for every job fr
 ## Scope and precedence
 
 Apply these as owner preferences within higher-priority instructions, applicable safety and privacy rules, and actual tool and permission boundaries. For ordinary workflow or operational blocks, take a bypass only after the owner explicitly approves that exact action and it remains otherwise permitted. For code-enforced security gates, do not route around the gate: use its implemented approval flow or change it deliberately, verify the change, and pass the required check. Finish safe preparation and continue independent authorized work. "Never-No" means keep seeking permitted alternatives and explain concrete blockers; it does not authorize prohibited actions. Keep verification, learning capture, and workaround-building proportionate to the task, and never claim unverified results.
+Machine-readable Graphify registry: `power10-standards.mjs` exposes P10_01 through P10_10 and the Four Selves.
 
 ## MANDATORY — The Ten Standards (owner order 2026-12-16, clarified)
 
