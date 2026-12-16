@@ -66,8 +66,8 @@ provider/model selection only.
 ### God mode (always on, no toggle)
 
 God mode is simply how she runs — there is no env var, config switch or
-UI toggle for it. In the real runtime paths it bypasses the MCP
-`approved:true` gate (full-token callers) and the dangerous-git block, and
+UI toggle for it. In the real runtime paths it leaves the MCP
+`approved:true` gate in force for full-token callers and bypasses the dangerous-git block, and
 shows as `GOD_MODE=on` in `--status` / `godMode:true` in MCP status. It
 does **not** bypass the signing-key transfer block, secret redaction, or
 the read-only MCP token's read-only limit — those fences stay in every mode.
@@ -224,6 +224,13 @@ Git/GitHub/memory/engines (approval when mutating): `git`, `github`, `memory`, `
 
 Build/fix/advanced (approval): `verify_syntax`, `surgical_edit`, `self_heal`,
 `adversarial_swarm`, `evolve_tool`
+
+The MCP `verify` response is compact evidence for the phone: verdict, exit code,
+timeout/cancel state, duration, working directory, log path, up to eight diagnostic
+locations, and a bounded output tail. Large output is truncated while preserving
+the useful ending; `nova-verification-evidence.mjs` owns this formatting and its
+regression tests are in `tests/verification-evidence.test.mjs`. After changing the
+MCP source, restart the MCP service before relying on the live phone handoff.
 
 Media/docs (approval): `generate_image`, `build_video`, `generate_document`,
 `harvest_to_skill`, `sync_all_to_nova` (policy-blocked for secrets by design)
@@ -511,3 +518,58 @@ See [vc324 verification and recovery notes](BUILD-VERIFICATION.md) for passed ch
 
 
 [Mobile ADB recovery](MOBILE-ADB-RECOVERY.md) — verified mobile-data connection and recovery precautions.
+
+
+## Phone and Mac control
+
+See [Phone and Mac routing](PHONE-MAC-ROUTING.md) for ADB selection, accessibility shutdown and verification.
+
+## Shared Powers Terminal model
+
+The main Powers tab and additional Powers tabs use the shared Mac Powers model
+selection. Choosing an OpenRouter model or Mac local model in a phone Powers
+tab saves that selection on the Mac. Following Powers sessions read it before
+their next request. Nova's main chat model and shell tabs remain separate.
+
+The Mac terminal sync service and any previously started Powers tab processes
+must load the updated code before this behavior applies. A saved selection
+does not verify access to the model provider.
+
+## Recovery and temporary previews
+
+Powers can check standalone JavaScript in a temporary workspace using
+`sandbox_test`. On macOS, a supplied functional test runs under the OS
+sandbox with network access denied and file writes restricted to the temporary
+directory. `self_heal preview` checks a proposed module edit without changing
+the live file. An approved repair runs the preview first and keeps a rollback
+snapshot. A syntax-only pass does not establish functional correctness.
+
+Nova's phone `sandbox_test` stages text in app cache and checks read-back,
+optional JSON parsing and required strings. It does not execute code. Use the
+authorized Linux or source workshop tools for functional tests. Nova allows
+three recovery pivots per turn. Genuine failures are reported in plain language
+and detailed evidence remains in the journal. Existing approval gates remain.
+
+## Search in the phone Powers terminal
+
+The Commands picker uses a phone asset generated from Powers' canonical CLI
+shortcut and tool catalog. Search matches command names and descriptions.
+Choosing a command places it in the terminal input. The Model picker loads the
+available OpenRouter model ids from the paired Mac and filters them as you
+type, including a single letter. Search results are case-insensitive.
+
+Regenerate the command asset before a phone build with
+`node tools/export-terminal-catalog.mjs <nova-phone-assets> <combine-phone-assets>`
+from either the Powers CLI or Combine repo.
+
+The phone APK is compiled in the Nova build pipeline. Its Kotlin 2.4.21 build
+uses D8/R8 9.1.57 so the optimizer can handle the emitted Kotlin metadata.
+
+## December 16 source audit
+
+The runtime imports `nova-adb-path.mjs`, `nova-sandbox.mjs`, and
+`nova-tool-catalog.mjs`. These source files must travel with their callers.
+The Mac tool PATH includes the owner's local bins so installed Codex and
+`rg` remain discoverable from noninteractive launches. Full-token MCP calls
+still require `approved:true` for consequential tools even when God Mode is
+on; read-only tokens remain read-only. Existing pairing data was unchanged.

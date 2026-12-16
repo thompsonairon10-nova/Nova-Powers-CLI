@@ -2,9 +2,9 @@
 
 ## Computer preview
 
-On the phone open Settings, Connection, then View / control computer. The existing paired computer display opens in the browser. Choose Take over to pause Powers' computer adapter and enable touch clicks, typing, scrolling and the key buttons. Return to Powers releases control. Renew control extends the 15-minute input lease. Stopping viewing leaves takeover in place until Return to Powers.
+On the phone open Settings, Connection, then View computer screen. The existing paired computer display opens in the browser. Choose Take over to pause Powers' computer adapter and enable touch clicks, typing, scrolling and the key buttons. Return to Powers releases control. Renew control extends the 15-minute input lease. Stopping viewing leaves takeover in place until Return to Powers.
 
-The viewer uses the existing authenticated PC link. No pairing changes are required. Powers must be running the updated source for the controls to appear. On macOS the computer owner must grant Screen Recording and Accessibility permission in System Settings when macOS requests it. Protected prompts and credentials should be handled directly on the computer. The adapter gate does not suspend arbitrary external programs or shell processes already running.
+The viewer uses the existing authenticated PC link, Tailscale-first (NovaLink owns the pairing). Any paired host the PC display service answers on works — a VNC/RDP host paired from its own door is not rejected for not being Tailscale. No pairing changes are required. Powers must be running the updated source for the controls to appear. On macOS the computer owner must grant Screen Recording and Accessibility permission in System Settings when macOS requests it. Protected prompts and credentials should be handled directly on the computer. The adapter gate does not suspend arbitrary external programs or shell processes already running.
 
 ## Phone screen on the computer
 
