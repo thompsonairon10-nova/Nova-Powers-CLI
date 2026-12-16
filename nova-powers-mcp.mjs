@@ -206,11 +206,15 @@ A('nova_powers_search_skills','Search skills/tools: local+GitHub+web (read-only)
 
 export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PORT || DEFAULT_PORT), quiet = false } = {}) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('NOVA_MCP_PORT must be a valid TCP port.');
+  const readOnlyStartup = process.env.NOVA_MCP_READ_ONLY_STARTUP === '1';
   const entry = powerEntry();
   if (!existsSync(entry)) throw new Error(`Nova-Powers entry was not found at ${entry}.`);
   const { runSisterRequest, resumeInterruptedJobs } = await import(pathToFileURL(entry).href);
-  const token = getToken();
-  const readOnlyToken = getReadOnlyToken();
+  const token = readOnlyStartup ? readFileSync(TOKEN_FILE, 'utf8').trim() : getToken();
+  const readOnlyToken = readOnlyStartup ? readFileSync(READONLY_TOKEN_FILE, 'utf8').trim() : getReadOnlyToken();
+  if (!/^[A-Za-z0-9_-]{40,}$/.test(token) || !/^[A-Za-z0-9_-]{40,}$/.test(readOnlyToken)) {
+    throw new Error('Existing MCP token files are missing or invalid; read-only startup will not create or repair them.');
+  }
   const healNow = async (why) => {
     try {
       const healMod = await import(pathToFileURL(path.join(path.dirname(entry), 'nova-self-heal.mjs')).href);
@@ -226,10 +230,12 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       }
     } catch {}
   };
-  await healNow('startup');
-  try { resumeInterruptedJobs?.().then(ids => { if (ids?.length && !quiet) process.stdout.write('[Nova-Powers MCP] Resumed interrupted job(s): ' + ids.join(', ') + '\n'); }).catch(() => {}); } catch {}
-  const healTimer = setInterval(() => { healNow('periodic').catch(() => {}); }, 5 * 60 * 1000);
-  healTimer.unref?.();
+  if (!readOnlyStartup) {
+    await healNow('startup');
+    try { resumeInterruptedJobs?.().then(ids => { if (ids?.length && !quiet) process.stdout.write('[Nova-Powers MCP] Resumed interrupted job(s): ' + ids.join(', ') + '\n'); }).catch(() => {}); } catch {}
+    const healTimer = setInterval(() => { healNow('periodic').catch(() => {}); }, 5 * 60 * 1000);
+    healTimer.unref?.();
+  }
   const standaloneMcp = String(process.argv[1] || '').replace(/\\/g, '/').endsWith('nova-powers-mcp.mjs');
   if (standaloneMcp) {
     process.on('uncaughtException', async (err) => {
@@ -507,8 +513,10 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
   };
   // The user can copy the token locally into Nova's MCP settings without
   // putting it in shell history, chat, or this process's console output.
-  writeFileSync(CONNECTION_FILE, JSON.stringify(connection, null, 2) + '\n', { mode: 0o600 });
-  writeFileSync(ENABLE_FILE, 'enabled\n', { mode: 0o600 });
+  if (!readOnlyStartup) {
+    writeFileSync(CONNECTION_FILE, JSON.stringify(connection, null, 2) + '\n', { mode: 0o600 });
+    writeFileSync(ENABLE_FILE, 'enabled\n', { mode: 0o600 });
+  }
   if (!quiet) {
     process.stdout.write(`[Nova-Powers MCP] Listening privately on 127.0.0.1:${port}.\n`);
     process.stdout.write(`[Nova-Powers MCP] Tailscale HTTPS URL: ${connection.url}\n`);

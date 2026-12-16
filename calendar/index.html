@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nova Calendar</title>
+<style>
+:root{--bg:#0b0b0f;--surface:#17171f;--surface2:#1d1d27;--border:#ffffff14;--text:#f5f5f7;--muted:#a7a7b3;--primary:#7c5cff;--primary2:#9d8cff;--green:#34d399;--amber:#fbbf24;--red:#f87171;--blue:#60a5fa;--radius:16px}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:linear-gradient(180deg,#120d2a,#0b0b0f 55%);color:var(--text)}
+a{color:inherit}button{font:inherit}
+.app{max-width:1160px;margin:auto;padding:24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.brand{display:flex;align-items:center;gap:12px}.mark{width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,var(--primary),var(--primary2));display:grid;place-items:center;font-weight:900;font-size:22px;box-shadow:0 12px 32px #7c5cff55}
+h1{font-size:28px;letter-spacing:-.03em;margin:0} .sub{color:var(--muted);font-size:13px;margin-top:4px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1px solid var(--border);background:#26262f;color:var(--text);min-height:48px;padding:0 16px;border-radius:12px;font-weight:700;cursor:pointer;transition:.2s}.btn:hover{transform:translateY(-1px);border-color:#ffffff33}.btn.primary{background:var(--primary);border-color:var(--primary)}.btn.icon{width:48px;padding:0;font-size:22px}
+.layout{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:24px;padding:16px;box-shadow:0 16px 40px #0007}
+.card h2{font-size:18px;margin:4px 0 16px}
+.mini{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.mini div{font-size:11px;text-align:center;color:var(--muted);padding:6px 0;text-transform:uppercase;font-weight:800}.mini button{border:0;background:transparent;color:var(--text);height:36px;border-radius:50%;cursor:pointer}.mini button.today{background:var(--primary);font-weight:900}.mini button.has:after{content:"";display:block;width:5px;height:5px;background:var(--primary2);border-radius:50%;margin:2px auto 0}
+.legend{display:grid;gap:8px;margin-top:16px}.legend span{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px}.dot{width:10px;height:10px;border-radius:50%}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.month{font-size:24px;font-weight:800;letter-spacing:-.02em}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:20px;overflow:hidden}
+.day{background:#101017;min-height:112px;padding:10px;cursor:pointer;transition:.15s}.day:hover{background:#1a1a26}.day.other{opacity:.38}.day.today{background:#1c1838;box-shadow:inset 0 0 0 2px var(--primary)}
+.date{font-weight:800;font-size:14px;margin-bottom:8px}.event{font-size:12px;line-height:1.25;padding:5px 7px;border-radius:8px;margin:4px 0;background:#7c5cff33;border-left:3px solid var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.event.work{border-color:var(--blue)}.event.personal{border-color:var(--green)}.event.family{border-color:var(--amber)}.event.health{border-color:var(--red)}
+.list{display:grid;gap:8px;margin-top:16px}.item{display:flex;justify-content:space-between;gap:12px;background:var(--surface2);border:1px solid var(--border);border-radius:16px;padding:14px}.item b{display:block}.item small{color:var(--muted)}
+.modal{display:none;position:fixed;inset:0;background:#000a;place-items:center;padding:16px;z-index:10}.modal.open{display:grid}.sheet{background:#1d1d27;border:1px solid #ffffff22;width:min(480px,100%);border-radius:24px;padding:24px;box-shadow:0 24px 80px #000}
+.sheet h3{margin:0 0 16px;font-size:22px}.field{margin-bottom:12px}.field label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:800;margin-bottom:6px}.field input,.field select{width:100%;min-height:48px;border-radius:12px;border:1px solid #444;background:#111;color:#fff;padding:0 12px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:#26262f;border:1px solid #ffffff33;padding:12px 18px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s}.toast.show{opacity:1;transform:translateX(-50%)}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.day{min-height:84px;padding:6px}.date{font-size:12px}.event{font-size:10px;padding:3px 4px}.app{padding:16px}.brand h1{font-size:24px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body><main class="app">
+<header><div class="brand"><div class="mark">◷</div><div><h1>Nova Calendar</h1><div class="sub">Professional schedule · saved privately in this browser</div></div></div><div class="controls"><button class="btn" onclick="goToday()">Today</button><button class="btn icon" onclick="changeMonth(-1)" aria-label="Previous month">‹</button><button class="btn icon" onclick="changeMonth(1)" aria-label="Next month">›</button><button class="btn primary" onclick="openModal()">+ New event</button></div></header>
+<div class="layout"><aside class="card"><h2 id="miniTitle"></h2><div class="mini" id="mini"></div><div class="legend"><span><i class="dot" style="background:#7c5cff"></i>General</span><span><i class="dot" style="background:#60a5fa"></i>Work</span><span><i class="dot" style="background:#34d399"></i>Personal</span><span><i class="dot" style="background:#fbbf24"></i>Family</span><span><i class="dot" style="background:#f87171"></i>Health</span></div></aside>
+<section class="card"><div class="toolbar"><div class="month" id="monthTitle"></div><div id="count" style="color:var(--muted);font-size:13px"></div></div><div class="grid" id="grid"></div><div class="list" id="upcoming"></div></section></div>
+</main>
+<div class="modal" id="modal"><form class="sheet" id="form"><h3>New event</h3><div class="field"><label>Title</label><input id="title" required placeholder="Team planning"></div><div class="field"><label>Date</label><input id="date" type="date" required></div><div class="field"><label>Time</label><input id="time" type="time" value="09:00"></div><div class="field"><label>Category</label><select id="category"><option>general</option><option>work</option><option>personal</option><option>family</option><option>health</option></select></div><div class="actions"><button class="btn primary" type="submit">Save event</button><button class="btn" type="button" onclick="closeModal()">Cancel</button></div></form></div>
+<div class="toast" id="toast">Event saved ✓</div>
+<script>
+const $=id=>document.getElementById(id), key='nova-calendar-events-v1';
+let cursor=new Date(); cursor.setDate(1);
+let events=JSON.parse(localStorage.getItem(key)||'[]');
+const ymd=d=>{const z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`};
+const today=ymd(new Date());
+function save(){localStorage.setItem(key,JSON.stringify(events))}
+function changeMonth(n){cursor.setMonth(cursor.getMonth()+n);render()}
+function goToday(){cursor=new Date();cursor.setDate(1);render()}
+function openModal(){$('date').value=ymd(cursor);$('modal').classList.add('open');$('title').focus()}
+function closeModal(){$('modal').classList.remove('open')}
+function toast(){const t=$('toast');t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
+function render(){
+ const y=cursor.getFullYear(),m=cursor.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay());
+ $('monthTitle').textContent=first.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+ $('miniTitle').textContent=$('monthTitle').textContent;
+ const byDay={}; events.forEach(e=>{(byDay[e.date]??=[]).push(e)});
+ $('count').textContent=`${events.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`)).length} events this month`;
+ let html=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div style="background:#17171f;padding:10px;text-align:center;font-size:12px;font-weight:800;color:var(--muted)">${x}</div>`).join('');
+ for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const ds=ymd(d);const list=byDay[ds]||[];
+  html+=`<div class="day ${d.getMonth()!==m?'other':''} ${ds===today?'today':''}" onclick="openModal('${ds}')"><div class="date">${d.getDate()}</div>${list.slice(0,3).map(e=>`<div class="event ${e.category}">${e.time} ${e.title}</div>`).join('')}${list.length>3?`<small style="color:var(--muted)">+${list.length-3} more</small>`:''}</div>`}
+ $('grid').innerHTML=html;
+ let mini=['S','M','T','W','T','F','S'].map(x=>`<div>${x}</div>`).join('');const mf=new Date(y,m,1),ms=new Date(y,m,1-mf.getDay());
+ for(let i=0;i<42;i++){const d=new Date(ms);d.setDate(ms.getDate()+i);const ds=ymd(d);mini+=`<button class="${ds===today?'today':''} ${byDay[ds]?'has':''}" onclick="jump('${ds}')">${d.getDate()}</button>`}
+ $('mini').innerHTML=mini;
+ const upcoming=events.filter(e=>e.date>=today).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,5);
+ $('upcoming').innerHTML=upcoming.length?`<h2 style="margin:8px 0 4px">Upcoming</h2>`+upcoming.map(e=>`<div class="item"><div><b>${e.title}</b><small>${e.date} · ${e.time} · ${e.category}</small></div><button class="btn" onclick="removeEvent('${e.id}')">Delete</button></div>`).join(''):'<p style="color:var(--muted)">No upcoming events yet. Add your first one.</p>';
+}
+function jump(ds){cursor=new Date(ds+'T12:00:00');render()}
+function openModal(date){$('date').value=date||ymd(cursor);$('modal').classList.add('open');$('title').focus()}
+function removeEvent(id){events=events.filter(e=>e.id!==id);save();render();toast()}
+$('form').addEventListener('submit',e=>{e.preventDefault();events.push({id:Date.now().toString(),title:$('title').value.trim(),date:$('date').value,time:$('time').value||'09:00',category:$('category').value});save();$('form').reset();closeModal();render();toast()});
+render();
+</script></body></html>

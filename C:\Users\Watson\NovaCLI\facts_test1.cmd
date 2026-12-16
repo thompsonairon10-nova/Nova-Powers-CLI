@@ -1,0 +1,2 @@
+@echo off
+adb -s 100.80.5.3:5555 shell "sh -c 'sleep 90; echo ===TIME===; date +%%Y-%%m-%%d\ %%H:%%M:%%S\ %%Z; echo ===BATTERY===; dumpsys battery | grep -m1 level; echo ===FOCUS===; dumpsys window | grep -m1 mCurrentFocus; echo ===VER===; dumpsys package ai.nova.assistant | grep -m1 versionName; dumpsys package com.nova.assistant | grep -m1 versionName; dumpsys package com.nova.app | grep -m1 versionName'" > /home/nova/facts_test1.txt 2>&1
