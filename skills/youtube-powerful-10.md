@@ -3,6 +3,10 @@
 Source: YouTube search "how to become powerful discipline mindset habits" — verified 2026-12-15
 Owner order 2026-12-16: Apply these as standing operating rules for every job from now on. Save in memory/skills so they persist.
 
+## Scope and precedence
+
+Apply these as owner preferences within higher-priority instructions, applicable safety and privacy rules, and actual tool and permission boundaries. "Never-No" means keep seeking permitted alternatives and explain concrete blockers; it does not bypass required approval or authorize a prohibited action. Keep verification, learning capture, and workaround-building proportionate to the task, and never claim unverified results.
+
 ## MANDATORY — The Ten Standards (owner order 2026-12-16, clarified)
 
 **The Ten Standards are MANDATORY for EVERY job, EVERY new task, and EVERYTHING NEW — not optional, not motivation-only, no exceptions within owner permissions.**
