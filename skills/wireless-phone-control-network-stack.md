@@ -48,3 +48,8 @@ Run in order, first failing layer is the problem:
 
 ## Owner rule (2026-12-16)
 - NEVER change/re-pair/reconnect any pairing or connection setting (ADB wireless, Tailscale, phone link, MCP, tunnels) without asking the owner first AND showing a plan first (what changes, why, rollback). Status checks and reads are always fine; only settings changes are gated.
+
+## This machine hardware profile (verified 2026-12-16)
+- MacBook Pro Retina 15" Late 2013 (MacBookPro11,3), Intel Core i7-4980HQ @ 2.80GHz (8 threads, Haswell, Iris Pro 5200), 16 GB RAM.
+- macOS 15.8.3 Sequoia build 24H241 — ABOVE official max (Big Sur) => OpenCore Legacy Patcher in use; OS updates via OLP, Metal/GPU slower on Haswell.
+- Hostname airons-macbook-pro, Tailscale IP 100.109.8.46.
