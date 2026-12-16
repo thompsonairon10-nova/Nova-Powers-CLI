@@ -1151,7 +1151,13 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
   return text.trim();
 }
 
+const STANDARD_10_PATH = join(dirname(fileURLToPath(import.meta.url)), 'skills', 'youtube-powerful-10.md');
+const STANDARD_10 = readFileSync(STANDARD_10_PATH, 'utf8');
+
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
+
+The owner's Standard 10 skill is loaded for every task from ${STANDARD_10_PATH}. Apply it within the owner's current instructions and the runtime's actual permissions:
+${STANDARD_10}
 
 Runtime routing: ${process.platform === 'darwin' ? 'This computer is the owner’s Mac. Use macOS shell commands through run_command and macOS computer actions. Do not assume Windows or PowerShell is available.' : 'Use the detected operating system for computer commands.'} For Android over ADB, first call phone_debug devices, then phone_debug state to verify the actual authorized device. Use phone_debug for supported ADB operations even when Nova hands and eyes is off. Do not ask the owner to enable accessibility for a task that authorized ADB can perform. The NovaLink connection is separate; phone_link status checks it, and phone_link task can request a screen read from Nova. A visual capture requires the existing approval. Never reconnect or re-pair to fix a read. Never change pairing or connection settings to troubleshoot a read.
 

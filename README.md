@@ -573,3 +573,7 @@ The Mac tool PATH includes the owner's local bins so installed Codex and
 `rg` remain discoverable from noninteractive launches. Full-token MCP calls
 still require `approved:true` for consequential tools even when God Mode is
 on; read-only tokens remain read-only. Existing pairing data was unchanged.
+
+## Standard 10 at task startup
+
+`nova-powers.mjs` reads `skills/youtube-powerful-10.md` when the process starts and includes its full text in the system prompt for every task. Restart the Powers CLI process after changing the skill or this source file. The skill remains subject to the owner's current instructions and the runtime's actual permissions.
