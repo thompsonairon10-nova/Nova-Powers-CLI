@@ -219,6 +219,11 @@ Browser/computer/apps (approval): `open_browser`, `browser`, `computer`, `app_fo
 
 Phone/device (approval): `adb_action`, `phone_debug`, `phone_link`, `phone_workshop`, `droid_phone`
 
+ADB tool results keep full bounded, secret-scrubbed diagnostics in the local
+Powers action journal (`~/.nova-cli/journal/`). Nova receives a compact
+success/failure summary and journal timestamp; use `memory` → `journal` to
+inspect the saved `phone-debug` entry when the details are needed.
+
 Git/GitHub/memory/engines (approval when mutating): `git`, `github`, `memory`, `engine`,
 `clone`, `learn`, `plan`, `delegate`
 
