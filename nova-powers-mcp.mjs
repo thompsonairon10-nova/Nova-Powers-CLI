@@ -35,27 +35,31 @@ export async function wirelessStatus(addresses, adbRunner = readAdbStatus) {
     if (ip) local.add(ip);
   }
   if (!local.size) return false;
-  const devices = await adbRunner(['devices']);
-  const names = new Set();
-  for (const line of String(devices || '').split(/\r?\n/)) {
-    const row = line.trim();
-    if (!row || row.startsWith('List of devices')) continue;
-    const parts = row.split(/\s+/);
-    const state = parts.pop();
-    if (state !== 'device') continue;
-    const serial = parts.join(' ').trim();
-    if (local.has(endpointHost(serial))) return true;
-    const mdns = mdnsSerialName(serial);
-    if (mdns) names.add(mdns);
+  try {
+    const devices = await adbRunner(['devices']);
+    const names = new Set();
+    for (const line of String(devices || '').split(/\r?\n/)) {
+      const row = line.trim();
+      if (!row || row.startsWith('List of devices')) continue;
+      const parts = row.split(/\s+/);
+      const state = parts.pop();
+      if (state !== 'device') continue;
+      const serial = parts.join(' ').trim();
+      if (local.has(endpointHost(serial))) return true;
+      const mdns = mdnsSerialName(serial);
+      if (mdns) names.add(mdns);
+    }
+    if (!names.size) return false;
+    const services = await adbRunner(['mdns', 'services']);
+    return String(services || '').split(/\r?\n/).some(line => {
+      const m = line.trim().match(/^(.*?)\s+(_adb-tls-connect\._tcp\.?)\s+(\S+)$/);
+      if (!m) return false;
+      const name = m[1].replace(/\s*\(\d+\)$/, '').trim();
+      return names.has(name) && local.has(endpointHost(m[3]));
+    });
+  } catch {
+    return false;
   }
-  if (!names.size) return false;
-  const services = await adbRunner(['mdns', 'services']);
-  return String(services || '').split(/\r?\n/).some(line => {
-    const m = line.trim().match(/^(.*?)\s+(_adb-tls-connect\._tcp\.?)\s+(\S+)$/);
-    if (!m) return false;
-    const name = m[1].replace(/\s*\(\d+\)$/, '').trim();
-    return names.has(name) && local.has(endpointHost(m[3]));
-  });
 }
 
 import http from 'node:http';
