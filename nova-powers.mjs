@@ -1128,6 +1128,7 @@ export async function callLLM(messages, maxTokens = 1200, { localOnly = false, m
 const STANDARD_10_PATH = join(dirname(fileURLToPath(import.meta.url)), 'skills', 'youtube-powerful-10.md');
 const STANDARD_10 = readFileSync(STANDARD_10_PATH, 'utf8');
 
+import { superpowersPrompt } from './nova-superpowers.mjs';
 const SYSTEM_PROMPT = `You are Sister, running locally with Nova's own tools and skill files.
 
 The owner's Standard 10 skill is loaded for every task from ${STANDARD_10_PATH}. Apply it within the owner's current instructions and the runtime's actual permissions:
@@ -2823,6 +2824,7 @@ async function runSisterRequestInner(input, opts = {}) {
   try { if (conversation[0]?.role === 'system') conversation[0].content += preferenceBlock(); } catch {}
   onConversation(conversation);
   conversation.push({ role: 'user', content: input });
+  const workflow = superpowersPrompt(input);
   try { SisterMind.ensureSession?.('nova-powers'); } catch {}
   try {
     if (conversation[0]?.role === 'system' && !String(conversation[0].content || '').includes('[Memory brief')) {
@@ -2899,21 +2901,24 @@ async function runSisterRequestInner(input, opts = {}) {
     // model emits structured tool_calls; we execute them directly.
     // Any failure (provider rejects tools, local model) falls back
     // to the text ```action protocol below.
+    const turnMessages = workflow
+      ? [{ ...conversation[0], content: conversation[0].content + workflow }, ...conversation.slice(1)]
+      : conversation;
     let reply; let nativeCalls = [];
     if (allowTools && !localMode) {
       try {
         const _provider = { localOnly: false, modelOverride: orModel, level: policy().effort, signal, onToken: opts.onToken };
-        const _trimmed = await fitContext(conversation, _provider, policy().contextTokens);
+        const _trimmed = await fitContext(turnMessages, _provider, policy().contextTokens);
         throwIfAborted();
         const _r = await callLLM(_trimmed, policy().outputTokens, { ..._provider, tools: TOOL_DEFS });
         reply = _r.text;
         nativeCalls = Array.isArray(_r.toolCalls) ? _r.toolCalls : [];
       } catch (e) {
         if (signal?.aborted) throw e;
-        reply = await requestLLM(conversation, 4000);
+        reply = await requestLLM(turnMessages, 4000);
       }
     } else {
-      reply = await requestLLM(conversation, 4000);
+      reply = await requestLLM(turnMessages, 4000);
     }
     // Accept both ```action and ```json tool blocks (small local models often emit the latter).
     const actionMatches = [...reply.matchAll(/```(?:action|json)\s*([\s\S]*?)\s*```/g)]
