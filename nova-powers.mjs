@@ -11,7 +11,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  * NOVA-POWERS · SISTER'S LOCAL TOOL SUITE
  */
 import { createInterface } from 'node:readline';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync, appendFileSync, statSync,} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir, freemem, totalmem, loadavg, availableParallelism } from 'node:os';
@@ -277,7 +277,7 @@ export function printNovaPowersBoot() {
   const cols = termCols();
   const hash = gitShortHash();
   const versionLine = `Nova Powers · PC terminal · stable · local${hash ? ' ' + hash : ''}`;
-  const hint = 'Commands: /models /model <id> /openrouter /local /status /save /busy /queue | skills | phone status | debug state | pc ps | browser open <url> | app create <name> | /gemini start|stop|status | /rag <query> | /route <task> | /learn | /antigravity | /opencode | /hermes | /help | exit';
+  const hint = 'Commands: /commands [search] /models /model <id> /openrouter /local /status /save /busy /queue | skills | phone status | debug state | pc ps | browser open <url> | app create <name> | /gemini start|stop|status | /rag <query> | /route <task> | /learn | /antigravity | /opencode | /hermes | /help | exit';
   if (!isThemeFancy()) {
     console.log('\nNOVA-POWERS');
     console.log(versionLine);
@@ -825,50 +825,23 @@ async function interactiveModelPick(items, rl, selectedId = '') {
   if (!items?.length || !(process.stdin.isTTY || force)) return undefined;
   const itemsFile = join(STORE, 'picker-items.json');
   const resultFile = join(STORE, 'picker-result.json');
-  const pidFile = resultFile + '.pid';
   const dbg = (m) => { try { if (process.env.NOVA_PICKER_DEBUG) writeFileSync(join(STORE, 'picker-debug.log'), m + '\n', { flag: 'a' }); } catch {} };
   try {
     writeFileSync(itemsFile, JSON.stringify({ items: items.map(m => ({ id: m.id, isFree: !!m.isFree, context: m.context || 0 })), selectedId }));
     writeFileSync(resultFile, '');
-    writeFileSync(pidFile, '');
   } catch { return undefined; }
   try { rl?.pause?.(); } catch {}
-  let launched = false;
   try {
-    dbg('parent: launching picker window');
+    dbg('parent: launching picker in current terminal');
     await new Promise(res => {
       let done = false;
-      const finish = () => { if (!done) { done = true; clearInterval(iv); res(); } };
+      const finish = () => { if (!done) { done = true; res(); } };
       try {
-        const ch = execFile('cmd.exe', ['/c', 'start', 'Nova Powers model picker', process.execPath, process.argv[1], '--nova-model-picker', itemsFile, resultFile], { windowsHide: false }, () => {});
-        ch.on('error', () => finish());
-      } catch { return finish(); }
-      const t0 = Date.now();
-      const iv = setInterval(() => {
-        try { if (readFileSync(resultFile, 'utf8').trim()) return finish(); } catch {}
-        try {
-          const pid = Number(readFileSync(pidFile, 'utf8'));
-          if (pid) {
-            launched = true;
-            try { process.kill(pid, 0); } catch (err) { if (err?.code !== 'EPERM') return finish(); }
-          }
-        } catch {}
-        if (!launched && Date.now() - t0 > 8000) return finish();
-        if (Date.now() - t0 > 600000) finish();
-      }, 200);
+        const ch = spawn(process.execPath, [process.argv[1], '--nova-model-picker', itemsFile, resultFile], { stdio: 'inherit' });
+        ch.once('error', finish);
+        ch.once('exit', (code) => { dbg('parent: terminal picker exited code=' + (code ?? 0)); finish(); });
+      } catch { finish(); }
     });
-    dbg('parent: window phase done launched=' + launched);
-    let resultEmpty = true;
-    try { resultEmpty = !readFileSync(resultFile, 'utf8').trim(); } catch {}
-    if (resultEmpty && !launched) {
-      dbg('parent: falling back to inherited-stdio child');
-      await new Promise(res => {
-        try {
-          const ch = execFile(process.execPath, [process.argv[1], '--nova-model-picker', itemsFile, resultFile], { stdio: 'inherit', windowsHide: false }, (err) => { dbg('parent: inherit child exited code=' + (err?.code ?? 0)); res(); });
-          ch.on('error', () => res());
-        } catch { res(); }
-      });
-    }
   } finally {
     try { rl?.resume?.(); } catch {}
   }
@@ -877,7 +850,7 @@ async function interactiveModelPick(items, rl, selectedId = '') {
     if (r?.id) return items.find(m => m.id === r.id) || { id: r.id };
     if (r?.cancelled) return null;
   } catch {}
-  return launched ? null : undefined;
+  return undefined;
 }
 
 async function printOpenRouterModels(filter = '', opts = {}) {
@@ -3563,12 +3536,24 @@ export async function handleInput(input, rl = null, opts = {}) {
       console.log([
         'Commands — session: /status /jobs /busy /queue /steer /interrupt /stop /clear',
         'model: /models /model <id> /pick <n> /level /save /provider /openrouter /local',
+        'catalog: /commands [search] — every supported slash command and tool alias',
         'memory: /rag <q> /learn /memory recall|search|remember',
         'routing: /route <task> /live /gemini start|stop|status',
         'view: /theme /banner /logo /help',
         'typed (no slash): skills · phone status · debug state · pc ps · browser open <url> · app create <name>',
         'agents: /antigravity /opencode /hermes — status|ask|new|send|metadata',
       ].join('\n'));
+      return;
+    }
+    if (cmd === 'commands' || cmd === 'command') {
+      const filter = rest.toLowerCase().trim();
+      const all = terminalCommandCatalog();
+      const matches = filter
+        ? all.filter(item => item.command.toLowerCase().includes(filter) || item.description.toLowerCase().includes(filter))
+        : all;
+      console.log(`\n${CY}${B}Powers slash commands${R} ${D}· ${matches.length}/${all.length}${filter ? ` · search: ${filter}` : ''}${R}`);
+      for (const item of matches) console.log(` ${ICE}${item.command.padEnd(24)}${R} ${D}${item.description}${R}`);
+      console.log(`${D}Search with /commands <word>.${R}\n`);
       return;
     }
     if (cmd === 'provider' || cmd === 'p') { await handleProviderCommand('provider ' + rest); return; }

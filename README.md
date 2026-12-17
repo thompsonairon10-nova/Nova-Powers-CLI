@@ -526,14 +526,19 @@ See [Phone and Mac routing](PHONE-MAC-ROUTING.md) for ADB selection, accessibili
 
 ## Shared Powers Terminal model
 
-The main Powers tab and additional Powers tabs use the shared Mac Powers model
-selection. Choosing an OpenRouter model or Mac local model in a phone Powers
-tab saves that selection on the Mac. Following Powers sessions read it before
-their next request. Nova's main chat model and shell tabs remain separate.
+The phone terminal's model picker sends the Mac Powers CLI's existing
+`/openrouter` or `/local` command to the canonical Powers session, regardless
+of which phone tab is selected. The terminal service writes the validated
+selection to `terminal-model-selection.json`; the main REPL and spawned Powers
+tabs apply it before their next request. It does not change Nova's main chat
+model or run slash commands in shell tabs. In-flight replies keep their model.
 
-The Mac terminal sync service and any previously started Powers tab processes
-must load the updated code before this behavior applies. A saved selection
-does not verify access to the model provider.
+In Mac Terminal, `/models [filter]` opens the model picker in the current
+terminal. Use arrow/PageUp/PageDown and Enter, or click a row twice to select;
+Escape cancels. `/commands [search]` lists every catalogued slash command and
+tool alias, filtering by command name or description. `/model <id|number>`,
+`/pick <number>`, and `/openrouter <model-id>` update the shared selection as
+well, so the phone Powers worker uses the chosen model on its next request.
 
 ## Recovery and temporary previews
 
