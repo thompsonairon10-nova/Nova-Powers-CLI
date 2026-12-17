@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { previewSource } from './nova-sandbox.mjs';
 import { TOOL_CATALOG } from './nova-tool-catalog.mjs';
-import { readTerminalModelSelection, planStepText } from './nova-terminal-model.mjs';
+import { terminalCommandCatalog } from './nova-terminal-catalog.mjs';
+import { readTerminalModelSelection, writeTerminalModelSelection, planStepText } from './nova-terminal-model.mjs';
 import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nova-terminal-step.mjs';
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
 import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
@@ -3353,10 +3354,10 @@ function syncTerminalModelSelection() {
   const selected = readTerminalModelSelection(STORE);
   if (!selected || selected.revision === terminalModelRevision) return;
   terminalModelRevision = selected.revision;
-  saveSessionSelection({ provider: selected.provider, model: selected.model, persist: false });
+  saveSessionSelection({ provider: selected.provider, model: selected.model, persist: false, fromSharedSelection: true });
 }
 
-function saveSessionSelection({ provider, model, persist = false } = {}) {
+function saveSessionSelection({ provider, model, persist = false, fromSharedSelection = false } = {}) {
   const activeProvider = provider || providerStatus().provider;
   if (provider === 'local') { session.localOnly = true; session.provider = 'local'; }
   if (provider === 'openrouter') { session.localOnly = false; session.provider = 'openrouter'; }
@@ -3365,6 +3366,25 @@ function saveSessionSelection({ provider, model, persist = false } = {}) {
     session.model = m;
     if (activeProvider === 'local') session.localModel = m;
     else session.orModel = m;
+  }
+  // Publish terminal changes for the phone Sister worker. A selection
+  // imported by syncTerminalModelSelection must not be written back, or
+  // each process would continually mint a new revision.
+  if (!fromSharedSelection && (model !== undefined || provider !== undefined)) {
+    const current = readTerminalModelSelection(STORE);
+    const selectedModel = activeProvider === 'local'
+      ? (session.localModel || session.model || '')
+      : (session.orModel || session.model || '');
+    const selectionChanged = current?.provider !== activeProvider || current?.model !== selectedModel;
+    if (selectionChanged) {
+      try {
+        const published = writeTerminalModelSelection(STORE, activeProvider, selectedModel);
+        terminalModelRevision = published.revision;
+        console.log(`${D}Shared Powers model updated for phone requests.${R}`);
+      } catch (e) {
+        console.log(`${YL}Could not publish shared model selection: ${e.message}${R}`);
+      }
+    }
   }
   if (persist) {
     const next = { ...cfg };
