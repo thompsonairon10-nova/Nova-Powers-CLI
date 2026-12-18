@@ -3966,6 +3966,21 @@ export async function handleInput(input, rl = null, opts = {}) {
       if (cmd === 'screenshot') { await handlePcCommand(`pc screenshot ${rest}`); return; }
       if (cmd === 'apps') { await runSlashTool({ tool: 'computer', action: 'apps', filter: t0 }, opts); return; }
       if (cmd === 'adb') { if (!rest) { usage('/adb <subcommand...>'); return; } await runSlashTool({ tool: 'adb_action', subcmd: rest }, opts); return; }
+      if (cmd === 'adbshell' || cmd === 'adb-shell') {
+        const { androidShell, phoneSerial } = await import('./nova-powers-mcp.mjs');
+        const adbBin = (typeof SisterTools.findAdbBinary === 'function' ? SisterTools.findAdbBinary() : '') || 'adb';
+        if (rest) {
+          const r = await androidShell(rest);
+          if (r.stdout) process.stdout.write(r.stdout + (r.stdout.endsWith('\n') ? '' : '\n'));
+          if (r.stderr) process.stderr.write(r.stderr + (r.stderr.endsWith('\n') ? '' : '\n'));
+          return;
+        }
+        const serial = await phoneSerial();
+        if (!serial) { console.log(c.red('No authorized Android device found (adb devices).')); return; }
+        console.log(c.dim(`Opening interactive adb shell on ${serial}...`));
+        spawnSync(adbBin, ['-s', serial, 'shell'], { stdio: 'inherit' });
+        return;
+      }
       if (cmd === 'workshop') {
         const action = (t0 || 'status').toLowerCase();
         await runSlashTool({ tool: 'phone_workshop', action, confirm: action === 'install' ? true : undefined }, opts); return;

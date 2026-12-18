@@ -83,12 +83,18 @@ export async function phoneSerial(runner = execAdb) {
   return fallback;
 }
 
-export async function androidShell(command, runner = execAdb) {
+export async function androidShell(command, optsOrRunner = execAdb) {
+  const opts = typeof optsOrRunner === 'function' ? { runner: optsOrRunner } : (optsOrRunner || {});
+  const runner = typeof opts.runner === 'function' ? opts.runner : execAdb;
   const cmd = String(command || '').trim();
   if (!cmd) throw new Error('command required');
-  const serial = await phoneSerial(runner);
+  const serial = (typeof opts.serial === 'string' && opts.serial.trim()) ? opts.serial.trim() : await phoneSerial(runner);
   if (!serial) throw new Error('no authorized Android device found (adb devices)');
-  const r = await runner(['-s', serial, 'shell', cmd], 60000);
+  const timeoutMs = Math.max(1000, Math.min(300000, Number(opts.timeoutMs || 60000) || 60000));
+  const adbArgs = opts.raw
+    ? ['-s', serial, ...cmd.split(/\s+/).filter(Boolean)]
+    : ['-s', serial, 'shell', opts.su ? `su -c ${JSON.stringify(cmd)}` : cmd];
+  const r = await runner(adbArgs, timeoutMs);
   return { serial, code: r.code, stdout: String(r.stdout || '').slice(0, 20000), stderr: String(r.stderr || '').slice(0, 4000) };
 }
 
@@ -204,7 +210,7 @@ function mcpTools() {
   });
 
   return [
-    A('nova_android_shell','Android shell via adb','Run a shell command on the connected Android phone over wireless adb (the same road as the Mac terminal). Args: command/cmd.',{ command:{type:'string'}, cmd:{type:'string'} },[],{needsApproval:true}),
+    A('nova_android_shell','Android full-control shell via adb','Run a shell command (or raw adb subcommand) on the connected Android phone over adb. Args: command/cmd, optional serial, timeoutMs, su, raw.',{ command:{type:'string'}, cmd:{type:'string'}, serial:{type:'string'}, timeoutMs:{type:'number'}, su:{type:'boolean'}, raw:{type:'boolean'} },[],{needsApproval:true}),
     A('nova_set_hands','Turn Nova hands on/off','Enable or disable Nova\'s accessibility service (Nova hands) on the connected phone over adb secure settings, preserving other services. Args: on (boolean).',{ on:{type:'boolean'} },[],{needsApproval:true}),
     A('nova_powers_status','Nova-Powers PC tool status (read-only)','Discovery/status. Shows Nova-Powers is available as a PC MCP tool server and lists capabilities. Nova remains the assistant/active model.',{},[]),
     A('nova_powers_models','List Nova-Powers PC models (read-only)','Lists OpenRouter/local models configured on this PC for Nova-Powers tasks. Does NOT change Nova active model.',{ filter:{type:'string',description:'Optional filter (free,coder,gemini,claude)'}, limit:{type:'number',description:'Max models (default 40)'} },[]),
@@ -474,7 +480,12 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     if (toolName === 'nova_android_shell') {
       if (args.approved !== true) return approvalError(toolName);
       try {
-        const r = await androidShell(args.command || args.cmd || '');
+        const r = await androidShell(args.command || args.cmd || '', {
+          serial: args.serial,
+          timeoutMs: args.timeoutMs,
+          su: args.su === true,
+          raw: args.raw === true,
+        });
         return reply({ isError: r.code !== 0, content: [{ type: 'text', text: JSON.stringify({ ok: r.code === 0, ...r }, null, 2) }] });
       } catch (e) {
         return reply({ isError: true, content: [{ type: 'text', text: `Android shell failed: ${e?.message || String(e)}` }] });
