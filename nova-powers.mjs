@@ -3997,6 +3997,21 @@ export async function handleInput(input, rl = null, opts = {}) {
         if (res.status !== 0) console.log(c.red(`build.sh exited with code ${res.status}`));
         return;
       }
+      if (cmd === 'mediasearch' || cmd === 'media-search') {
+        if (!rest) { usage('/mediasearch <query>'); return; }
+        const { searchMedia } = await import('./nova-media-search.mjs');
+        console.log(JSON.stringify(searchMedia(rest, { dir: process.cwd() }), null, 2));
+        return;
+      }
+      if (cmd === 'sharestate' || cmd === 'share-state') {
+        const { getSharedState, setSharedState, listSharedSessions } = await import('./nova-shared-state.mjs');
+        const sub = (t0 || 'list').toLowerCase();
+        if (sub === 'list') { console.log(JSON.stringify({ ok: true, sessions: listSharedSessions() }, null, 2)); return; }
+        if (sub === 'get') { console.log(JSON.stringify(getSharedState(tokens[1] || 'default', tokens[2] || null), null, 2)); return; }
+        if (sub === 'set') { console.log(JSON.stringify(setSharedState(tokens[1] || 'default', tokens[2], tokens.slice(3).join(' ')), null, 2)); return; }
+        usage('/sharestate <list|get|set> [sessionId] [key] [value]');
+        return;
+      }
       if (cmd === 'workshop') {
         const action = (t0 || 'status').toLowerCase();
         await runSlashTool({ tool: 'phone_workshop', action, confirm: action === 'install' ? true : undefined }, opts); return;
