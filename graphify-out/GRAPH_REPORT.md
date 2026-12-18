@@ -6,12 +6,12 @@
 - Unclassified: 15 file(s) not represented in the graph (top: .plist 6, .cmd 3, (none) 2)
 
 ## Summary
-- 2177 nodes · 5055 edges · 122 communities (76 shown, 46 thin omitted)
+- 2178 nodes · 5055 edges · 123 communities (76 shown, 47 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 60 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `520db5e1`
+- Built from commit: `ad5a178b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -130,7 +130,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (122 total, 46 thin omitted)
+## Communities (123 total, 47 thin omitted)
 
 ### Community 1 - "nova-stream-server.mjs"
 Cohesion: 0.07
@@ -987,8 +987,8 @@ Nodes (7):
 
 ## Knowledge Gaps
 - **65 isolated node(s):** `AVFoundation`, `Speech`, `RFC-1918`, `RFC-6455`, `AppKit` (+60 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 731 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **46 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 732 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **47 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
