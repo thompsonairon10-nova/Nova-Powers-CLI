@@ -3987,6 +3987,16 @@ export async function handleInput(input, rl = null, opts = {}) {
         spawnSync(adbBin, ['-s', serial, 'shell'], { stdio: 'inherit' });
         return;
       }
+      if (cmd === 'buildnova' || cmd === 'build-nova') {
+        const novaDir = rest || '/Users/aironthompson/nova';
+        const keyRes = await SisterTools.vault?.('get', 'openrouter_api_key').catch(() => null);
+        const key = keyRes?.value || process.env.NOVA_BAKED_KEY_OPENROUTER || '';
+        if (!key) { console.log(c.red('openrouter_api_key not found in vault or NOVA_BAKED_KEY_OPENROUTER.')); return; }
+        console.log(c.dim(`Running build.sh in ${novaDir} with vault key...`));
+        const res = spawnSync('bash', ['./build.sh'], { cwd: novaDir, env: { ...process.env, NOVA_BAKED_KEY_OPENROUTER: key }, stdio: 'inherit' });
+        if (res.status !== 0) console.log(c.red(`build.sh exited with code ${res.status}`));
+        return;
+      }
       if (cmd === 'workshop') {
         const action = (t0 || 'status').toLowerCase();
         await runSlashTool({ tool: 'phone_workshop', action, confirm: action === 'install' ? true : undefined }, opts); return;
