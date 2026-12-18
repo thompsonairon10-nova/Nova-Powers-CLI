@@ -4012,6 +4012,17 @@ export async function handleInput(input, rl = null, opts = {}) {
         usage('/sharestate <list|get|set> [sessionId] [key] [value]');
         return;
       }
+      if (cmd === 'agentsmd' || cmd === 'agents-md') {
+        const { loadMergedAgentsMd } = await import('./nova-agents-loader.mjs');
+        console.log(JSON.stringify(loadMergedAgentsMd(rest || process.cwd()), null, 2));
+        return;
+      }
+      if (cmd === 'sandbox') {
+        if (!rest) { usage('/sandbox <command...>'); return; }
+        const { runInSandbox } = await import('./nova-sandbox-runner.mjs');
+        console.log(JSON.stringify(runInSandbox(rest, { cwd: process.cwd() }), null, 2));
+        return;
+      }
       if (cmd === 'workshop') {
         const action = (t0 || 'status').toLowerCase();
         await runSlashTool({ tool: 'phone_workshop', action, confirm: action === 'install' ? true : undefined }, opts); return;
