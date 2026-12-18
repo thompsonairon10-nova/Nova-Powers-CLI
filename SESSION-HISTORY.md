@@ -205,7 +205,7 @@ All commits above are on `origin/master` (remote equals local HEAD) as of this w
 ## 9. Cross-repo phone work (companion repo `thompsonairon10-nova/nova`)
 
 - **Commit `59c1d51`** (pushed): PC-link frame carrying after hello (`phone-task` →
-  queued chat turn; `phone-tap`/`phone-swipe` execute via accessibility service; other
+  queued chat turn; `phone-tap`/`phone-swipe` execute through the authorized phone control route; other
   kinds journalled), MCP **`pcjobs` approval gate** in the phone dispatch, **120s MCP
   read timeout**. Type/screenshot/shell envelope kinds remain journalled-not-executed.
 - **Commit `deb5171`** (pushed): phone `README.md` (connections, pairing, picker, build).

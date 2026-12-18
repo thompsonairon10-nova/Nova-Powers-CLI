@@ -2026,7 +2026,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     try {
       const deep = await SisterTools.list_dir(join(dest, 'project', 'src'), { depth: 4, limit: 2000 });
       const names = Array.isArray(deep?.entries) ? deep.entries : String(deep?.content || deep?.output || '').split('\n');
-      const wanted = ['NovaLink.kt', 'NovaMcp.kt', 'NovaChat.kt', 'NovaSettingsPicker.kt', 'NovaOpenCodeLink.kt', 'NovaAccessibilityService.java', 'NovaGate.kt', 'NovaBrains.kt', 'NovaStore.kt', 'NovaSettingsLink.kt'];
+      const wanted = ['NovaLink.kt', 'NovaMcp.kt', 'NovaChat.kt', 'NovaSettingsPicker.kt', 'NovaOpenCodeLink.kt', 'NovaGate.kt', 'NovaBrains.kt', 'NovaStore.kt', 'NovaSettingsLink.kt'];
       keyModules = names.filter(n => wanted.some(w => n.includes(w))).slice(0, 20);
     } catch {}
     return {
