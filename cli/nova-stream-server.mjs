@@ -1299,6 +1299,28 @@ const server = http.createServer((req, res) => {
   } catch (e) { try { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'internal: ' + String(e?.message || e).slice(0, 120) })); } catch {} }
 });
 
+
+function acceptedSecretHashes() {
+  const set = new Set();
+  if (SECRET_HASH) set.add(SECRET_HASH);
+  try {
+    const rec = JSON.parse(fs.readFileSync(path.join(ROOTS[0], 'pairing.json'), 'utf8'));
+    const h = String(rec.secretHash || '').toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(h)) set.add(h);
+  } catch {}
+  try {
+    const txt = fs.readFileSync(path.join(ROOTS[0], 'pair-code.txt'), 'utf8');
+    for (const m of txt.matchAll(/NOVA1-[A-Za-z0-9_-]+/g)) {
+      try {
+        const payload = m[0].slice('NOVA1-'.length).replace(/=+$/, '');
+        const rec = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+        if (rec.s) set.add(crypto.createHash('sha256').update(String(rec.s)).digest('hex'));
+      } catch {}
+    }
+  } catch {}
+  return set;
+}
+
 server.on('upgrade', (req, socket, head) => {
   const key = req.headers['sec-websocket-key'];
   // The secret's hash may arrive by any of the three carriers named in
@@ -1311,13 +1333,14 @@ server.on('upgrade', (req, socket, head) => {
     const v = p.trim().toLowerCase();
     if (!v) continue;
     candidates.push(v);
-    if (v === SECRET_HASH) protoUsed = p.trim();
+    if (acceptedSecretHashes().has(v)) protoUsed = p.trim();
   }
   try {
     const q = new URL(req.url || '', 'http://localhost').searchParams.get('h');
     if (q) candidates.push(String(q).toLowerCase());
   } catch {}
-  if (!key || !SECRET_HASH || !candidates.some((c) => safeEqualStr(c, SECRET_HASH))) {
+  const acceptedHashes = acceptedSecretHashes();
+  if (!key || !acceptedHashes.size || !candidates.some((c) => [...acceptedHashes].some(h => safeEqualStr(c, h)))) {
     try { socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); socket.destroy(); } catch {}
     return;
   }
