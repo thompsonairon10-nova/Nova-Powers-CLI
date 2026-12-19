@@ -10,7 +10,6 @@ Generated 2026-12-13T10:54:11Z. Full skill files live in `skills/` in this repo 
 - `actual-setup.md`
 - `adversarial-ux-test.md`
 - `agent-merge-conflict-arbiter.md`
-- `agentmail.md`
 - `agents.md`
 - `ai-presenter-video.md`
 - `anatomy.md`

@@ -116,7 +116,7 @@ questions. Verify live state before claiming status. Never report finished until
   MCP services + APIs enabled, an OAuth client with **"Use this client for an AI-powered agent"**
   (Personal mode quick setup does this in one browser flow), scopes (recommend read-only first),
   Client ID/Secret stored only in a local 600 file, then browser sign-in per server.
-- **Gate vc94 (owner Order 12) removed all connectors except AgentMail** and deleted NovaBridge's
+- **Gate vc94 (owner Order 12) removed all connectors except the mail connector (itself later removed entire, owner order)** and deleted NovaBridge's
   Gmail/Google OAuth stack. Do not reconnect Google to Nova without an explicit new owner scope decision.
 
 ## Tahoe / Xcode (decided — do not redo without asking)
