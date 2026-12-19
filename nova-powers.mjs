@@ -2,7 +2,7 @@
 import { previewSource } from './nova-sandbox.mjs';
 import { TOOL_CATALOG } from './nova-tool-catalog.mjs';
 import { terminalCommandCatalog } from './nova-terminal-catalog.mjs';
-import { readTerminalModelSelection, writeTerminalModelSelection, planStepText } from './nova-terminal-model.mjs';
+import { readTerminalModelSelection, writeTerminalModelSelection, planStepText, isPlanStepPlaceholder } from './nova-terminal-model.mjs';
 import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nova-terminal-step.mjs';
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
 import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
@@ -144,8 +144,8 @@ const DIM_BLUE = tc(128, 128, 128); // OpenCode darkStep11 muted (thinking, foot
 // Style H tokens (owner 2026-12-14, Mac-terminal CLI): user hard green,
 // Nova yellow label/body, warn amber, per-tool icon colours, diff red.
 const STY_USER = tc(0, 255, 0);        // Style H user #00ff00
-const STY_NOVA = tc(250, 204, 21);     // Style H nova label #facc15
-const STY_BODY = tc(254, 240, 138);    // Style H nova body #fef08a
+const STY_NOVA = tc(233, 213, 255);    // Powers label bright purple #e9d5ff (owner 2026-12-19: yellow washed out grey)
+const STY_BODY = tc(192, 132, 252);    // Powers body purple #c084fc (owner 2026-12-19 visibility)
 const STY_WARN = tc(245, 167, 66);     // Style H --warn #f5a742
 const STY_GR = tc(74, 222, 128);       // Style H green #4ade80 (checks, diff add)
 const STY_RED = tc(248, 113, 113);     // Style H red #f87171 (diff del)
@@ -431,7 +431,7 @@ function printNovaAnswer(reply) {
   }
   if (termState.currentRun) termState.currentRun.replyChars += text.length;
   if (!isThemeFancy()) { console.log(`\nNova > ${text}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => {}); return; }
-  // Style H: flat yellow Nova label + body, no rules (owner 2026-12-14).
+  // Purple Nova label + body, no rules (owner 2026-12-19; was Style H yellow).
   // "⬢ Nova" text kept so mirror parsers (phone/web) still find the turn.
   console.log(`\n${STY_NOVA}${B}⬢ Nova${R}`);
   for (const line of text.split('\n')) console.log(line ? `${STY_BODY}${line}${R}` : '');
@@ -571,7 +571,7 @@ try {
   if (savedPlan && typeof savedPlan === 'object') {
     sessionPlan.goal = String(savedPlan.goal || '');
     sessionPlan.steps = Array.isArray(savedPlan.steps)
-      ? savedPlan.steps.filter(Boolean).map((s, i) => ({ id: i + 1, text: planStepText(s, i), done: !!s.done }))
+      ? savedPlan.steps.filter(Boolean).map((s, i) => ({ text: planStepText(s, i), done: !!s.done })).filter(s => s.text && !isPlanStepPlaceholder(s.text)).map((s, i) => ({ id: i + 1, ...s }))
       : [];
   }
 } catch {}
@@ -2396,8 +2396,8 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (action === 'clear') { sessionPlan.goal=''; sessionPlan.steps=[]; persistPlan(); return { ok: true, msg: 'Plan cleared.', plan: sessionPlan }; }
     if (action === 'add') {
       const value = act.step || act.text || act.item;
-      const text = value ? planStepText(value) : '';
-      if (!text) return { ok: false, error: 'Missing step text.' };
+      const text = value ? planStepText(value, sessionPlan.steps.length) : '';
+      if (!text || isPlanStepPlaceholder(text)) return { ok: false, error: 'Missing step text.' };
       sessionPlan.steps.push({ id: sessionPlan.steps.length + 1, text, done: false });
       persistPlan();
       return { ok: true, plan: sessionPlan };
@@ -2410,7 +2410,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     }
     sessionPlan.goal = String(act.goal || act.title || sessionPlan.goal || '').trim();
     const steps = Array.isArray(act.steps) ? act.steps : [];
-    if (steps.length) sessionPlan.steps = steps.map((s,i)=>({ id:i+1, text:planStepText(s,i), done: !!s?.done })).filter(s=>s.text);
+    if (steps.length) sessionPlan.steps = steps.map((s,i)=>({ text:planStepText(s,i), done: !!s?.done })).filter(s=>s.text && !isPlanStepPlaceholder(s.text)).map((s,i)=>({ id:i+1, ...s }));
     persistPlan();
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }

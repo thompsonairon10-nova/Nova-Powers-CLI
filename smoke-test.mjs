@@ -28,6 +28,12 @@ try {
     assert.ok(wide[0].includes('█'), 'banner is block art');
     assert.deepEqual(theme.novaBannerPlainLines(60), ['N O V A - P O W E R S']);
     assert.deepEqual(theme.novaBannerPlainLines(10), ['NOVA-POWERS']);
+    const cliSrc = readFileSync(new URL('./nova-powers.mjs', import.meta.url), 'utf8');
+    assert.match(cliSrc, /const STY_BODY = tc\(192, 132, 252\)/, 'Powers CLI body is purple (owner visibility)');
+    assert.match(cliSrc, /const STY_NOVA = tc\(233, 213, 255\)/, 'Powers CLI label is bright purple');
+    const fancyCss = readFileSync(new URL('./nova-powers-ui/style-h.html', import.meta.url), 'utf8');
+    assert.match(fancyCss, /\.body\{color:#c084fc;/, 'web Powers body is purple');
+    assert.match(fancyCss, /\.msg \.who \.n\{color:#e9d5ff\}/, 'web Powers label is bright purple');
     const { NOVA_LOGO_ART_LINES, NOVA_LOGO_WIDTH } = await import('./nova-logo-art.mjs');
     const strip = s => s.replace(/\x1b\[[0-9;]*m/g, '');
     assert.ok(NOVA_LOGO_ART_LINES.length >= 10, 'logo art present');
