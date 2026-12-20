@@ -2923,10 +2923,16 @@ async function runSisterRequestInner(input, opts = {}) {
         const _provider = { localOnly: false, modelOverride: orModel, level: policy().effort, signal, onToken: opts.onToken, cacheKey: conversation };
         const _trimmed = await fitContext(turnMessages, _provider, policy().contextTokens);
         throwIfAborted();
-        const _r = await callLLM(_trimmed, policy().outputTokens, { ..._provider, tools: TOOL_DEFS });
+        let _r = await callLLM(_trimmed, policy().outputTokens, { ..._provider, tools: TOOL_DEFS });
         reply = _r.text;
         nativeCalls = Array.isArray(_r.toolCalls) ? _r.toolCalls : [];
-        // Use the existing single text fallback before executing any new actions.
+        // Retry once on the same provider/tools before falling back to requestLLM.
+        if (!reply.trim() && !nativeCalls.length) {
+          throwIfAborted();
+          _r = await callLLM(_trimmed, policy().outputTokens, { ..._provider, tools: TOOL_DEFS });
+          reply = _r.text;
+          nativeCalls = Array.isArray(_r.toolCalls) ? _r.toolCalls : [];
+        }
         if (!reply.trim() && !nativeCalls.length) throw new Error('Empty model turn');
       } catch (e) {
         if (signal?.aborted) throw e;
