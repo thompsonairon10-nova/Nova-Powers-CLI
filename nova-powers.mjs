@@ -12,7 +12,7 @@ import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
  */
 import { createInterface } from 'node:readline';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync, appendFileSync, statSync,} from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync, appendFileSync, statSync, } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir, freemem, totalmem, loadavg, availableParallelism } from 'node:os';
 import { executionLane, runtimeBudget, relevantFacts } from './nova-runtime-policy.mjs';
@@ -27,8 +27,10 @@ import { SisterComputer } from './nova-computer.mjs';
 import { macDesktop } from './nova-macos-desktop.mjs';
 import { desktopLease } from './nova-desktop-control.mjs';
 import { observePreferences, preferenceBlock } from './nova-preferences.mjs';
-import { isRecoveryRead, safeCheckpointTask, saveBackground, readBackground, listBackground,
-  processAlive, canAutoRecover, claimRecovery, releaseRecovery } from './nova-background-checkpoint.mjs';
+import {
+  isRecoveryRead, safeCheckpointTask, saveBackground, readBackground, listBackground,
+  processAlive, canAutoRecover, claimRecovery, releaseRecovery
+} from './nova-background-checkpoint.mjs';
 import { SisterBrowser } from './nova-browser.mjs';
 import { NovaProcesses } from './nova-process-manager.mjs';
 import { NovaDebugger } from './nova-debugger.mjs';
@@ -64,7 +66,7 @@ function mirrorTerminalStep(action = null) {
   const line = action
     ? '[step:record] ' + JSON.stringify(terminalStepRecord(action)) + '\n'
     : '[step:done] Turn finished.\n';
-  try { appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'), line, 'utf8'); } catch {}
+  try { appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'), line, 'utf8'); } catch { }
 }
 
 
@@ -72,8 +74,10 @@ function mirrorTerminalResult(action, out) {
   if (process.env.NOVA_TERMINAL_MIRROR === '0') return;
   const result = terminalStepResult(action, out);
   if (!result) return;
-  try { appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'),
-    '[step:result] ' + JSON.stringify(result) + '\n', 'utf8'); } catch {}
+  try {
+    appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'),
+      '[step:result] ' + JSON.stringify(result) + '\n', 'utf8');
+  } catch { }
 }
 
 // Terminal mirror (owner order): tee console output to
@@ -86,17 +90,17 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
   try {
     globalThis.__NOVA_MIRROR_TEE__ = true;
     const mirrorPathTop = process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log');
-    try { if (statSync(mirrorPathTop).size > 5 * 1024 * 1024) renameSync(mirrorPathTop, mirrorPathTop + '.1'); } catch {}
+    try { if (statSync(mirrorPathTop).size > 5 * 1024 * 1024) renameSync(mirrorPathTop, mirrorPathTop + '.1'); } catch { }
     const stripAnsiTop = s2 => String(s2).replace(/\x1b\[[0-9;]*m/g, '');
     // NO DROPDOWN (owner order 2026-12-15): every tool/command line
     // prints FLAT and FULL in chat/terminal - never collapsed into a
     // "Tools & commands" summary line. Mirror file keeps all lines.
     const isToolTop = (line) => false;
-    const flushBurstTop = () => {};
-    const scheduleFlushTop = () => {};
+    const flushBurstTop = () => { };
+    const scheduleFlushTop = () => { };
     const teeTop = orig => (...args) => {
       const text = args.map(a => (typeof a === 'string' ? a : String(a))).join(' ');
-      try { appendFileSync(mirrorPathTop, text.split('\n').map(l => /^\[(?:step:(?:record|result)|chat:message)\] /.test(l) ? l : l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch {}
+      try { appendFileSync(mirrorPathTop, text.split('\n').map(l => /^\[(?:step:(?:record|result)|chat:message)\] /.test(l) ? l : l.slice(0, 2000)).join('\n') + '\n', 'utf8'); } catch { }
       const cleanLines = stripAnsiTop(text).split('\n');
       const nonEmpty = cleanLines.filter(l => l.trim());
       const allTool = nonEmpty.length > 0 && nonEmpty.every(l => isToolTop(l));
@@ -116,10 +120,10 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
     console.log = teeTop(console.log.bind(console));
     console.info = teeTop(console.info.bind(console));
     console.error = teeTop(console.error.bind(console));
-  } catch {}
+  } catch { }
 }
 const POWERS_STOP_FILE = '/tmp/nova-powers-stopped';
-function writePowersStopMarker() { try { writeFileSync(POWERS_STOP_FILE, new Date().toISOString(), 'utf8'); } catch {} }
+function writePowersStopMarker() { try { writeFileSync(POWERS_STOP_FILE, new Date().toISOString(), 'utf8'); } catch { } }
 const DEFAULT_OPENROUTER_MODEL = 'z-ai/glm-5.3-flash';
 const R = '\x1b[0m', B = '\x1b[1m', D = '\x1b[2m', ITALIC = '\x1b[3m';
 // Nova logo palette (owner logo: deep-space navy/black, electric blue,
@@ -145,6 +149,7 @@ const DIM_BLUE = tc(128, 128, 128); // OpenCode darkStep11 muted (thinking, foot
 // Nova yellow label/body, warn amber, per-tool icon colours, diff red.
 const STY_USER = tc(0, 255, 0);        // Style H user #00ff00
 const STY_NOVA = tc(250, 204, 21);     // Powers label & body yellow #facc15
+let approvalMode = 'auto';             // 'auto' (full access) | 'review' (request review)
 const STY_BODY = tc(192, 132, 252);    // Powers body purple #c084fc (owner 2026-12-19 visibility)
 const STY_WARN = tc(245, 167, 66);     // Style H --warn #f5a742
 const STY_GR = tc(74, 222, 128);       // Style H green #4ade80 (checks, diff add)
@@ -234,7 +239,7 @@ function gitShortHash() {
     const r = spawnSync('git', ['-C', dir, '-c', `safe.directory=${dir}`, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', timeout: 5000 });
     const h = String(r?.stdout || '').trim();
     if (/^[0-9a-f]{4,40}$/i.test(h)) _gitHashCache = h;
-  } catch {}
+  } catch { }
   return _gitHashCache;
 }
 function bootInfoEntries() {
@@ -242,9 +247,9 @@ function bootInfoEntries() {
   try {
     const list = SisterTools.list_skills();
     skillNames = (Array.isArray(list) ? list : []).map(s => String(s?.name || s || '').trim()).filter(Boolean);
-  } catch {}
+  } catch { }
   let mcpState = 'available';
-  try { if (existsSync(join(STORE, 'nova-powers-mcp-enabled'))) mcpState = 'configured'; } catch {}
+  try { if (existsSync(join(STORE, 'nova-powers-mcp-enabled'))) mcpState = 'configured'; } catch { }
   const skillLine = skillNames.length
     ? `skills: ${skillNames.slice(0, 3).join(', ')}${skillNames.length > 3 ? `, +${skillNames.length - 3} more` : ''}`
     : 'skills: list_skills, load_skill';
@@ -320,7 +325,7 @@ function liveThinkStart(label = 'Thinking…') {
       if (!liveThinkState) return;
       const s = Math.max(0, (Date.now() - startedAt) / 1000);
       const style = isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`;
-      try { process.stdout.write(`\r${isThemeFancy() ? STY_WARN : style}${spinnerFrame(Date.now() - startedAt)}${R} ${isThemeFancy() ? DIM_BLUE : D}${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`); } catch {}
+      try { process.stdout.write(`\r${isThemeFancy() ? STY_WARN : style}${spinnerFrame(Date.now() - startedAt)}${R} ${isThemeFancy() ? DIM_BLUE : D}${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`); } catch { }
       liveThinkState.ticking = true;
     };
     tick();
@@ -337,7 +342,7 @@ function liveThinkStop(newline = true) {
   if (st.timer) clearInterval(st.timer);
   liveThinkState = null;
   if (st.ticking && process.stdout.isTTY) {
-    try { process.stdout.write(newline ? '\r\x1b[K' : ''); } catch {}
+    try { process.stdout.write(newline ? '\r\x1b[K' : ''); } catch { }
   }
 }
 function liveThinkClearLine() { liveThinkStop(true); }
@@ -426,16 +431,18 @@ export function phoneGrantAllows(until, uses, now = Date.now()) {
 function printNovaAnswer(reply) {
   const text = String(reply ?? '');
   if (process.env.NOVA_TERMINAL_MIRROR !== '0' && text) {
-    try { appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'),
-      terminalChatFrame('Powers', text) + '\n', 'utf8'); } catch {}
+    try {
+      appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'),
+        terminalChatFrame('Powers', text) + '\n', 'utf8');
+    } catch { }
   }
   if (termState.currentRun) termState.currentRun.replyChars += text.length;
-  if (!isThemeFancy()) { console.log(`\nNova > ${text}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => {}); return; }
+  if (!isThemeFancy()) { console.log(`\nNova > ${text}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => { }); return; }
   // Purple Nova label + body, no rules (owner 2026-12-19; was Style H yellow).
   // "⬢ Nova" text kept so mirror parsers (phone/web) still find the turn.
   console.log(`\n${STY_NOVA}${B}⬢ Nova${R}`);
   for (const line of text.split('\n')) console.log(line ? `${STY_BODY}${line}${R}` : '');
-  if (termState.autoSpeak) SisterTools.speak(text).catch(() => {});
+  if (termState.autoSpeak) SisterTools.speak(text).catch(() => { });
   console.log('');
 }
 function printQueuePanel() {
@@ -515,10 +522,10 @@ export function isAbortError(e) {
 }
 function abortActiveRun(reason) {
   const err = new DOMException(String(reason || 'Stopped by the user.'), 'AbortError');
-  try { termState.currentController?.abort(err); } catch {}
+  try { termState.currentController?.abort(err); } catch { }
   try {
     if (activeJob) { activeJob.cancelRequested = true; activeJob.controller?.abort(err); }
-  } catch {}
+  } catch { }
 }
 function wrapTextLine(line, width) {
   const text = String(line);
@@ -574,9 +581,9 @@ try {
       ? savedPlan.steps.filter(Boolean).map((s, i) => ({ text: planStepText(s, i), done: !!s.done })).filter(s => s.text && !isPlanStepPlaceholder(s.text)).map((s, i) => ({ id: i + 1, ...s }))
       : [];
   }
-} catch {}
+} catch { }
 function persistPlan() {
-  try { mkdirSync(STORE, { recursive: true }); writeFileSync(PLAN_FILE, JSON.stringify(sessionPlan, null, 2), 'utf8'); } catch {}
+  try { mkdirSync(STORE, { recursive: true }); writeFileSync(PLAN_FILE, JSON.stringify(sessionPlan, null, 2), 'utf8'); } catch { }
 }
 const repoWatchers = new Map(); // watch_repo background pollers (this process lifetime)
 const sessionDebug = { last: null, lastEnv: null, notes: [] };
@@ -720,9 +727,9 @@ export function recommendOpenRouterModels(models = []) {
   const add = (label, m, reason) => { if (m && !picks.some(p => p.id === m.id)) picks.push({ label, id: m.id, reason }); };
   const by = (re) => models.find(m => re.test(m.id));
   add('Best free start', by(/openrouter\/free/i) || models.find(m => m.isFree), 'easy default, no model picking');
-  add('Free coding', by(/stepfun|coder|deepseek|qwen.*coder/i) && models.filter(m=>m.isFree).find(m=>/stepfun|coder|deepseek|qwen.*coder/i.test(m.id)), 'good for code/tasks');
-  add('Free reasoning', models.filter(m=>m.isFree).find(m=>/gemma|llama|nemotron|deepseek-r1|thinking/i.test(m.id)), 'better for harder thinking');
-  add('Cheap/quality', models.find(m=>/deepseek\/deepseek-chat|google\/gemini.*flash|openai\/gpt-4o-mini|anthropic\/claude.*haiku/i.test(m.id) && !m.isFree), 'usually stronger, low cost');
+  add('Free coding', by(/stepfun|coder|deepseek|qwen.*coder/i) && models.filter(m => m.isFree).find(m => /stepfun|coder|deepseek|qwen.*coder/i.test(m.id)), 'good for code/tasks');
+  add('Free reasoning', models.filter(m => m.isFree).find(m => /gemma|llama|nemotron|deepseek-r1|thinking/i.test(m.id)), 'better for harder thinking');
+  add('Cheap/quality', models.find(m => /deepseek\/deepseek-chat|google\/gemini.*flash|openai\/gpt-4o-mini|anthropic\/claude.*haiku/i.test(m.id) && !m.isFree), 'usually stronger, low cost');
   return picks.slice(0, 4);
 }
 
@@ -731,8 +738,8 @@ async function modelPickerChild(itemsFile, resultFile) {
   try { data = JSON.parse(readFileSync(itemsFile, 'utf8')); } catch { process.exit(2); }
   const items = Array.isArray(data.items) ? data.items : [];
   if (!items.length) process.exit(2);
-  try { writeFileSync(resultFile + '.pid', String(process.pid)); } catch {}
-  try { if (process.env.NOVA_PICKER_DEBUG) writeFileSync(join(STORE, 'picker-debug.log'), 'child start pid=' + process.pid + ' tty=' + !!stdin.isTTY + ' items=' + items.length + '\n', { flag: 'a' }); } catch {}
+  try { writeFileSync(resultFile + '.pid', String(process.pid)); } catch { }
+  try { if (process.env.NOVA_PICKER_DEBUG) writeFileSync(join(STORE, 'picker-debug.log'), 'child start pid=' + process.pid + ' tty=' + !!stdin.isTTY + ' items=' + items.length + '\n', { flag: 'a' }); } catch { }
   const stdin = process.stdin;
   const PAGE = 15;
   let sel = items.findIndex(m => m.id === data.selectedId);
@@ -744,7 +751,7 @@ async function modelPickerChild(itemsFile, resultFile) {
   if (stdin.isTTY) {
     await new Promise(r => {
       let done = false;
-      const finish = () => { if (!done) { done = true; try { stdin.off('data', on); } catch {} r(); } };
+      const finish = () => { if (!done) { done = true; try { stdin.off('data', on); } catch { } r(); } };
       const on = (buf) => { const m = String(buf).match(/\x1b\[(\d+);(\d+)R/); if (m) { menuTop = Number(m[1]) + 1; finish(); } };
       try { stdin.on('data', on); process.stdout.write('\x1b[6n'); } catch { finish(); }
       setTimeout(finish, 1500);
@@ -775,14 +782,14 @@ async function modelPickerChild(itemsFile, resultFile) {
     process.stdout.write(out + '\r');
     lastLines = lines.length;
   };
-  try { stdin.setRawMode?.(true); } catch {}
-  if (menuTop) { try { process.stdout.write('\x1b[?1000h\x1b[?1006h'); } catch {} }
+  try { stdin.setRawMode?.(true); } catch { }
+  if (menuTop) { try { process.stdout.write('\x1b[?1000h\x1b[?1006h'); } catch { } }
   const finish = (value) => {
-    try { stdin.off('data', onData); } catch {}
-    try { stdin.setRawMode?.(false); } catch {}
-    if (menuTop) { try { process.stdout.write('\x1b[?1000l\x1b[?1006l'); } catch {} }
-    try { process.stdout.write('\r\n'); } catch {}
-    try { writeFileSync(resultFile, JSON.stringify(value ? { id: value.id } : { cancelled: true })); } catch {}
+    try { stdin.off('data', onData); } catch { }
+    try { stdin.setRawMode?.(false); } catch { }
+    if (menuTop) { try { process.stdout.write('\x1b[?1000l\x1b[?1006l'); } catch { } }
+    try { process.stdout.write('\r\n'); } catch { }
+    try { writeFileSync(resultFile, JSON.stringify(value ? { id: value.id } : { cancelled: true })); } catch { }
     process.exit(0);
   };
   const adjust = () => {
@@ -826,12 +833,12 @@ async function interactiveModelPick(items, rl, selectedId = '') {
   if (!items?.length || !(process.stdin.isTTY || force)) return undefined;
   const itemsFile = join(STORE, 'picker-items.json');
   const resultFile = join(STORE, 'picker-result.json');
-  const dbg = (m) => { try { if (process.env.NOVA_PICKER_DEBUG) writeFileSync(join(STORE, 'picker-debug.log'), m + '\n', { flag: 'a' }); } catch {} };
+  const dbg = (m) => { try { if (process.env.NOVA_PICKER_DEBUG) writeFileSync(join(STORE, 'picker-debug.log'), m + '\n', { flag: 'a' }); } catch { } };
   try {
     writeFileSync(itemsFile, JSON.stringify({ items: items.map(m => ({ id: m.id, isFree: !!m.isFree, context: m.context || 0 })), selectedId }));
     writeFileSync(resultFile, '');
   } catch { return undefined; }
-  try { rl?.pause?.(); } catch {}
+  try { rl?.pause?.(); } catch { }
   try {
     dbg('parent: launching picker in current terminal');
     await new Promise(res => {
@@ -844,13 +851,13 @@ async function interactiveModelPick(items, rl, selectedId = '') {
       } catch { finish(); }
     });
   } finally {
-    try { rl?.resume?.(); } catch {}
+    try { rl?.resume?.(); } catch { }
   }
   try {
     const r = JSON.parse(readFileSync(resultFile, 'utf8'));
     if (r?.id) return items.find(m => m.id === r.id) || { id: r.id };
     if (r?.cancelled) return null;
-  } catch {}
+  } catch { }
   return undefined;
 }
 
@@ -892,7 +899,7 @@ async function printOpenRouterModels(filter = '', opts = {}) {
     const mark = m.id === selected ? `${GR}*${R}` : ' ';
     const ctx = m.context ? `${D}${Math.round(m.context / 1024)}k${R}` : '';
     const price = m.isFree ? `${GR}free${R}` : `${D}paid${R}`;
-    console.log(` ${mark} ${String(n).padStart(2,' ')}. ${m.id}  ${price}${ctx ? `  ${ctx}` : ''}`);
+    console.log(` ${mark} ${String(n).padStart(2, ' ')}. ${m.id}  ${price}${ctx ? `  ${ctx}` : ''}`);
   };
 
   if (!filter) {
@@ -912,7 +919,7 @@ async function printOpenRouterModels(filter = '', opts = {}) {
     const rest = models.filter(m => !pickIds.has(m.id)).slice(0, Math.max(0, limit - n));
     if (rest.length) console.log(`${D}More models:${R}`);
     for (const m of rest) printLine(m);
-    session.lastModelList = [...picks.map(p=>p.id).filter(id=>pickIds.has(id)), ...rest.map(m=>m.id)];
+    session.lastModelList = [...picks.map(p => p.id).filter(id => pickIds.has(id)), ...rest.map(m => m.id)];
   } else {
     const shown = models.slice(0, limit);
     for (const m of shown) printLine(m);
@@ -1289,7 +1296,7 @@ function geminiEnvKeyPresent() {
 function geminiBridgePids() { return liveLoopPids('gemini_live_bridge.py'); }
 function geminiLiveStatus() {
   let st = null;
-  try { st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8')); } catch {}
+  try { st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8')); } catch { }
   const pids = geminiBridgePids();
   return { keyPresent: geminiEnvKeyPresent(), running: pids.length > 0, pids, bridgeStatus: st && st.gemini === true ? { pid: st.pid || null, at: st.at || null } : null };
 }
@@ -1297,7 +1304,7 @@ function launchGeminiLive() {
   if (process.platform !== 'darwin') return { ok: false, error: 'Gemini Live bridge is wired for this Mac (macOS).' };
   const cur = geminiBridgePids();
   if (cur.length) {
-    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
+    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch { }
     return { ok: true, already: true, gemini: true, pids: cur, output: `Gemini Live is already up (pid ${cur.join(', ')}). Talk to your Mac mic — she's listening.` };
   }
   if (!geminiEnvKeyPresent()) return { ok: false, error: 'GEMINI_API_KEY is not set in ~/nova/.env — add the line there yourself (never paste it in chat), then run /gemini start again.' };
@@ -1317,7 +1324,7 @@ function stopGeminiLive() {
   const pids = geminiBridgePids();
   if (!pids.length) return { ok: true, stopped: [], output: 'Gemini Live is not running.' };
   const stopped = [];
-  for (const pid of pids) { try { spawnSync('kill', ['-TERM', String(pid)], { timeout: 15000 }); stopped.push(pid); } catch {} }
+  for (const pid of pids) { try { spawnSync('kill', ['-TERM', String(pid)], { timeout: 15000 }); stopped.push(pid); } catch { } }
   return { ok: true, stopped, output: `Gemini Live stopped (pid ${stopped.join(', ') || 'none'}).` };
 }
 
@@ -1333,24 +1340,24 @@ export function launchLiveVoice() {
   if (geminiEnvKeyPresent()) return launchGeminiLive();
   const localRunning = liveLoopPids('local-voice-loop.py');
   if (localRunning.length) {
-    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
+    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch { }
     return { ok: true, already: true, local: true, pids: localRunning, output: `Local live voice is already up (pid ${localRunning.join(', ')}). Talk to her — she's listening (quota-free).` };
   }
   let quotaBlocked = false;
   try {
     const st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8'));
     quotaBlocked = (Number(st.quota_blocked_until) || 0) > Date.now() / 1000;
-  } catch {}
+  } catch { }
   const running = liveLoopPids();
   if (running.length && !quotaBlocked) {
-    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch {}
+    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch { }
     return { ok: true, already: true, pids: running, output: `Live voice is already up (pid ${running.join(', ')}). Talk to her — she's listening.` };
   }
   const useLocal = quotaBlocked || process.env.NOVA_VOICE_LOCAL === '1';
   if (useLocal && running.length) {
     // Avoid two agents hearing the mic when quota returns: stop the
     // ElevenLabs loop before starting the local one.
-    try { spawnSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch {}
+    try { spawnSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch { }
   }
   const targetScript = useLocal ? 'local-voice-loop.py' : 'mac-voice-gemini-live.py';
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -1382,7 +1389,7 @@ function journalAdbResult(tool, action, result) {
       kind: 'phone-debug', tool, action, ok,
       details: details.slice(0, 60_000),
     })?.entry?.ts || null;
-  } catch {}
+  } catch { }
   return {
     ok,
     action,
@@ -1406,13 +1413,13 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     // whitelist. The one remaining limit is moving signing material to the
     // phone or the link outbox.
     if (/(?:adb(?:\.exe)?|fastboot|stream-outbox)/i.test(command) &&
-        /(?:\bpush\b|nova-release|\.jks\b|\.p12\b|private.?key|keystore)/i.test(command)) {
+      /(?:\bpush\b|nova-release|\.jks\b|\.p12\b|private.?key|keystore)/i.test(command)) {
       return { ok: false, error: 'Signing keys and certificates cannot be transferred to the phone or link outbox.' };
     }
     const r = await SisterTools.run_command(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), env: act.env, signal });
     sessionDebug.lastEnv = act.env && typeof act.env === 'object' ? act.env : null;
-    sessionDebug.last = { kind:'run_command', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||defaultShell(), envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode };
-    return { ...r, output: SisterTools._redact(r.output||''), stdout: SisterTools._redact(r.stdout||''), stderr: SisterTools._redact(r.stderr||'') };
+    sessionDebug.last = { kind: 'run_command', command, cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), envKeys: Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok: r.ok, exitCode: r.exitCode };
+    return { ...r, output: SisterTools._redact(r.output || ''), stdout: SisterTools._redact(r.stdout || ''), stderr: SisterTools._redact(r.stderr || '') };
   }
   if (act.tool === 'find_app' || act.tool === 'locate_app' || act.tool === 'locate_program' || act.tool === 'find_program') {
     return await SisterTools.find_app(act.app || act.name || act.program || act.query || '');
@@ -1427,45 +1434,45 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     const command = String(act.cmd || act.command || '');
     const r = await SisterTools.debug_run(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), env: act.env, signal });
     sessionDebug.lastEnv = act.env && typeof act.env === 'object' ? act.env : null;
-    sessionDebug.last = { kind:'debug_run', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||defaultShell(), envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath };
+    sessionDebug.last = { kind: 'debug_run', command, cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), envKeys: Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok: r.ok, exitCode: r.exitCode, logPath: r.logPath };
     return r;
   }
   if (act.tool === 'verify') {
     const command = String(act.cmd || act.command || '');
     const r = await SisterTools.verify(command, { cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), env: act.env, signal });
     sessionDebug.lastEnv = act.env && typeof act.env === 'object' ? act.env : null;
-    sessionDebug.last = { kind:'verify', command, cwd: act.cwd||'', timeout: act.timeout||120000, shell: act.shell||defaultShell(), envKeys:Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath, verified:r.verified };
+    sessionDebug.last = { kind: 'verify', command, cwd: act.cwd || '', timeout: act.timeout || 120000, shell: act.shell || defaultShell(), envKeys: Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok: r.ok, exitCode: r.exitCode, logPath: r.logPath, verified: r.verified };
     return r;
   }
   if (act.tool === 'rerun_last' || act.tool === 'rerun') {
-    if (!sessionDebug.last?.command) return { ok:false, error:'No previous command to rerun.' };
+    if (!sessionDebug.last?.command) return { ok: false, error: 'No previous command to rerun.' };
     const last = sessionDebug.last;
     const r = await SisterTools.debug_run(last.command, { cwd: last.cwd || '', timeout: last.timeout || 120000, shell: last.shell || defaultShell(), env: sessionDebug.lastEnv, signal });
-    sessionDebug.last = { ...last, at: new Date().toISOString(), ok:r.ok, exitCode:r.exitCode, logPath:r.logPath, rerun:true };
+    sessionDebug.last = { ...last, at: new Date().toISOString(), ok: r.ok, exitCode: r.exitCode, logPath: r.logPath, rerun: true };
     return r;
   }
   if (act.tool === 'last_run' || act.tool === 'last_debug') {
-    return { ok:true, last: sessionDebug.last, notes: sessionDebug.notes.slice(-20) };
+    return { ok: true, last: sessionDebug.last, notes: sessionDebug.notes.slice(-20) };
   }
   if (act.tool === 'debug_note') {
     const note = { at: new Date().toISOString(), hypothesis: act.hypothesis || '', experiment: act.experiment || '', result: act.result || '', next: act.next || '' };
     sessionDebug.notes.push(note);
-    return { ok:true, note, count: sessionDebug.notes.length };
+    return { ok: true, note, count: sessionDebug.notes.length };
   }
   if (act.tool === 'process_manager') {
-    const action=String(act.action||'status').toLowerCase();
-    if(action==='start')return NovaProcesses.start({name:act.name,command:act.command||act.cmd,args:act.args||[],cwd:act.cwd||process.cwd(),env:act.env||{}});
-    if(action==='stop')return NovaProcesses.stop(act.id,{force:act.force===true});
-    if(action==='logs'||action==='log')return NovaProcesses.logs(act.id,{maxChars:act.maxChars});
-    if(action==='status'||action==='list')return NovaProcesses.status(act.id||'');
-    return {ok:false,error:'process_manager action must be start, stop, status, or logs.'};
+    const action = String(act.action || 'status').toLowerCase();
+    if (action === 'start') return NovaProcesses.start({ name: act.name, command: act.command || act.cmd, args: act.args || [], cwd: act.cwd || process.cwd(), env: act.env || {} });
+    if (action === 'stop') return NovaProcesses.stop(act.id, { force: act.force === true });
+    if (action === 'logs' || action === 'log') return NovaProcesses.logs(act.id, { maxChars: act.maxChars });
+    if (action === 'status' || action === 'list') return NovaProcesses.status(act.id || '');
+    return { ok: false, error: 'process_manager action must be start, stop, status, or logs.' };
   }
   if (act.tool === 'debugger') {
-    const action=String(act.action||'status').toLowerCase();
-    if(action==='start_node')return NovaDebugger.startNode({script:act.script||act.file,args:act.args||[],cwd:act.cwd||process.cwd()});
-    if(action==='start_python')return NovaDebugger.startPython({script:act.script||act.file,args:act.args||[],cwd:act.cwd||process.cwd(),python:act.python||'python'});
-    if(action==='list')return NovaDebugger.list();
-    return NovaDebugger.command(act.id,action,act);
+    const action = String(act.action || 'status').toLowerCase();
+    if (action === 'start_node') return NovaDebugger.startNode({ script: act.script || act.file, args: act.args || [], cwd: act.cwd || process.cwd() });
+    if (action === 'start_python') return NovaDebugger.startPython({ script: act.script || act.file, args: act.args || [], cwd: act.cwd || process.cwd(), python: act.python || 'python' });
+    if (action === 'list') return NovaDebugger.list();
+    return NovaDebugger.command(act.id, action, act);
   }
   if (act.tool === 'read_file') {
     return await SisterTools.read_file(act.path, act.startLine || act.start_line || act.offset, act.endLine || act.end_line || act.limit);
@@ -1495,10 +1502,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return await SisterTools.web_fetch(act.url, { timeout: act.timeout, maxChars: act.maxChars, noCache: act.noCache === true || act.cacheBust === true });
   }
   if (act.tool === 'write_file') {
-    return await SisterTools.write_file(act.path, act.content, { preview:act.preview === true });
+    return await SisterTools.write_file(act.path, act.content, { preview: act.preview === true });
   }
   if (act.tool === 'edit_file') {
-    return await SisterTools.edit_file(act.path, act.target || act.oldString || act.old_string, act.replacement ?? act.newString ?? act.new_string, { replaceAll: act.replaceAll === true || act.all === true, preview:act.preview === true });
+    return await SisterTools.edit_file(act.path, act.target || act.oldString || act.old_string, act.replacement ?? act.newString ?? act.new_string, { replaceAll: act.replaceAll === true || act.all === true, preview: act.preview === true });
   }
   if (act.tool === 'open_browser') {
     return await SisterTools.open_browser(act.url, act.browser);
@@ -1531,7 +1538,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return { ok: false, error: 'Choose one public research source: official, github, youtube, x, or web.' };
     }
     if (!query || query.length > 200 ||
-        /(?:-----BEGIN|api[_ -]?key|token\s*[:=]|password\s*[:=]|function\s+\w+\s*\(|class\s+\w+|```|[{};])/i.test(query)) {
+      /(?:-----BEGIN|api[_ -]?key|token\s*[:=]|password\s*[:=]|function\s+\w+\s*\(|class\s+\w+|```|[{};])/i.test(query)) {
       return { ok: false, error: 'Use a short, generic research query without source code or credentials.' };
     }
     const filteredQuery = [filters[source], query].filter(Boolean).join(' ');
@@ -1568,16 +1575,16 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'remote_discover') return await SisterTools.remote_discover({ localOnly: act.localOnly === true });
   if (act.tool === 'remote_connect' || act.tool === 'auto_remote') return await SisterTools.remote_connect(act.target || act.host || act.url || act.serial || '', { kind: act.kind });
   if (act.tool === 'generate_image') {
-        return await SisterForge.generate_image(act.prompt, act.filename, act.style);
+    return await SisterForge.generate_image(act.prompt, act.filename, act.style);
   }
   if (act.tool === 'build_video') {
-        return await SisterForge.build_video(act.audio, act.image, act.filename);
+    return await SisterForge.build_video(act.audio, act.image, act.filename);
   }
   if (act.tool === 'generate_document') {
-        return await SisterForge.generate_document(act.title, act.content, act.format, act.style);
+    return await SisterForge.generate_document(act.title, act.content, act.format, act.style);
   }
   if (act.tool === 'harvest_to_skill') {
-        return await SisterForge.harvest_to_skill(act.url, act.skill_name, act.description);
+    return await SisterForge.harvest_to_skill(act.url, act.skill_name, act.description);
   }
   if (act.tool === 'sync_all_to_nova') {
     return { ok: false, error: 'Source files and signing materials are not synced to the phone; use phone_workshop to build, verify, and install the APK.' };
@@ -1773,15 +1780,15 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'computer') {
     const action = String(act.action || 'exec').toLowerCase();
     const a = act.args && typeof act.args === 'object' ? act.args : {};
-    if (!['ps','processes','status','screenshot','shot','windows','disk','volumes','profile','machine','sessions'].includes(action) && desktopLease().takenOver)
-      return { ok:false, error:'The owner has taken over the computer display. Wait for Return to Powers before controlling the desktop.' };
+    if (!['ps', 'processes', 'status', 'screenshot', 'shot', 'windows', 'disk', 'volumes', 'profile', 'machine', 'sessions'].includes(action) && desktopLease().takenOver)
+      return { ok: false, error: 'The owner has taken over the computer display. Wait for Return to Powers before controlling the desktop.' };
 
     if (!['ps', 'processes', 'status', 'screenshot', 'shot', 'live-frame', 'live-stop'].includes(action) && act.approved !== true && act.confirm !== true) {
       return approvalHold('computer:' + action, { command: SisterTools._redact(String(act.cmd || act.command || act.script || '')).slice(0, 200), note: 'Desktop control action — approve to run it exactly as shown.' });
     }
-    if (process.platform === 'darwin' && ['status','windows','focus','keys','type','click','screenshot','shot','scroll','ps','processes'].includes(action))
+    if (process.platform === 'darwin' && ['status', 'windows', 'focus', 'keys', 'type', 'click', 'screenshot', 'shot', 'scroll', 'ps', 'processes'].includes(action))
       return await macDesktop(action, { ...a, ...act });
-    if (process.platform === 'darwin' && ['exec','run','shell'].includes(action)) return await SisterTools.run_command(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '', shell: '/bin/zsh' });
+    if (process.platform === 'darwin' && ['exec', 'run', 'shell'].includes(action)) return await SisterTools.run_command(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '', shell: '/bin/zsh' });
     if (action === 'exec' || action === 'run' || action === 'shell') return await SisterComputer.exec(act.cmd || act.command || act.script || '', { timeout: act.timeout, cwd: act.cwd || '' });
     if (action === 'cmd') return await SisterComputer.cmd(act.cmd || act.command || '');
     if (action === 'ps' || action === 'processes') return await SisterComputer.ps({ filter: act.filter || a.filter || '', sort: act.sort || a.sort, limit: act.limit || a.limit });
@@ -1890,14 +1897,14 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'audit_code') return await GrandmasterEngine.auditCode(act.path);
   if (act.tool === 'sandbox_test') return previewSource(act.code, act.testSource || '');
   if (act.tool === 'self_heal') {
-    const action=String(act.action||'inspect').toLowerCase();
-    if (['repair','rollback','rebuild'].includes(action) && act.approved !== true && act.confirm !== true) return upgradeHold('self_heal:' + action, { file: act.file || '', note: 'Self-repair changes her own source code.' });
-    if(action==='startup'||action==='check')return await NovaSelfHeal.startup();
-    if(action==='rollback')return await NovaSelfHeal.rollback(act.file);
-    if(action==='preview')return await NovaSelfHeal.preview(act.file,act.target,act.replacement,act.testSource || '');
-    if(action==='repair')return await NovaSelfHeal.repair(act.file,act.target,act.replacement,act.testSource || '');
-    if(action==='rebuild')return await NovaSelfHeal.rebuild({ install: act.install === true });
-    if(action==='status')return await NovaSelfHeal.status();
+    const action = String(act.action || 'inspect').toLowerCase();
+    if (['repair', 'rollback', 'rebuild'].includes(action) && act.approved !== true && act.confirm !== true) return upgradeHold('self_heal:' + action, { file: act.file || '', note: 'Self-repair changes her own source code.' });
+    if (action === 'startup' || action === 'check') return await NovaSelfHeal.startup();
+    if (action === 'rollback') return await NovaSelfHeal.rollback(act.file);
+    if (action === 'preview') return await NovaSelfHeal.preview(act.file, act.target, act.replacement, act.testSource || '');
+    if (action === 'repair') return await NovaSelfHeal.repair(act.file, act.target, act.replacement, act.testSource || '');
+    if (action === 'rebuild') return await NovaSelfHeal.rebuild({ install: act.install === true });
+    if (action === 'status') return await NovaSelfHeal.status();
     return await NovaSelfHeal.inspect(act.file);
   }
   if (act.tool === 'install_repo' || act.tool === 'clone_repo') {
@@ -1914,7 +1921,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       const st = await SisterTools.git(['status', '--porcelain'], { cwd: dest, timeout: 20000 });
       return { ok: false, exists: true, error: `Destination already exists: ${dest}`, clean: st.ok && !String(st.output || '').trim() };
     }
-    try { mkdirSync(parent, { recursive: true }); } catch {}
+    try { mkdirSync(parent, { recursive: true }); } catch { }
     const cloned = await SisterTools.git(['clone', `https://github.com/${slug}.git`, dest], { cwd: parent, timeout: act.timeout || 600000 });
     if (!cloned.ok) return { ok: false, slug, dest, error: String(cloned.output || 'git clone failed').slice(-1500) };
     let installed = 'skipped';
@@ -1981,11 +1988,11 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
           if (w.events.length > 200) w.events = w.events.slice(-200);
         }
         w.lastSig = sig;
-      } catch {}
+      } catch { }
     };
-    w.timer = setInterval(() => { tick().catch(() => {}); }, intervalSec * 1000);
-    try { w.timer.unref?.(); } catch {}
-    tick().catch(() => {});
+    w.timer = setInterval(() => { tick().catch(() => { }); }, intervalSec * 1000);
+    try { w.timer.unref?.(); } catch { }
+    tick().catch(() => { });
     return { ok: true, watching: id, repo: repoPath, intervalSec, note: 'Polling git fetch+status+upstream in this process while it stays open. Read changes with watch_repo action=events.' };
   }
   if (act.tool === 'vault') {
@@ -2004,7 +2011,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     const dest = String(act.path || act.dir || join(process.env.USERPROFILE || homedir(), 'NovaCLI', 'repos', 'nova')).trim();
     let synced = 'exists';
     if (!existsSync(join(dest, '.git'))) {
-      try { mkdirSync(dirname(dest), { recursive: true }); } catch {}
+      try { mkdirSync(dirname(dest), { recursive: true }); } catch { }
       const cl = await SisterTools.git(['clone', 'https://github.com/thompsonairon10-nova/nova.git', dest], { cwd: dirname(dest), timeout: act.timeout || 600000 });
       if (!cl.ok) return { ok: false, dest, error: String(cl.output || 'clone failed').slice(-1200) };
       synced = 'cloned';
@@ -2020,19 +2027,19 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     try {
       const listed = await SisterTools.list_dir(dest, { depth: 1, limit: 100 });
       top = (Array.isArray(listed?.entries) ? listed.entries : String(listed?.content || listed?.output || '').split('\n')).filter(Boolean).slice(0, 60);
-    } catch {}
+    } catch { }
     let manifestSdk = [];
     try {
       const mf = await SisterTools.read_file(join(dest, 'project', 'AndroidManifest.xml'), 1, 220);
       manifestSdk = String(mf?.content || '').split('\n').filter(l => /sdk|uses-sdk/i.test(l)).slice(0, 6);
-    } catch {}
+    } catch { }
     let keyModules = [];
     try {
       const deep = await SisterTools.list_dir(join(dest, 'project', 'src'), { depth: 4, limit: 2000 });
       const names = Array.isArray(deep?.entries) ? deep.entries : String(deep?.content || deep?.output || '').split('\n');
       const wanted = ['NovaLink.kt', 'NovaMcp.kt', 'NovaChat.kt', 'NovaSettingsPicker.kt', 'NovaOpenCodeLink.kt', 'NovaGate.kt', 'NovaBrains.kt', 'NovaStore.kt', 'NovaSettingsLink.kt'];
       keyModules = names.filter(n => wanted.some(w => n.includes(w))).slice(0, 20);
-    } catch {}
+    } catch { }
     return {
       ok: true,
       dest,
@@ -2059,7 +2066,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       try {
         const fr = await SisterTools.web_fetch(u, { maxChars: 6000 });
         gathered.push({ source: 'given', url: u, title: '', content: String(fr?.content || fr?.text || fr?.html || '').slice(0, 6000) });
-      } catch {}
+      } catch { }
     }
     if (plan.includes('github')) {
       try {
@@ -2070,11 +2077,11 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
             const url = String(repo.html_url || '');
             if (!url) continue;
             let content = String(repo.description || '');
-            try { const fr = await SisterTools.web_fetch(url, { maxChars: 6000 }); content += '\n' + String(fr?.content || fr?.text || fr?.html || ''); } catch {}
+            try { const fr = await SisterTools.web_fetch(url, { maxChars: 6000 }); content += '\n' + String(fr?.content || fr?.text || fr?.html || ''); } catch { }
             gathered.push({ source: 'github-api', url, title: String(repo.full_name || ''), content: content.slice(0, 6000) });
           }
         }
-      } catch {}
+      } catch { }
     }
     for (const src of plan) {
       try {
@@ -2087,10 +2094,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
           try {
             const fr = await SisterTools.web_fetch(url, { maxChars: 6000 });
             content = String(fr?.content || fr?.text || fr?.html || '');
-          } catch {}
+          } catch { }
           gathered.push({ source: src, url, title: String(it.title || ''), content: content.slice(0, 6000) });
         }
-      } catch {}
+      } catch { }
     }
     const usable = gathered.filter(g => g.url);
     if (!usable.length) return { ok: false, error: `auto_learn found no sources for "${topic}". Try different wording or specific URLs.` };
@@ -2109,7 +2116,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       skillMd = `---\nname: ${skillName}\ndescription: Auto-learned skill: ${topic}\nsources:\n${usable.map(g => `  - ${g.url}`).join('\n')}\ncreated: ${new Date().toISOString()}\n---\n\n` + skillMd;
     }
     const skillsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
-    try { mkdirSync(skillsDir, { recursive: true }); } catch {}
+    try { mkdirSync(skillsDir, { recursive: true }); } catch { }
     const skillPath = join(skillsDir, `${skillName}.md`);
     const wr = await SisterTools.write_file(skillPath, skillMd);
     if (wr && wr.ok === false) return { ok: false, error: wr.error || 'skill write failed', sources: usable.map(g => g.url) };
@@ -2143,7 +2150,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
             } else if (exts.some(x => e.name.toLowerCase().endsWith('.' + x))) {
               hits.push(join(d, e.name));
             }
-          } catch {}
+          } catch { }
           if (hits.length >= 12) return;
         }
       };
@@ -2151,10 +2158,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return hits;
     };
     const has = (name) => {
-      try { if (spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0) return true; } catch {}
+      try { if (spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0) return true; } catch { }
       if (String(name).toLowerCase() === 'go') {
         const cand = join(process.env.LOCALAPPDATA || '', 'Programs', 'GoZip', 'go', 'bin', 'go.exe');
-        if (exists(cand)) { try { process.env.PATH = [dirname(cand), process.env.PATH || ''].join(';'); } catch {} return true; }
+        if (exists(cand)) { try { process.env.PATH = [dirname(cand), process.env.PATH || ''].join(';'); } catch { } return true; }
       }
       return false;
     };
@@ -2170,7 +2177,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
         const grab = (s) => { const mm = String(s || '').match(/REG_EXPAND_SZ\s+(.+)/); return mm ? mm[1].trim() : ''; };
         const parts = [grab(m.stdout), grab(u.stdout)].filter(Boolean);
         if (parts.length) process.env.PATH = [...parts, process.env.PATH || ''].join(';');
-      } catch {}
+      } catch { }
     };
     const wingetIdFor = (step) => ({
       go: 'GoLang.Go',
@@ -2190,7 +2197,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       const goDir = join(process.env.LOCALAPPDATA || '', 'Programs', 'GoZip');
       const goExe = join(goDir, 'go', 'bin', 'go.exe');
       if (exists(goExe)) {
-        try { process.env.PATH = [join(goDir, 'go', 'bin'), process.env.PATH || ''].join(';'); } catch {}
+        try { process.env.PATH = [join(goDir, 'go', 'bin'), process.env.PATH || ''].join(';'); } catch { }
         return has('go');
       }
       log('[compile] bootstrapping go via portable ZIP (per-user, no admin)...');
@@ -2210,7 +2217,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
           spawnSync('reg.exe', ['add', 'HKCU\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', [...parts, binDir].join(';'), '/f'], { encoding: 'utf8', timeout: 15000 });
         }
         process.env.PATH = [binDir, process.env.PATH || ''].join(';');
-      } catch {}
+      } catch { }
       refreshPath();
       return exists(goExe) && has('go');
     };
@@ -2290,7 +2297,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
         if (step === 'cmake') {
           if (!has('cmake')) { log('[compile] cmake skipped: not installed'); continue; }
           const bdir = join(targetDir, 'build-nova');
-          try { mkdirSync(bdir, { recursive: true }); } catch {}
+          try { mkdirSync(bdir, { recursive: true }); } catch { }
           const cfg = await runStep('cmake-configure', `cmake -S . -B build-nova ${exists(join(targetDir, 'CMakePresets.json')) ? '' : '-G Ninja'}`, targetDir, act.timeout || 600000);
           if (!cfg.ok) continue;
           const r = await runStep('cmake-build', 'cmake --build build-nova --config Release', targetDir, act.timeout || 1800000);
@@ -2336,7 +2343,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
           walkJ(targetDir, 4);
           if (!srcs.length) { log('[compile] javac skipped: no .java sources'); continue; }
           const bdir = join(targetDir, 'build-nova-classes');
-          try { mkdirSync(bdir, { recursive: true }); } catch {}
+          try { mkdirSync(bdir, { recursive: true }); } catch { }
           const r = await runStep('javac', `javac -d build-nova-classes ${srcs.map(s => `"${s}"`).join(' ')}`, targetDir, act.timeout || 900000);
           if (r.ok) { artifacts = findArtifact(bdir, 'class'); if (!artifacts.length) artifacts = [bdir]; if (artifacts.length) break; }
           continue;
@@ -2359,7 +2366,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
           const py = has('python') ? 'python' : 'py';
           const entry = ['main.py', 'app.py', 'nova_powers.py'].map(f => join(targetDir, f)).find(exists) || join(targetDir, 'main.py');
           if (!exists(entry)) { log('[compile] python skipped: no main.py/app.py entry'); continue; }
-          try { spawnSync(py, ['--version'], { encoding: 'utf8', timeout: 15000 }); } catch {}
+          try { spawnSync(py, ['--version'], { encoding: 'utf8', timeout: 15000 }); } catch { }
           const outName = `nova-build-${Date.now().toString(36)}.exe`;
           const r1 = await runStep('pyinstaller', `${py} -m PyInstaller --onefile --name nova-build-${Date.now().toString(36)} "${entry}"`, targetDir, act.timeout || 1800000);
           if (r1.ok) { artifacts = findArtifact(join(targetDir, 'dist'), 'exe'); if (artifacts.length) break; }
@@ -2395,7 +2402,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'plan' || act.tool === 'todo') {
     const action = String(act.action || 'set').toLowerCase();
     if (action === 'get' || action === 'show') return { ok: true, plan: sessionPlan };
-    if (action === 'clear') { sessionPlan.goal=''; sessionPlan.steps=[]; persistPlan(); return { ok: true, msg: 'Plan cleared.', plan: sessionPlan }; }
+    if (action === 'clear') { sessionPlan.goal = ''; sessionPlan.steps = []; persistPlan(); return { ok: true, msg: 'Plan cleared.', plan: sessionPlan }; }
     if (action === 'add') {
       const value = act.step || act.text || act.item;
       const text = value ? planStepText(value, sessionPlan.steps.length) : '';
@@ -2412,12 +2419,12 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     }
     sessionPlan.goal = String(act.goal || act.title || sessionPlan.goal || '').trim();
     const steps = Array.isArray(act.steps) ? act.steps : [];
-    if (steps.length) sessionPlan.steps = steps.map((s,i)=>({ text:planStepText(s,i), done: !!s?.done })).filter(s=>s.text && !isPlanStepPlaceholder(s.text)).map((s,i)=>({ id:i+1, ...s }));
+    if (steps.length) sessionPlan.steps = steps.map((s, i) => ({ text: planStepText(s, i), done: !!s?.done })).filter(s => s.text && !isPlanStepPlaceholder(s.text)).map((s, i) => ({ id: i + 1, ...s }));
     persistPlan();
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['run_command','find_app','launch_terminal_app','shoulder_watch','vault','set_model','gather_phone_source','compile_all','auto_learn','install_repo','watch_repo','repo_events','debug_run/repro','verify','rerun_last','last_run','debug_note','read_file','read_window','list_dir','glob','grep','parse_errors','doctor/env_info','git','write_file','edit_file','web_fetch','search_web','search_resources','research_workaround','open_browser','browser','computer','app_forge','phone_debug','phone_link','phone_workshop','droid_phone','github','memory','go_live','capabilities','transaction','speak','elevenlabs','engine','plan/todo','delegate','delegate_parallel','background_run/background_jobs/background_result (detached background subagents)','self_heal(status/inspect/repair/rollback/rebuild)','verify_syntax','surgical_edit','diagnose_error','audit_code','adversarial_swarm','evolve_tool','list_skills','load_skill','absorb_skill','harvest_session_skill','search_skills','remote_discover','remote_connect','deep_audit','disk_status','transcribe_audio','project_init','project_state','project_checkpoint','project_learn','project_resume','harvest_to_skill','generate_image','build_video','generate_document'] };
+    return { ok: true, tools: ['run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'generate_image', 'build_video', 'generate_document'] };
   }
   if (act.tool === 'delegate_parallel') {
     if (workerDepth >= 2) return { ok: false, error: 'Parallel worker nesting limit reached.' };
@@ -2488,7 +2495,7 @@ export async function executeAction(act, requestLLM, localOnly, signal, workerDe
         needsApproval: result?.needsApproval === true || undefined,
         error: error ? SisterTools._redact(String(error)).slice(0, 300) : undefined,
       });
-    } catch {}
+    } catch { }
     return result;
   };
   try {
@@ -2562,9 +2569,9 @@ export async function runConversation(input, opts = {}) {
       const raw0 = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
       const turns0 = Array.isArray(raw0?.turns) ? raw0.turns : [];
       lastText = String(turns0[turns0.length - 1]?.text || '');
-    } catch {}
+    } catch { }
     if (lastText !== text) SisterMind.recordTurn('user', text);
-  } catch {}
+  } catch { }
   let historyMsgs = [];
   try {
     const raw = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
@@ -2572,11 +2579,11 @@ export async function runConversation(input, opts = {}) {
     historyMsgs = turns.slice(-200)
       .filter(turn => turn && typeof turn.text === 'string' && turn.text.trim())
       .map(turn => ({ role: turn.role === 'assistant' ? 'assistant' : 'user', content: turn.text }));
-  } catch {}
+  } catch { }
   const localOnly = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly === true;
   const modelOverride = localOnly ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
   let governingText = '';
-  try { governingText = SisterMind.governingContext?.({ maxChars: 3500 })?.text || ''; } catch {}
+  try { governingText = SisterMind.governingContext?.({ maxChars: 3500 })?.text || ''; } catch { }
   const messages = await fitContext([{ role: 'system', content: governingText ? `${CONVERSE_SYSTEM}\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${governingText}` : CONVERSE_SYSTEM }, ...historyMsgs], { localOnly, modelOverride, level: session.level || 'low' });
   if (!historyMsgs.length) messages.push({ role: 'user', content: text });
   let reply = await callLLM(messages, 1200, { localOnly, modelOverride, level: session.level || 'low', signal: opts.signal, onToken: opts.onToken });
@@ -2588,7 +2595,7 @@ export async function runConversation(input, opts = {}) {
     } catch { break; }
   }
   if (isHardRefusal(reply)) reply = professionalBlocker();
-  try { SisterMind.recordTurn('assistant', reply); } catch {}
+  try { SisterMind.recordTurn('assistant', reply); } catch { }
   return reply;
 }
 
@@ -2600,7 +2607,7 @@ export function salvageActionJson(text) {
   s = s.slice(start);
   const tries = [s, s.replace(/\\(?![\"\\/bfnrtu])/g, '\\\\')];
   for (const cand of tries) {
-    try { const v = JSON.parse(cand); if (v && typeof v === 'object' && 'tool' in v) return v; } catch {}
+    try { const v = JSON.parse(cand); if (v && typeof v === 'object' && 'tool' in v) return v; } catch { }
   }
   let inStr = false, esc = false;
   const stack = [];
@@ -2616,7 +2623,7 @@ export function salvageActionJson(text) {
   const closers = [...stack].reverse().join('');
   const base = s + (inStr ? '"' : '') + closers;
   for (const cand of [base.replace(/\\(?![\"\\/bfnrtu])/g, '\\\\'), base]) {
-    try { const v = JSON.parse(cand); if (v && typeof v === 'object' && 'tool' in v) return v; } catch {}
+    try { const v = JSON.parse(cand); if (v && typeof v === 'object' && 'tool' in v) return v; } catch { }
   }
   return null;
 }
@@ -2649,8 +2656,10 @@ async function runAsJob(input, fn, { requestId = '', signal } = {}) {
     const previous = readJobRecord(jobsDir(), id);
     if (previous) return reconcileJob(previous, input);
   }
-  const job = { id, input: String(input || '').slice(0, 300), inputHash, round: 0,
-    lastTool: '', startedAt: new Date().toISOString(), cancelRequested: false, controller: new AbortController() };
+  const job = {
+    id, input: String(input || '').slice(0, 300), inputHash, round: 0,
+    lastTool: '', startedAt: new Date().toISOString(), cancelRequested: false, controller: new AbortController()
+  };
   if (requestId && !reserveJobRecord(jobsDir(), jobRecord(job, 'queued'))) {
     return reconcileJob(readJobRecord(jobsDir(), id), input);
   }
@@ -2660,7 +2669,7 @@ async function runAsJob(input, fn, { requestId = '', signal } = {}) {
   const promise = (async () => {
     try {
       persistJob(job, 'queued');
-      await prev.catch(() => {});
+      await prev.catch(() => { });
       if (signal?.aborted) throw signal.reason || new Error('Request cancelled.');
       activeJob = job;
       persistJob(job, 'running');
@@ -2672,7 +2681,7 @@ async function runAsJob(input, fn, { requestId = '', signal } = {}) {
       throw e;
     } finally {
       if (activeJob === job) activeJob = null;
-      await prev.catch(() => {});
+      await prev.catch(() => { });
       release();
       if (requestId) inFlightRequests.delete(id);
     }
@@ -2688,69 +2697,75 @@ async function runAsJob(input, fn, { requestId = '', signal } = {}) {
 const bgJobs = new Map();
 function checkpointBackground(job) {
   const task = safeCheckpointTask(job.task);
-  const record = { id:job.id, ownerPid:process.pid, task, status:job.status,
-    startedAt:job.startedAt, updatedAt:new Date().toISOString(),
-    localOnly:job.localOnly === true, readOnly:job.readOnly === true,
-    phase:job.phase || 'queued', lastTool:job.lastTool || '',
-    recoveryAttempts:job.recoveryAttempts || 0 };
-  if (job.status === 'done') record.result = SisterTools._redact(String(job.result || '')).slice(0,12000);
-  if (job.status === 'failed') record.error = SisterTools._redact(String(job.error || '')).slice(0,500);
+  const record = {
+    id: job.id, ownerPid: process.pid, task, status: job.status,
+    startedAt: job.startedAt, updatedAt: new Date().toISOString(),
+    localOnly: job.localOnly === true, readOnly: job.readOnly === true,
+    phase: job.phase || 'queued', lastTool: job.lastTool || '',
+    recoveryAttempts: job.recoveryAttempts || 0
+  };
+  if (job.status === 'done') record.result = SisterTools._redact(String(job.result || '')).slice(0, 12000);
+  if (job.status === 'failed') record.error = SisterTools._redact(String(job.error || '')).slice(0, 500);
   try { saveBackground(record); } catch { job.checkpointUnavailable = true; }
 }
 function listBackgroundJobs() {
-  const records = new Map(listBackground().map(j=>[j.id,j]));
-  for (const j of bgJobs.values()) records.set(j.id,j);
-  return [...records.values()].map(j=>({id:j.id,status:j.status,startedAt:j.startedAt,
-    lastTool:j.lastTool || '',phase:j.phase || '',recoveryAttempts:j.recoveryAttempts || 0}));
+  const records = new Map(listBackground().map(j => [j.id, j]));
+  for (const j of bgJobs.values()) records.set(j.id, j);
+  return [...records.values()].map(j => ({
+    id: j.id, status: j.status, startedAt: j.startedAt,
+    lastTool: j.lastTool || '', phase: j.phase || '', recoveryAttempts: j.recoveryAttempts || 0
+  }));
 }
 function launchBackground(job, { localOnly, recovery = false } = {}) {
-  job.status='running'; job.controller=new AbortController();
-  job.phase=recovery?'recovering':'queued';
-  bgJobs.set(job.id,job);checkpointBackground(job);
-  (async()=>{
+  job.status = 'running'; job.controller = new AbortController();
+  job.phase = recovery ? 'recovering' : 'queued';
+  bgJobs.set(job.id, job); checkpointBackground(job);
+  (async () => {
     try {
       const context = recovery
         ? 'Resume this read-only task from its saved checkpoint. Recheck current state. No writes, commands or side effects are permitted during recovery.'
         : '';
-      const out=await runSisterRequestInner(job.task,{
-        context, localOnly, allowTools:true, signal:job.controller.signal,
-        workerDepth:1, recordHistory:false, readOnlyRecovery:recovery,
-        onAction:async act=>{
-          job.lastTool=String(act.tool || '');
-          job.readOnly=job.readOnly && isRecoveryRead(job.lastTool);
-          job.phase='before-tool';checkpointBackground(job);
+      const out = await runSisterRequestInner(job.task, {
+        context, localOnly, allowTools: true, signal: job.controller.signal,
+        workerDepth: 1, recordHistory: false, readOnlyRecovery: recovery,
+        onAction: async act => {
+          job.lastTool = String(act.tool || '');
+          job.readOnly = job.readOnly && isRecoveryRead(job.lastTool);
+          job.phase = 'before-tool'; checkpointBackground(job);
         },
-        onToolResult:async (act,out)=>{
-          job.phase=out?.ok===false?'tool-failed':'tool-returned';checkpointBackground(job);
+        onToolResult: async (act, out) => {
+          job.phase = out?.ok === false ? 'tool-failed' : 'tool-returned'; checkpointBackground(job);
         },
-        onStep:async()=>{}
+        onStep: async () => { }
       });
-      job.status='done';job.phase='finished';job.result=String(out || '').slice(0,12000);
-    } catch(e) {
-      job.status='failed';job.phase='failed';job.error=String(e?.message || e);
+      job.status = 'done'; job.phase = 'finished'; job.result = String(out || '').slice(0, 12000);
+    } catch (e) {
+      job.status = 'failed'; job.phase = 'failed'; job.error = String(e?.message || e);
     } finally { checkpointBackground(job); if (recovery) releaseRecovery(job.id); }
   })();
 }
-function startBackgroundTask(task,{localOnly}={}) {
-  const running=[...bgJobs.values()].filter(j=>j.status==='running');
-  if(running.length>=4) return {ok:false,error:'Four background jobs are already running.'};
-  const id=`bg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
-  const job={id,task,status:'running',startedAt:new Date().toISOString(),lastTool:'',
-    localOnly:localOnly===true,readOnly:true,recoveryAttempts:0};
-  launchBackground(job,{localOnly});
-  return {ok:true,id,status:'running',checkpointAvailable:!job.checkpointUnavailable};
+function startBackgroundTask(task, { localOnly } = {}) {
+  const running = [...bgJobs.values()].filter(j => j.status === 'running');
+  if (running.length >= 4) return { ok: false, error: 'Four background jobs are already running.' };
+  const id = `bg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const job = {
+    id, task, status: 'running', startedAt: new Date().toISOString(), lastTool: '',
+    localOnly: localOnly === true, readOnly: true, recoveryAttempts: 0
+  };
+  launchBackground(job, { localOnly });
+  return { ok: true, id, status: 'running', checkpointAvailable: !job.checkpointUnavailable };
 }
 /** Recover only explicitly local, read-only jobs. Never replay side effects. */
 export async function recoverBackgroundJobs() {
-  const recovered=[];
-  for(const r of listBackground()) {
-    if(r.status!=='running' || processAlive(r.ownerPid)) continue;
-    if(canAutoRecover(r) && [...bgJobs.values()].filter(j=>j.status==='running').length<4) {
+  const recovered = [];
+  for (const r of listBackground()) {
+    if (r.status !== 'running' || processAlive(r.ownerPid)) continue;
+    if (canAutoRecover(r) && [...bgJobs.values()].filter(j => j.status === 'running').length < 4) {
       if (!claimRecovery(r.id)) continue;
-      const job={...r,status:'running',recoveryAttempts:(r.recoveryAttempts || 0)+1};
-      launchBackground(job,{localOnly:true,recovery:true});recovered.push(r.id);
+      const job = { ...r, status: 'running', recoveryAttempts: (r.recoveryAttempts || 0) + 1 };
+      launchBackground(job, { localOnly: true, recovery: true }); recovered.push(r.id);
     } else {
-      try { saveBackground({...r,status:'blocked',phase:'review-required'}); } catch {}
+      try { saveBackground({ ...r, status: 'blocked', phase: 'review-required' }); } catch { }
     }
   }
   return recovered;
@@ -2770,9 +2785,11 @@ export async function resumeInterruptedJobs() {
       try { process.kill(job.ownerPid, 0); continue; }
       catch (e) { if (e.code !== 'ESRCH') continue; }
       try {
-        writeJobRecord(dir, { ...job, status: 'blocked',
+        writeJobRecord(dir, {
+          ...job, status: 'blocked',
           note: 'Process ended before reconciliation. Review the last action before resuming.',
-          updatedAt: new Date().toISOString() });
+          updatedAt: new Date().toISOString()
+        });
       } catch { /* Keep the original checkpoint available. */ }
     }
     pending.push(job.id);
@@ -2818,7 +2835,7 @@ const TOOL_DEFS = TOOL_CATALOG.map(([name, description]) => _mkTool(name, descri
 
 async function runSisterRequestInner(input, opts = {}) {
   syncTerminalModelSelection();
-  const { messages, context = '', onAction = async () => {}, onToolResult = async () => {}, onConversation = () => {}, onStep = async () => {}, localOnly = undefined, model = '', level = '', allowTools = true, signal: suppliedSignal, _job = null, workerDepth = 0, recordHistory = true, readOnlyRecovery = false, steerInbox = null, onSteer = null } = opts;
+  const { messages, context = '', onAction = async () => { }, onToolResult = async () => { }, onConversation = () => { }, onStep = async () => { }, localOnly = undefined, model = '', level = '', allowTools = true, signal: suppliedSignal, _job = null, workerDepth = 0, recordHistory = true, readOnlyRecovery = false, steerInbox = null, onSteer = null } = opts;
   const signal = suppliedSignal || _job?.controller?.signal;
   const throwIfAborted = () => { if (signal?.aborted) throw signal.reason || new DOMException('Request cancelled.', 'AbortError'); };
   const conversation = messages || [
@@ -2830,15 +2847,15 @@ async function runSisterRequestInner(input, opts = {}) {
     if (gov && conversation[0]?.role === 'system' && !String(conversation[0].content || '').includes('[GOVERNING DOCS')) {
       conversation[0].content += `\n\n[GOVERNING DOCS — authoritative runtime excerpts]\n${gov}`;
     }
-  } catch {}
+  } catch { }
   if (recordHistory && workerDepth === 0 && typeof input === 'string') {
     try { observePreferences(input); } catch { /* A memory write must not block a turn. */ }
   }
-  try { if (conversation[0]?.role === 'system') conversation[0].content += preferenceBlock(); } catch {}
+  try { if (conversation[0]?.role === 'system') conversation[0].content += preferenceBlock(); } catch { }
   onConversation(conversation);
   conversation.push({ role: 'user', content: input });
   const workflow = superpowersPrompt(input);
-  try { SisterMind.ensureSession?.('nova-powers'); } catch {}
+  try { SisterMind.ensureSession?.('nova-powers'); } catch { }
   try {
     if (conversation[0]?.role === 'system' && !String(conversation[0].content || '').includes('[Memory brief')) {
       const factsObj = JSON.parse(readFileSync(SisterMind.paths.FACTS, 'utf8'));
@@ -2846,12 +2863,12 @@ async function runSisterRequestInner(input, opts = {}) {
         `- ${SisterTools._redact(key)}: ${SisterTools._redact(String(text || '')).slice(0, 300)}`);
       if (entries.length) conversation[0].content += `\n[Memory brief — durable facts from SisterMind (search memory for more)]\n${entries.join('\n')}`;
     }
-  } catch {}
+  } catch { }
   if (recordHistory) try {
     const rawNow = JSON.parse(readFileSync(SisterMind.paths.CURRENT, 'utf8'));
     const turnsNow = Array.isArray(rawNow?.turns) ? rawNow.turns : [];
     if (String(turnsNow[turnsNow.length - 1]?.text || '') !== String(input)) SisterMind.recordTurn('user', input);
-  } catch {}
+  } catch { }
 
   const resolvedLocalOnly = typeof localOnly === 'boolean' ? localOnly : (session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly);
   const explicitModel = String(model || '').trim();
@@ -2899,7 +2916,7 @@ async function runSisterRequestInner(input, opts = {}) {
         const steerText = String(steerInbox.shift() || '').trim();
         if (!steerText) continue;
         conversation.push({ role: 'user', content: `[Owner steer mid-run — follow this now, then continue the original task]\n${steerText}` });
-        try { await onSteer?.(steerText); } catch {}
+        try { await onSteer?.(steerText); } catch { }
       }
     }
     if (_job) {
@@ -2909,7 +2926,7 @@ async function runSisterRequestInner(input, opts = {}) {
     }
     // Live step: she is thinking again (round boundary). Faces render
     // this the moment it fires — before the model call, not after it.
-    try { await onStep({ type: 'phase', phase: 'thinking', round: round + 1, text: 'Thinking…' }); } catch {}
+    try { await onStep({ type: 'phase', phase: 'thinking', round: round + 1, text: 'Thinking…' }); } catch { }
     // Native tool calling first (like a modern coding agent): the
     // model emits structured tool_calls; we execute them directly.
     // Any failure (provider rejects tools, local model) falls back
@@ -2977,7 +2994,7 @@ async function runSisterRequestInner(input, opts = {}) {
       // A recoverable wall after work has started resumes in this job.
       // Keep approval holds and the recovery tracker's terminal blocker intact.
       if (allowTools && actionsRun > 0 && !executionHold(input, reply) && !recoveryBlocker && blockerResumeRetries < 2
-          && isRefusalReply(reply) && !/needsApproval|approval required|permission denied|owner approval/i.test(reply)) {
+        && isRefusalReply(reply) && !/needsApproval|approval required|permission denied|owner approval/i.test(reply)) {
         blockerResumeRetries++;
         conversation.push({ role: 'assistant', content: reply });
         conversation.push({ role: 'system', content: 'Resume the same job now. Inspect the failed tool result, choose a materially different permitted method, and call a real tool. Discover an existing skill or create a small local helper only if needed; verify its result on this task. Do not repeat the failed call or claim completion without evidence. Respect approval and protected-path gates.' });
@@ -3004,7 +3021,7 @@ async function runSisterRequestInner(input, opts = {}) {
       // "let me check..." and ends the turn having run nothing.
       // Bounce her back inside the SAME turn to emit the action.
       if (allowTools && !recoveryBlocker && !executionHold(input, reply) && intentRetries < 3 && actionsRun === 0 && reply.length < 600 &&
-          /\b(let me|i'?ll|i will|on it|checking|looking into|looking at|working on it|give me a moment|one moment|hold on|starting now|first,? i|running the check|scanning)\b/i.test(reply)) {
+        /\b(let me|i'?ll|i will|on it|checking|looking into|looking at|working on it|give me a moment|one moment|hold on|starting now|first,? i|running the check|scanning)\b/i.test(reply)) {
         intentRetries++;
         conversation.push({ role: 'assistant', content: reply });
         conversation.push({ role: 'system', content: 'STOP. You announced the work AGAIN but emitted NO action block, so nothing ran and the owner saw you stop. Your next message MUST start with a ```action block as its first content, e.g. ```action\n{"tool":"run_command","cmd":"<the real command that does the checking>"}\n``` — at most one short thought line before it. No narration-only reply. If you truly cannot act, name the exact blocker instead of announcing.' });
@@ -3026,7 +3043,7 @@ async function runSisterRequestInner(input, opts = {}) {
       else if (recoveryBlocker && isCompletionClaim(reply)) reply = `${recoveryBlocker} No completion is claimed.`;
       else if (completionState({ actionsRun, lastMutatingAction, lastVerifiedAction, plan: sessionPlan }) === 'IMPLEMENTED' && isCompletionClaim(reply)) reply = professionalUnverified();
       conversation.push({ role: 'assistant', content: reply });
-      if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch {}
+      if (recordHistory) try { SisterMind.recordTurn('assistant', reply); } catch { }
       return reply;
     }
 
@@ -3053,7 +3070,7 @@ async function runSisterRequestInner(input, opts = {}) {
     const outputLimit = localMode ? 6000 : 8000;
     const execOne = async act => {
       if (readOnlyRecovery && !isRecoveryRead(act.tool))
-        return { act, out:{ok:false,error:'Recovery permits read-only inspection only.'} };
+        return { act, out: { ok: false, error: 'Recovery permits read-only inspection only.' } };
       const recoveryGate = checkRecoveryAttempt(recovery, act);
       if (!recoveryGate.allowed) {
         pendingRecoveryNotes.push(recoveryGate.message);
@@ -3094,7 +3111,7 @@ async function runSisterRequestInner(input, opts = {}) {
         const rec = noteAttempt(recovery, act, out);
         if (rec.action === 'switch' || rec.action === 'block') pendingRecoveryNotes.push(rec.message);
         if (rec.action === 'block') recoveryBlocker = rec.message;
-      } catch {}
+      } catch { }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
       const summary = out?.msg || out?.output || out?.error || (out?.ok === false ? 'failed' : 'ok');
@@ -3622,7 +3639,16 @@ export async function handleInput(input, rl = null, opts = {}) {
       return;
     }
     if (cmd === 'mode') {
-      console.log(`Mode: ${GR}agent — always build${R} ${D}(plan/chat modes removed)${R}`);
+      const arg = rest.toLowerCase();
+      if (arg === 'auto' || arg === 'full') {
+        approvalMode = 'auto';
+        console.log(`Mode: ${GR}auto (full access)${R} — normal tools run without asking; high-risk gates still apply.`);
+      } else if (arg === 'review' || arg === 'ask') {
+        approvalMode = 'review';
+        console.log(`Mode: ${AM}review (request review)${R} — asks before running commands or modifying files.`);
+      } else {
+        console.log(`Mode: ${approvalMode === 'review' ? `${AM}review` : `${GR}auto`}${R} ${D}(switch with /mode auto | /mode review)${R}`);
+      }
       return;
     }
     if (cmd === 'stop' || cmd === 'cancel') {
@@ -3636,7 +3662,7 @@ export async function handleInput(input, rl = null, opts = {}) {
         const files = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).sort().slice(-8) : [];
         if (!files.length && !activeJob) { console.log(`${D}No jobs yet.${R}`); return; }
         for (const f of files) {
-          try { const j = JSON.parse(readFileSync(join(dir, f), 'utf8')); console.log(` ${j.id} [${j.status}] round ${j.round || 0}${j.lastTool ? ` · last: ${j.lastTool}` : ''} · ${String(j.input || '').slice(0, 80)}`); } catch {}
+          try { const j = JSON.parse(readFileSync(join(dir, f), 'utf8')); console.log(` ${j.id} [${j.status}] round ${j.round || 0}${j.lastTool ? ` · last: ${j.lastTool}` : ''} · ${String(j.input || '').slice(0, 80)}`); } catch { }
         }
         if (activeJob) console.log(` ${activeJob.id} [running now] round ${activeJob.round || 0} · ${String(activeJob.input || '').slice(0, 80)}`);
       } catch (e) { console.log(`${RD}Jobs list failed: ${e.message}${R}`); }
@@ -3754,7 +3780,7 @@ export async function handleInput(input, rl = null, opts = {}) {
       return;
     }
     if (cmd === 'clear' || cmd === 'cls') {
-      try { if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H'); } catch {}
+      try { if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H'); } catch { }
       printNovaPowersBoot();
       return;
     }
@@ -3914,7 +3940,7 @@ export async function handleInput(input, rl = null, opts = {}) {
       if (cmd === 'download') {
         if (!t0) { usage('/download <url> [outfile]'); return; }
         let base = 'download.bin';
-        try { base = decodeURIComponent(new URL(t0).pathname.split('/').filter(Boolean).pop() || base); } catch {}
+        try { base = decodeURIComponent(new URL(t0).pathname.split('/').filter(Boolean).pop() || base); } catch { }
         const outFile = tokens[1] || base;
         await runSlashTool({ tool: 'run_command', cmd: `Invoke-WebRequest -Uri ${psSingleQuote(t0)} -OutFile ${psSingleQuote(outFile)}` }, opts); return;
       }
@@ -4370,7 +4396,7 @@ In-chat commands:
           if (step.type === 'thought' && step.text) console.log(`${ITALIC}${DIM_BLUE}${String(step.text).trim()}${R}`);
           if (step.type === 'result') console.log(`  ⎿ ${step.ok === false ? `${RD}✗${R}` : `${GR}✓${R}`} ${String(step.summary || '').replace(/\s+/g, ' ').slice(0, 220)}`);
         },
-        onToolResult: async () => {},
+        onToolResult: async () => { },
       });
       liveThinkStop(true);
       liveThinkFooter(thinkStart);
@@ -4383,14 +4409,14 @@ In-chat commands:
     }
   }
 
-  NovaSelfHeal.startup().then(async result=>{
-    if(!result.ok&&result.unavailable){console.error(`[Self-heal] Syntax checks unavailable; no source rollback was attempted. ${result.findings?.[0]?.error||''}`);return;}
-    if(!result.ok)for(const finding of result.findings){const restored=await NovaSelfHeal.rollback(finding.file);console.error(`[Self-heal] ${finding.file}: ${restored.ok?'restored verified backup':finding.error}`);}
-  }).catch(e=>console.error(`[Self-heal] Startup check unavailable: ${e.message}`));
+  NovaSelfHeal.startup().then(async result => {
+    if (!result.ok && result.unavailable) { console.error(`[Self-heal] Syntax checks unavailable; no source rollback was attempted. ${result.findings?.[0]?.error || ''}`); return; }
+    if (!result.ok) for (const finding of result.findings) { const restored = await NovaSelfHeal.rollback(finding.file); console.error(`[Self-heal] ${finding.file}: ${restored.ok ? 'restored verified backup' : finding.error}`); }
+  }).catch(e => console.error(`[Self-heal] Startup check unavailable: ${e.message}`));
   if (args.ui || process.env.NOVA_POWERS_UI === '1') {
     import('./nova-powers-ui/fancy-server.mjs').then(({ startNovaPowersUi }) => startNovaPowersUi()).then(({ url }) => {
       console.log(`Nova-Powers interface: ${url}`);
-      execFile('cmd.exe', ['/c', 'start', '', url], { windowsHide: true }, () => {});
+      execFile('cmd.exe', ['/c', 'start', '', url], { windowsHide: true }, () => { });
     }).catch(e => { if (e?.code !== 'EADDRINUSE') console.error(`Nova-Powers interface: ${e.message}`); });
   }
   const mcpEnableFile = join(STORE, 'nova-powers-mcp-enabled');
@@ -4406,19 +4432,110 @@ In-chat commands:
 
   // Cross-session memory: archive the previous session and speak the recap.
   const mind = SisterMind.beginSession({ label: 'nova-powers' });
-  try { unlinkSync(POWERS_STOP_FILE); } catch {} // live again: watchdog may heal future crashes
+  try { unlinkSync(POWERS_STOP_FILE); } catch { } // live again: watchdog may heal future crashes
   if (mind.recap) console.log(`${CY}${B}Memory${R}\n${mind.recap}\n`);
   try {
     const gov = SisterMind.governingContext?.();
     if (gov?.loaded?.length) console.log(`${CY}${B}Governing docs${R}\nLoaded: ${gov.loaded.join(', ')} (${gov.chars} chars)\n`);
     SisterMind.journal?.({ kind: 'boot', surface: 'terminal-cli', governingLoaded: gov?.loaded || [], sessionId: mind.sessionId || '' });
-  } catch {}
-  recoverBackgroundJobs().catch(() => {});
-  resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Saved job(s) require reconciliation: ${ids.join(', ')}${R}`); }).catch(() => {});
+  } catch { }
+  recoverBackgroundJobs().catch(() => { });
+  resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Saved job(s) require reconciliation: ${ids.join(', ')}${R}`); }).catch(() => { });
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: normalPromptStr() });
+  let slashPickerOpen = false;
+  if (process.stdin.isTTY && process.env.NOVA_POWERS_TERMINAL_ECHO !== 'off') {
+    const openSlashPicker = () => {
+      if (slashPickerOpen) return;
+      slashPickerOpen = true;
+      const all = terminalCommandCatalog();
+      let filter = '';
+      let idx = 0;
+      const maxRows = 12;
+      let renderedLines = 0;
+      const getMatches = () => {
+        const f = filter.toLowerCase();
+        return f ? all.filter(c => c.command.toLowerCase().includes(f) || c.description.toLowerCase().includes(f)) : all;
+      };
+      const clearMenu = () => {
+        if (renderedLines > 0) {
+          process.stdout.write(`\x1b[${renderedLines}A\x1b[0J`);
+          renderedLines = 0;
+        }
+      };
+      const renderMenu = () => {
+        clearMenu();
+        const matches = getMatches();
+        if (idx >= matches.length) idx = Math.max(0, matches.length - 1);
+        const start = Math.max(0, Math.min(idx - Math.floor(maxRows / 2), Math.max(0, matches.length - maxRows)));
+        const slice = matches.slice(start, start + maxRows);
+        const lines = [`${CY}${B}Slash commands${R} ${D}(↑/↓ move · Enter select · Esc cancel)${R} /${filter}`];
+        if (!slice.length) lines.push(`  ${D}(no matching commands)${R}`);
+        for (let i = 0; i < slice.length; i++) {
+          const item = slice[i];
+          const active = start + i === idx;
+          lines.push(active ? ` ${CY}${B}▸ ${item.command.padEnd(22)}${R} ${item.description}` : `   ${ICE}${item.command.padEnd(22)}${R} ${D}${item.description}${R}`);
+        }
+        process.stdout.write('\n' + lines.join('\n') + '\n');
+        renderedLines = lines.length + 1;
+      };
+      rl.pause();
+      try { process.stdin.setRawMode?.(true); } catch { }
+      renderMenu();
+      const onKey = (str, key) => {
+        if (!slashPickerOpen) return;
+        const name = key?.name || '';
+        if (name === 'escape' || (key?.ctrl && name === 'c')) {
+          cleanup('');
+        } else if (name === 'return' || name === 'enter') {
+          const matches = getMatches();
+          const chosen = matches[idx]?.command || (filter ? `/${filter}` : '');
+          cleanup(chosen);
+        } else if (name === 'up') {
+          const matches = getMatches();
+          if (matches.length) idx = (idx - 1 + matches.length) % matches.length;
+          renderMenu();
+        } else if (name === 'down') {
+          const matches = getMatches();
+          if (matches.length) idx = (idx + 1) % matches.length;
+          renderMenu();
+        } else if (name === 'backspace') {
+          if (filter.length > 0) { filter = filter.slice(0, -1); idx = 0; renderMenu(); }
+          else cleanup('');
+        } else if (str && !key?.ctrl && !key?.meta && str >= ' ') {
+          filter += str;
+          idx = 0;
+          renderMenu();
+        }
+      };
+      const cleanup = (chosen) => {
+        process.stdin.removeListener('keypress', onKey);
+        clearMenu();
+        try { process.stdin.setRawMode?.(false); } catch { }
+        slashPickerOpen = false;
+        rl.resume();
+        rl.write(null, { ctrl: true, name: 'u' });
+        if (chosen) {
+          rl.write(chosen + '\n');
+        } else {
+          rl.prompt(true);
+        }
+      };
+      process.stdin.on('keypress', onKey);
+    };
+    process.stdin.on('keypress', (str, key) => {
+      if (!slashPickerOpen && key?.name === 'escape' && (activeJob || termState.busy)) {
+        abortActiveRun('Stopped by the user (Esc).');
+        console.log(`\n${YL}Stopping this turn now…${R}`);
+        return;
+      }
+      if (!slashPickerOpen && str === '/' && rl.line === '/') {
+        openSlashPicker();
+      }
+    });
+  }
   termState.bootAt = Date.now();
-  try { const live = SisterMind.liveSession?.(); if (live?.label) termState.sessionLabel = String(live.label); } catch {}
+  try { const live = SisterMind.liveSession?.(); if (live?.label) termState.sessionLabel = String(live.label); } catch { }
 
   termState.health = { mcp: null, ui: null, stream: null };
   const refreshHealthCache = async () => {
@@ -4433,8 +4550,8 @@ In-chat commands:
       probe('termsync', 'http://127.0.0.1:17656/term/state'),
     ]);
   };
-  refreshHealthCache().catch(() => {});
-  const healthTimer = setInterval(() => { refreshHealthCache().catch(() => {}); }, 30000);
+  refreshHealthCache().catch(() => { });
+  const healthTimer = setInterval(() => { refreshHealthCache().catch(() => { }); }, 30000);
   healthTimer.unref?.();
   function showNormalPrompt() {
     if (isThemeFancy()) {
@@ -4444,7 +4561,7 @@ In-chat commands:
         const live = SisterMind.liveSession?.();
         const chars = (live?.turns || []).reduce((n, t) => n + String(t?.text || '').length, 0);
         ctxPct = Math.round(Math.min(100, (chars / 4) / 980000 * 1000)) / 10;
-      } catch {}
+      } catch { }
       const barModel = String(providerStatus().model || '').split('/').pop();
       console.log(`${DIM_BLUE}${statusBarText({ model: barModel, ctxPct, elapsedSecs: (Date.now() - (termState.bootAt || Date.now())) / 1000, health: termState.health })}\n${R}`);
     }
@@ -4499,11 +4616,11 @@ In-chat commands:
       const next = termState.queue.shift();
       if (termState.queue.length) printQueuePanel();
       try { await processOne(next); } catch (e) { console.error(`[queue] turn failed: ${String(e?.message || e).slice(0, 200)}`); }
-      drainQueue().catch(() => {});
+      drainQueue().catch(() => { });
       return;
     }
     if (termState.exitAfterDrain) {
-      try { SisterMind.endSession(); writePowersStopMarker(); } catch {}
+      try { SisterMind.endSession(); writePowersStopMarker(); } catch { }
       rl.close();
       process.exit(0);
     }
@@ -4527,13 +4644,13 @@ In-chat commands:
         abortActiveRun('Stopped by the user.');
         return;
       }
-      try { SisterMind.endSession(); writePowersStopMarker(); } catch {}
+      try { SisterMind.endSession(); writePowersStopMarker(); } catch { }
       rl.close();
       process.exit(0);
     }
     if (/^\/(busy|queue|stop|cancel|steer|interrupt|theme|banner|logo|clear|cls)\b/i.test(input)) {
       if (termState.busy) {
-        handleInput(input, rl, {}).catch(() => {});
+        handleInput(input, rl, {}).catch(() => { });
         if (!/^\/(stop|cancel)\b/i.test(input)) showWorkingPrompt();
         return;
       }
@@ -4590,7 +4707,7 @@ In-chat commands:
           rl.cursor = 0;
           if (typeof rl.refreshLine === 'function') rl.refreshLine();
           else if (typeof rl._refreshLine === 'function') rl._refreshLine();
-        } catch {}
+        } catch { }
         if (text) {
           termState.queue.push(text);
           console.log(`${ELECTRIC}⚡${R} Queued: '${text}'`);
@@ -4599,9 +4716,9 @@ In-chat commands:
         showWorkingPrompt();
       }
     });
-  } catch {}
+  } catch { }
 
-  rl.on('close', () => { try { SisterMind.endSession(); writePowersStopMarker(); } catch {} });
+  rl.on('close', () => { try { SisterMind.endSession(); writePowersStopMarker(); } catch { } });
   let lastSigintAt = 0;
   const onSigint = () => {
     const now = Date.now();
@@ -4612,10 +4729,10 @@ In-chat commands:
       abortActiveRun('Stopped by the user.');
       return;
     }
-    try { SisterMind.endSession(); writePowersStopMarker(); } catch {}
+    try { SisterMind.endSession(); writePowersStopMarker(); } catch { }
     process.exit(0);
   };
-  process.on('unhandledRejection', (e) => { try { console.error(`[nova-powers] unhandledRejection: ${String(e?.message || e).slice(0, 240)}`); } catch {} });
+  process.on('unhandledRejection', (e) => { try { console.error(`[nova-powers] unhandledRejection: ${String(e?.message || e).slice(0, 240)}`); } catch { } });
   rl.on('SIGINT', onSigint);
   process.on('SIGINT', onSigint);
   showNormalPrompt();
