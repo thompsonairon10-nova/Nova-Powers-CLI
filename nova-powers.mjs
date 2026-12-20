@@ -144,7 +144,7 @@ const DIM_BLUE = tc(128, 128, 128); // OpenCode darkStep11 muted (thinking, foot
 // Style H tokens (owner 2026-12-14, Mac-terminal CLI): user hard green,
 // Nova yellow label/body, warn amber, per-tool icon colours, diff red.
 const STY_USER = tc(0, 255, 0);        // Style H user #00ff00
-const STY_NOVA = tc(233, 213, 255);    // Powers label bright purple #e9d5ff (owner 2026-12-19: yellow washed out grey)
+const STY_NOVA = tc(250, 204, 21);     // Powers label & body yellow #facc15
 const STY_BODY = tc(192, 132, 252);    // Powers body purple #c084fc (owner 2026-12-19 visibility)
 const STY_WARN = tc(245, 167, 66);     // Style H --warn #f5a742
 const STY_GR = tc(74, 222, 128);       // Style H green #4ade80 (checks, diff add)
