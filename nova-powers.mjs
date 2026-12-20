@@ -4481,35 +4481,36 @@ In-chat commands:
       };
       rl.pause();
       try { process.stdin.setRawMode?.(true); } catch { }
+      process.stdin.resume();
       renderMenu();
-      const onKey = (str, key) => {
+      const onData = (buf) => {
         if (!slashPickerOpen) return;
-        const name = key?.name || '';
-        if (name === 'escape' || (key?.ctrl && name === 'c')) {
+        const s = buf.toString('utf8');
+        if (s === '\x1b' || s === '\x03') {
           cleanup('');
-        } else if (name === 'return' || name === 'enter') {
+        } else if (s === '\r' || s === '\n') {
           const matches = getMatches();
           const chosen = matches[idx]?.command || (filter ? `/${filter}` : '');
           cleanup(chosen);
-        } else if (name === 'up') {
+        } else if (s === '\x1b[A' || s === '\x1bOA') {
           const matches = getMatches();
           if (matches.length) idx = (idx - 1 + matches.length) % matches.length;
           renderMenu();
-        } else if (name === 'down') {
+        } else if (s === '\x1b[B' || s === '\x1bOB') {
           const matches = getMatches();
           if (matches.length) idx = (idx + 1) % matches.length;
           renderMenu();
-        } else if (name === 'backspace') {
+        } else if (s === '\x7f' || s === '\b') {
           if (filter.length > 0) { filter = filter.slice(0, -1); idx = 0; renderMenu(); }
           else cleanup('');
-        } else if (str && !key?.ctrl && !key?.meta && str >= ' ') {
-          filter += str;
+        } else if (s.length === 1 && s >= ' ') {
+          filter += s;
           idx = 0;
           renderMenu();
         }
       };
       const cleanup = (chosen) => {
-        process.stdin.removeListener('keypress', onKey);
+        process.stdin.removeListener('data', onData);
         clearMenu();
         try { process.stdin.setRawMode?.(false); } catch { }
         slashPickerOpen = false;
@@ -4521,7 +4522,7 @@ In-chat commands:
           rl.prompt(true);
         }
       };
-      process.stdin.on('keypress', onKey);
+      process.stdin.on('data', onData);
     };
     process.stdin.on('keypress', (str, key) => {
       if (!slashPickerOpen && key?.name === 'escape' && (activeJob || termState.busy)) {
