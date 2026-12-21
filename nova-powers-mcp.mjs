@@ -107,9 +107,14 @@ import { homedir } from 'node:os';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, accessSync, realpathSync, statSync, readdirSync, lstatSync, constants } from 'node:fs';
 import { promisify } from 'node:util';
+import { approvalDigest, createApprovalStore, loadPairedApprovalKey, matchesPairedApproval, MCP_APPROVAL_CAPABILITY, MCP_APPROVAL_FIELD, pairedApprovalProof } from './nova-approval.mjs';
 
 const MCP_PROTOCOL = '2025-03-26';
 const MAX_BODY_BYTES = 1_000_000;
+const APPROVAL_ID = /^[A-Za-z0-9_-]{32}$/;
+const APPROVAL_DIGEST = /^[a-f0-9]{64}$/;
+const SESSION_TTL_MS = 15 * 60_000;
+const MAX_SESSIONS = 2048;
 const DEFAULT_PORT = 17658;
 const STORE = path.join(homedir(), '.nova-cli');
 const TOKEN_FILE = path.join(STORE, 'nova-powers-mcp-token.txt');
@@ -158,12 +163,13 @@ function safeEqual(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-function json(res, status, body) {
+function json(res, status, body, headers = {}) {
   const data = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(data),
     'cache-control': 'no-store',
+    ...headers,
   });
   res.end(data);
 }
@@ -179,7 +185,22 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-const APPROVAL_NOTE = 'Consequential action: Nova must get explicit user approval before calling this tool.';
+function toolArguments(value = {}) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Tool arguments must be an object.');
+  const { approved: _approved, ...args } = value;
+  if (args.action !== undefined && typeof args.action !== 'string') throw new Error('Tool action must be a string.');
+  return args;
+}
+
+function exactApprovalSignature(action) {
+  return approvalDigest(JSON.stringify(action, (_key, value) => {
+    if (typeof value === 'number' && (!Number.isFinite(value) || Object.is(value, -0))) throw new Error('Unsupported number in approval.');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  }));
+}
+
+const APPROVAL_NOTE = 'Consequential action: obtain owner authorization through the Nova MCP approval exchange.';
 const READ_ONLY_NOTE = 'Read-only/discovery tool; no PC changes.';
 
 function P(props={}, required=[]) {
@@ -280,10 +301,10 @@ async function assistantCall(entry, action, args) {
 
 function protectedMcpPath(value) {
   if (typeof value !== 'string') return false;
-  const resolved = path.resolve(value);
+  const resolved = path.resolve(/^~[\\/]/.test(value) ? path.join(homedir(), value.slice(2)) : value);
   let real = resolved;
   try { real = realpathSync(resolved); } catch {}
-  return [resolved, real].some(file => /(?:^|[\\/])(?:\.env(?:\.[^\\/]*)?|\.ssh|\.gnupg|credentials(?:\.[^\\/]*)?|config\.json|(?:nova-powers-mcp|nova)(?:-readonly)?-token\.txt)(?:$|[\\/])|\.(?:pem|key|jks|keystore|p12|pfx)$/i.test(file));
+  return [resolved, real].some(file => /(?:^|[\\/])(?:\.env(?:\.[^\\/]*)?|\.ssh|\.gnupg|credentials(?:\.[^\\/]*)?|config\.json|pairing\.json|(?:nova-)?pair-code\.txt|(?:nova-powers-mcp|nova)(?:-readonly)?-token\.txt)(?:$|[\\/])|\.(?:pem|key|jks|keystore|p12|pfx)$/i.test(file));
 }
 
 const readActions = (fallback, ...actions) => ({
@@ -298,9 +319,7 @@ function mcpTools(rea, assistantBackend, assistantNames) {
     const note = mixed ? `${APPROVAL_NOTE} Read-only operations do not require approval.` : access === 'read' ? READ_ONLY_NOTE : APPROVAL_NOTE;
     const schema = {
       name, title, description: `${description} ${note}`,
-      inputSchema: P(access === 'read' ? props : {
-        approved: { type:'boolean', description:'Must be true only after explicit user approval in Nova for this specific action.' }, ...props,
-      }, required),
+      inputSchema: P(props, required),
     };
     const restrictedSchema = access === 'read' ? schema : mixed ? {
       ...schema, description: `${title}: only the read-only operations in this schema are available.`,
@@ -460,7 +479,7 @@ A('nova_powers_search_skills','Search skills/tools: local+GitHub+web (read-only)
   ];
 }
 
-export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PORT || DEFAULT_PORT), quiet = false } = {}) {
+export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PORT || DEFAULT_PORT), quiet = false, now = () => performance.now() } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('NOVA_MCP_PORT must be a valid TCP port.');
   const readOnlyStartup = process.env.NOVA_MCP_READ_ONLY_STARTUP === '1';
   const entry = powerEntry();
@@ -500,6 +519,9 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       process.exit(1);
     });
   }
+  const pairKey = loadPairedApprovalKey(process.env.NOVA_LINK_HOME || STORE);
+  const approvals = createApprovalStore({ signature: exactApprovalSignature, now });
+  const sessions = new Map();
   const { discoverAdvisoryAssistants } = await import('./nova-capabilities.mjs');
   const assistantBackend = typeof assistantTaskAction === 'function';
   const assistantNames = assistantBackend ? discoverAdvisoryAssistants() : [];
@@ -528,6 +550,11 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       return json(res, 400, { error: 'Invalid JSON-RPC request.' });
     }
     const id = message.id;
+    const scope = isFullToken ? 'full' : 'read-only';
+    const sessionId = req.headers['mcp-session-id'];
+    const session = sessions.get(sessionId);
+    const sessionMatches = session?.scope === scope && now() < session.expiresAt;
+    const approvalCapability = { version: 1, scope, available: isFullToken && Boolean(pairKey) };
     let _kaTimer = null;
     const startKeepalive = () => {
       if (_kaTimer) return;
@@ -535,7 +562,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       _kaTimer = setInterval(() => { try { res.write(': keepalive\n\n'); } catch {} }, 4000);
     };
     const stopKeepalive = () => { if (_kaTimer) { clearInterval(_kaTimer); _kaTimer = null; } };
-    const reply = (result) => json(res, 200, { jsonrpc: '2.0', id, result });
+    const reply = (result, headers) => json(res, 200, { jsonrpc: '2.0', id, result }, headers);
     const fail = (code, text) => json(res, 200, { jsonrpc: '2.0', id, error: { code, message: text } });
 
     if (message.method === 'notifications/initialized' && id === undefined) {
@@ -543,15 +570,42 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       return res.end();
     }
     if (message.method === 'initialize') {
-      const requested = message.params?.protocolVersion;
+      const time = now();
+      for (const [sid, active] of sessions) if (active.expiresAt <= time) sessions.delete(sid);
+      if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
+      const sid = crypto.randomBytes(24).toString('base64url');
+      sessions.set(sid, { scope, expiresAt: time + SESSION_TTL_MS });
       return reply({
-        protocolVersion: requested === MCP_PROTOCOL ? MCP_PROTOCOL : MCP_PROTOCOL,
-        capabilities: { tools: { listChanged: false } },
+        protocolVersion: MCP_PROTOCOL,
+        capabilities: { tools: { listChanged: false }, experimental: { [MCP_APPROVAL_CAPABILITY]: approvalCapability } },
         serverInfo: { name: 'Nova-Powers PC', version: '1.0.0' },
-        instructions: "Nova-Powers is an MCP TOOL SERVER on the owner's PC (not an assistant/chat endpoint). Nova (phone app) remains the user's assistant and active model. Nova should choose when to call these tools, receive results, and answer the user itself. Do not redirect user messages to Nova-Powers or switch the active model to Nova-Powers. Use nova_powers_status/nova_powers_models for discovery; use nova_powers_task only when PC/workshop action is needed. Consequential actions require explicit user approval in Nova before calling.",
-      });
+        instructions: "Nova-Powers is an MCP tool server on the owner's PC. NovaPhone remains the assistant. Consequential operations require a single-use verified owner approval; an approved argument is not authorization.",
+      }, { 'mcp-session-id': sid });
     }
     if (message.method === 'tools/list') return reply({ tools: catalog(isReadOnlyToken) });
+    if (message.method === 'nova/approval/prepare') {
+      if (!sessionMatches) return fail(-32001, 'An initialized MCP session for this credential is required.');
+      const request = message.params?.request;
+      let prepared, args;
+      try {
+        if (typeof request !== 'string') throw new Error();
+        prepared = JSON.parse(request);
+        if (typeof prepared?.name !== 'string') throw new Error();
+        args = toolArguments(prepared.arguments);
+      } catch { return fail(-32602, 'Supply the intended tool and its arguments as a JSON request.'); }
+      const tool = tools.get(prepared.name);
+      if (!tool?.available) return fail(-32602, 'Tool is unknown or unavailable.');
+      if (tool.readOnly(args)) return reply({ required: false });
+      if (isReadOnlyToken) return fail(-32001, 'Read-only token cannot authorize this operation.');
+      if (!pairKey) return fail(-32002, 'Owner approval is unavailable: this server has no verified private pairing record.');
+      const digest = approvalDigest(request);
+      let grant;
+      try { grant = approvals.mint({ scope, sessionId, name: prepared.name, args, digest }); }
+      catch { return fail(-32602, 'The arguments cannot be bound to an exact approval.'); }
+      if (!grant) return fail(-32002, 'Approval capacity reached; retry after outstanding requests expire.');
+      return reply({ required: true, challenge: grant.code, digest,
+        serverProof: pairedApprovalProof(pairKey, 'server', sessionId, grant.code, digest) });
+    }
     if (message.method === 'ping') {
       const addresses = message.params?._meta?.novaPhoneIPv4;
       if (!Array.isArray(addresses)) return reply({});
@@ -563,22 +617,31 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     if (message.method !== 'tools/call') return fail(-32601, `Unsupported MCP method: ${message.method}`);
 
     const params = message.params || {};
-    const args = (params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)) ? params.arguments : {};
+    let args;
+    try { args = toolArguments(params.arguments); }
+    catch (error) { return fail(-32602, error.message); }
     const toolName = typeof params.name === 'string' ? params.name : '';
-    if (args.action !== undefined && typeof args.action !== 'string') return fail(-32602, 'Tool action must be a string.');
 
     const tool = tools.get(toolName);
     if (!tool) return fail(-32602, `Unknown tool: ${toolName || '(empty)'}`);
 
-    const approvalError = (name) => reply({ isError: true, content: [{ type: 'text', text: `Approval required before ${name}. Nova must get explicit user approval for this specific action, then call again with approved:true. Do not call this without user approval.` }] });
+    const refuseTool = text => reply({ isError: true, content: [{ type: 'text', text }] });
     const needsApproval = !tool.readOnly(args);
     if (needsApproval && isReadOnlyToken) {
-      return reply({ isError: true, content: [{ type: 'text', text: `Read-only token: "${toolName}" needs the full token (and user approval). Use the full Nova-Powers PC token for actions; this token only reads/discovers.` }] });
+      return refuseTool(`Read-only token: "${toolName}" needs the full token and verified owner approval.`);
     }
-    if (needsApproval && args.approved !== true) return approvalError(toolName);
-    if (!tool.available) return reply({ isError:true, content:[{type:'text',text:'Tool backend unavailable. Use capability discovery for availability.'}] });
-    if (isReadOnlyToken) {
-      delete args.approved;
+    if (!tool.available) return refuseTool('Tool backend unavailable. Use capability discovery for availability.');
+    if (needsApproval) {
+      const { challenge, digest, proof } = params._meta?.[MCP_APPROVAL_FIELD] || {};
+      let granted = false;
+      if (pairKey && sessionMatches && typeof challenge === 'string' && APPROVAL_ID.test(challenge) &&
+          typeof digest === 'string' && APPROVAL_DIGEST.test(digest) &&
+          matchesPairedApproval(pairKey, 'owner', sessionId, challenge, digest, proof)) {
+        try { granted = approvals.consume({ scope, sessionId, name: toolName, args, digest }, challenge).ok; } catch {}
+      }
+      if (!granted) return refuseTool(`Approval required before ${toolName}: use a fresh owner grant for this exact action and MCP session.`);
+      args.approved = true;
+    } else {
       delete args.confirm;
     }
 
@@ -592,7 +655,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
         godMode: isGodMode(),
         assistant: 'Nova phone app remains the assistant and active model; this server only provides PC tools/results.',
         tools: catalog(isReadOnlyToken).map(t => t.name),
-        approval: 'Consequential actions require explicit user approval in Nova before calling (pass approved:true after user approves that specific action).',
+        approval: approvalCapability,
         note: 'MCP tool server only. Does not redirect messages or switch Nova active model.'
       }, null, 2) }] });
     }
@@ -820,6 +883,47 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
   return { server, url: connection.url, tokenFile: TOKEN_FILE, connectionFile: CONNECTION_FILE };
 }
 
+export async function callLocalNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PORT || DEFAULT_PORT), token, name, args = {}, askOwner }) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local MCP port.');
+  const params = { name, arguments: toolArguments(args) };
+  const url = `http://127.0.0.1:${port}/mcp`;
+  let id = 0;
+  let session;
+  async function rpc(method, parameters, timeoutMs = 10_000) {
+    const response = await fetch(url, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json',
+        ...(session ? { 'mcp-session-id': session, 'mcp-protocol-version': MCP_PROTOCOL } : {}) },
+      body: JSON.stringify({ jsonrpc: '2.0', ...(parameters ? { id: ++id, params: parameters } : {}), method }),
+    });
+    if (!response.ok) throw new Error(`MCP ${method} returned HTTP ${response.status}.`);
+    if (response.status === 202) return null;
+    const message = await response.json();
+    if (message.error) throw new Error(message.error.message);
+    if (method === 'initialize') session = response.headers.get('mcp-session-id');
+    return message.result;
+  }
+
+  const init = await rpc('initialize', { protocolVersion: MCP_PROTOCOL, capabilities: {}, clientInfo: { name: 'nova-powers-cli', version: '1' } });
+  const capability = init?.capabilities?.experimental?.[MCP_APPROVAL_CAPABILITY];
+  if (!APPROVAL_ID.test(session || '') || capability?.version !== 1) throw new Error('Server does not support verified MCP authorization.');
+  await rpc('notifications/initialized');
+  const request = JSON.stringify(params);
+  const digest = approvalDigest(request);
+  const prepared = await rpc('nova/approval/prepare', { request });
+  if (prepared.required !== false) {
+    const pairKey = loadPairedApprovalKey(process.env.NOVA_LINK_HOME || STORE);
+    const { challenge, serverProof } = prepared;
+    if (!pairKey || capability.scope !== 'full' || prepared.digest !== digest || !APPROVAL_ID.test(challenge || '') ||
+        !matchesPairedApproval(pairKey, 'server', session, challenge, digest, serverProof)) {
+      throw new Error('Could not verify the paired server for the exact request.');
+    }
+    if (typeof askOwner !== 'function' || await askOwner(request) !== true) throw new Error('Approval declined; no action was sent.');
+    params._meta = { [MCP_APPROVAL_FIELD]: { challenge, digest, proof: pairedApprovalProof(pairKey, 'owner', session, challenge, digest) } };
+  }
+  return rpc('tools/call', params, 120_000);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const command = (process.argv[2] || 'start').toLowerCase();
   if (command === 'start') {
@@ -827,8 +931,29 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.stderr.write(`[Nova-Powers MCP] Could not start: ${e?.message || String(e)}\n`);
       process.exitCode = 1;
     });
+  } else if (command === 'call' && process.argv[3]) {
+    Promise.resolve().then(async () => {
+      const token = readFileSync(TOKEN_FILE, 'utf8').trim();
+      const result = await callLocalNovaPowersMcp({
+        token, name: process.argv[3], args: JSON.parse(process.argv[4] || '{}'),
+        async askOwner(request) {
+          if (!process.stdin.isTTY || !process.stderr.isTTY) return false;
+          const { createInterface } = await import('node:readline/promises');
+          const prompt = createInterface({ input: process.stdin, output: process.stderr });
+          try {
+            const answer = await prompt.question(`Approve this exact Nova-Powers request? ${request}\nYes or No: `, { signal: AbortSignal.timeout(55_000) });
+            return answer.trim().toLowerCase() === 'yes';
+          } finally { prompt.close(); }
+        },
+      });
+      for (const part of result?.content || []) if (part.type === 'text') process.stdout.write(`${part.text}\n`);
+      if (result?.isError) process.exitCode = 1;
+    }).catch(error => {
+      process.stderr.write(`[Nova-Powers MCP] ${error.message}\n`);
+      process.exitCode = 1;
+    });
   } else {
-    process.stderr.write('Usage: node nova-powers-mcp.mjs start\n');
+    process.stderr.write('Usage: node nova-powers-mcp.mjs start | call <tool> [arguments-json]\n');
     process.exitCode = 2;
   }
 }

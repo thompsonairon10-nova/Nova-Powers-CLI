@@ -8,41 +8,89 @@
  * Pure + testable. The server/UI renders the big approve button; this
  * module mints/verifies/consumes the code.
  */
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { actionSignature } from './nova-recovery.mjs';
 
 const TTL_MS = 60_000;
-const store = new Map(); // code -> { sig, expiresAt, used }
 
-function hmac(secret, data) {
-  return createHmac('sha256', secret).update(data).digest('hex').slice(0, 12);
+export function createApprovalStore({ signature = actionSignature, now = Date.now, capacity = 1024 } = {}) {
+  const store = new Map();
+
+  function mint(act = {}) {
+    const time = now();
+    for (const [code, entry] of store) if (entry.expiresAt <= time) store.delete(code);
+    if (store.size >= capacity) return null;
+    const sig = signature(act);
+    const code = randomBytes(24).toString('base64url');
+    const expiresAt = time + TTL_MS;
+    store.set(code, { sig, expiresAt });
+    return { code, expiresAt, ttlSec: TTL_MS / 1000, sig };
+  }
+
+  function verify(act = {}, code = '') {
+    if (!code) return { ok: false, reason: 'no-code' };
+    const entry = store.get(code);
+    if (!entry) return { ok: false, reason: 'unknown-code' };
+    if (now() >= entry.expiresAt) { store.delete(code); return { ok: false, reason: 'expired' }; }
+    if (signature(act) !== entry.sig) return { ok: false, reason: 'signature-mismatch' };
+    return { ok: true };
+  }
+
+  function consume(act, code) {
+    const result = verify(act, code);
+    if (!result.ok) return result;
+    store.delete(code);
+    return { ok: true, consumed: true };
+  }
+
+  return { mint, verify, consume };
 }
 
-export function mintApproval(act = {}, secret = process.env.NOVA_APPROVAL_SECRET || 'nova-local') {
-  const sig = actionSignature(act);
-  const nonce = randomBytes(4).toString('hex');
-  const expiresAt = Date.now() + TTL_MS;
-  const code = hmac(secret, `${sig}|${nonce}|${expiresAt}`);
-  store.set(code, { sig, expiresAt, used: false, tool: String(act.tool || 'unknown') });
-  return { code, expiresAt, ttlSec: TTL_MS / 1000, sig };
+export const { mint: mintApproval, verify: verifyApproval, consume: consumeApproval } = createApprovalStore();
+
+export const MCP_APPROVAL_CAPABILITY = 'nova.actionApproval';
+export const MCP_APPROVAL_FIELD = 'nova/approval';
+
+export function approvalDigest(request) {
+  return createHash('sha256').update(request, 'utf8').digest('hex');
 }
 
-export function verifyApproval(act = {}, code = '', secret = process.env.NOVA_APPROVAL_SECRET || 'nova-local') {
-  if (!code) return { ok: false, reason: 'no-code' };
-  const entry = store.get(code);
-  if (!entry) return { ok: false, reason: 'unknown-code' };
-  if (entry.used) return { ok: false, reason: 'already-used' };
-  if (Date.now() > entry.expiresAt) { store.delete(code); return { ok: false, reason: 'expired' }; }
-  const sig = actionSignature(act);
-  if (sig !== entry.sig) return { ok: false, reason: 'signature-mismatch' };
-  return { ok: true };
+export function pairedApprovalProof(key, role, session, challenge, digest) {
+  return createHmac('sha256', key).update(`nova-mcp-approval-v1\n${role}\n${session}\n${challenge}\n${digest}`, 'utf8').digest('hex');
 }
 
-export function consumeApproval(act = {}, code = '') {
-  const v = verifyApproval(act, code);
-  if (!v.ok) return v;
-  store.get(code).used = true;
-  return { ok: true, consumed: true };
+export function matchesPairedApproval(key, role, session, challenge, digest, proof) {
+  if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) return false;
+  return timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(pairedApprovalProof(key, role, session, challenge, digest), 'hex'));
+}
+
+function readPrivatePairFile(root, name) {
+  const fd = openSync(join(root, name), constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > 16384 || (process.platform !== 'win32' && (stat.mode & 0o077))) return '';
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function loadPairedApprovalKey(root) {
+  try {
+    const record = JSON.parse(readPrivatePairFile(root, 'pairing.json'));
+    const code = readPrivatePairFile(root, 'pair-code.txt').trim();
+    if (!/^NOVA1-[A-Za-z0-9_-]+={0,2}$/.test(code)) return null;
+    const pair = JSON.parse(Buffer.from(code.slice('NOVA1-'.length), 'base64url').toString('utf8'));
+    if (pair.v !== 1 || typeof pair.s !== 'string' || pair.s.length < 16 ||
+      typeof pair.h !== 'string' || !pair.h || typeof record.host !== 'string' ||
+      pair.h.toLowerCase() !== record.host.toLowerCase() || pair.p !== Number(record.port) ||
+      typeof record.secretHash !== 'string' || approvalDigest(pair.s) !== record.secretHash.toLowerCase()) return null;
+    return Buffer.from(pair.s, 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 export function approvalCard(act = {}, secret) {
