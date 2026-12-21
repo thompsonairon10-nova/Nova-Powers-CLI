@@ -1,17 +1,17 @@
 # Graph Report - Nova-Powers-CLI  (2026-12-21)
 
 ## Corpus Check
-- 146 files · ~1,577,564 words
+- 149 files · ~1,587,722 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 15 file(s) not represented in the graph (top: .plist 7, .cmd 3, (none) 2)
 
 ## Summary
-- 2390 nodes · 5599 edges · 132 communities (81 shown, 51 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 71 edges (avg confidence: 0.85)
+- 2472 nodes · 5819 edges · 133 communities (83 shown, 50 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 74 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8cc74c95`
+- Built from commit: `ce8e0203`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -45,7 +45,7 @@
 - nova-antigravity.mjs
 - ref_node_child_process
 - nova-pc-display.mjs
-- powers tool: hermes
+- nova-phone-bridge.mjs
 - nova-tools.mjs
 - nova-omega.mjs
 - TapHandler
@@ -53,14 +53,14 @@
 - nova-chat.mjs
 - executeActionInner
 - Invoke-GogConnectFlow
-- powers tool: web_fetch
-- nova-jarvis.mjs
+- powers tool: hermes
+- nova-jarvis-engine.mjs
 - json
 - steps
 - nova-droid-mcp.mjs
 - powers tool: computer
 - Run-LinkWatcher
-- power10-standards.mjs
+- nova-browser.mjs
 - nova-transaction.mjs
 - powers tool: plan
 - nova-tool-catalog.mjs
@@ -76,35 +76,35 @@
 - graph-documents.py
 - nova-search-results.mjs
 - nova-opencode.mjs
+- powers tool: web_fetch
 - nova-hermes.mjs
 - Invoke-FileGate
 - document-code-safety.py
 - mac-voice-live.sh
+- nova-terminal-step.mjs
 - nova-phone-debug.mjs
-- nova-debugger.mjs
 - nova-shared-state.mjs
 - nova-job-state.mjs
-- smoke-test.mjs
+- nova-ui-session-store.mjs
 - nova-terminal-model.mjs
 - nova-live-desktop.mjs
-- writing-skills/SKILL.md
 - scripts
 - dependencies
 - repository
-- powers tool: doctor
+- acceptance-test.mjs
 - update-code-graph.sh
-- powers tool: opencode
+- powers tool: plan
 - refresh-repository-knowledge.sh
 - document-catalog.mjs
 - nova-supervisor.mjs
 - nova-codex.mjs
+- powers tool: doctor
 - adb-autoconnect.test.sh
 - nova-terminal-catalog.mjs
+- powers tool: opencode
 - test1_phone_probe.sh
 - repository
 - adb-autoconnect.sh
-- setup-obsidian-vault.sh
-- adapter-cancellation.test.mjs
 
 ## God Nodes (most connected - your core abstractions)
 1. `powers tool: read_file` - 70 edges
@@ -121,47 +121,47 @@
 ## Surprising Connections (you probably didn't know these)
 - `source-graph-documents` --mentions_tool--> `powers tool: read_file`  [EXTRACTED]
   skills/source-graph-documents.md → nova-tool-catalog.mjs
+- `subagent-driven-development` --mentions_tool--> `powers tool: read_file`  [EXTRACTED]
+  skills/subagent-driven-development.md → nova-tool-catalog.mjs
 - `ast-grep` --mentions_tool--> `powers tool: search_files`  [EXTRACTED]
   skills/ast-grep.md → nova-tool-catalog.mjs
 - `mcp-oauth-remote-gateway` --mentions_tool--> `powers tool: search_files`  [EXTRACTED]
   skills/mcp-oauth-remote-gateway.md → nova-tool-catalog.mjs
 - `publish-site` --mentions_tool--> `powers tool: search_files`  [EXTRACTED]
   skills/publish-site.md → nova-tool-catalog.mjs
-- `source-graph-documents` --mentions_tool--> `powers tool: run_command`  [EXTRACTED]
-  skills/source-graph-documents.md → nova-tool-catalog.mjs
 
 ## Import Cycles
 - None detected.
 
-## Communities (132 total, 51 thin omitted)
+## Communities (133 total, 50 thin omitted)
 
 ### Community 1 - "nova-stream-server.mjs"
-Cohesion: 0.06
-Nodes (61):
+Cohesion: 0.05
+Nodes (74):
 - `acquireLedgerLock()`
 - `atomicWriteAllRoots()`
 - `atomicWriteSync()`
 - `attachClient()`
 - `broadcast()`
+- `callPowersJarvis()`
 - `checkWhoisIdentity()`
-- `claimEnvelope()`
-- `clients (+53 more)`
+- `claimEnvelope() (+66 more)`
 
 ### Community 2 - "nova-powers.mjs"
 Cohesion: 0.04
-Nodes (62):
+Nodes (63):
+- `runAgentPool()`
 - `compressToolHistory()`
+- `SisterEngines`
 - `NOVA_LOGO_ART_LINES`
 - `NOVA_LOGO_WIDTH`
 - `BANNER_FONT`
 - `bgJobs`
-- `cfg`
-- `CONTEXT_TOKEN_BUDGET`
-- `contextSummaries (+54 more)`
+- `cfg (+55 more)`
 
 ### Community 3 - "nova-rag.mjs"
-Cohesion: 0.06
-Nodes (53):
+Cohesion: 0.10
+Nodes (39):
 - `collectAntigravity()`
 - `collectHermes()`
 - `collectOpenCode()`
@@ -169,7 +169,7 @@ Nodes (53):
 - `hermesBin()`
 - `HOME`
 - `isoFromMs()`
-- `learnSync() (+45 more)`
+- `learnSync() (+31 more)`
 
 ### Community 4 - "Nova.ps1"
 Cohesion: 0.08
@@ -232,16 +232,16 @@ Nodes (22):
 - `readBackground() (+14 more)`
 
 ### Community 9 - "powers tool: read_file"
-Cohesion: 0.03
-Nodes (48):
+Cohesion: 0.04
+Nodes (44):
 - `powers tool: grep`
-- `powers tool: plan`
 - `powers tool: read_file`
 - `powers tool: search_files`
 - `powers tool: write_file`
 - `agent-merge-conflict-arbiter`
 - `antigravity-cli`
-- `architecture-diagram (+40 more)`
+- `architecture-diagram`
+- `arxiv (+36 more)`
 
 ### Community 10 - "Invoke-NovaCommandRow"
 Cohesion: 0.07
@@ -327,40 +327,40 @@ Nodes (20):
 - `shouldAutoLearn() (+12 more)`
 
 ### Community 17 - "handleInput"
-Cohesion: 0.14
-Nodes (24):
+Cohesion: 0.11
+Nodes (28):
+- `classifyRoute()`
+- `routeTask()`
+- `RULES`
 - `geminiBridgePids()`
 - `geminiEnvKeyPresent()`
 - `geminiLiveStatus()`
 - `handleAppCommand()`
-- `handleBrowserCommand()`
-- `handleDebugCommand()`
-- `handleDroidCommand()`
-- `handleEngineCommand() (+16 more)`
+- `handleBrowserCommand() (+20 more)`
 
 ### Community 18 - "runSisterRequestInner"
-Cohesion: 0.12
-Nodes (24):
+Cohesion: 0.11
+Nodes (26):
+- `abortActiveRun()`
 - `callLLM()`
+- `collectiveLedger()`
 - `completionState()`
 - `executeAction()`
 - `executionHold()`
 - `fitContext()`
-- `idleTask()`
-- `isCompletionClaim()`
-- `isHardRefusal() (+16 more)`
+- `idleTask() (+18 more)`
 
 ### Community 19 - "fancy-server.mjs"
-Cohesion: 0.07
-Nodes (39):
-- `bundledInstalled()`
-- `bundledRoot()`
-- `cap()`
-- `DEFAULT_TIMEOUT`
-- `ENGINES`
-- `ensure()`
-- `HEADLESS`
-- `loadPlaywright() (+31 more)`
+Cohesion: 0.14
+Nodes (24):
+- `bodyOf()`
+- `cliStoreFile()`
+- `GEMINI_BRIDGE`
+- `GEMINI_VENV_PY`
+- `geminiKeyPresent()`
+- `geminiPids()`
+- `geminiStatus()`
+- `phoneSteps (+16 more)`
 
 ### Community 20 - "Invoke-FallbackTurn"
 Cohesion: 0.19
@@ -375,16 +375,16 @@ Nodes (25):
 - `Get-LocalModelEntry() (+17 more)`
 
 ### Community 21 - "nova-sister-worker.mjs"
-Cohesion: 0.06
-Nodes (42):
-- `Ensure-LocalModel()`
-- `Test-Model()`
-- `Get-Elevated()`
-- `Test-PortFree()`
-- `Write-Status()`
-- `Repair-BrokenSources()`
-- `Start-ServersOnce()`
-- `Test-PortFree() (+34 more)`
+Cohesion: 0.14
+Nodes (22):
+- `activeJobs`
+- `appendStep()`
+- `archiveMove()`
+- `CLI_ROOT`
+- `delay()`
+- `doneJobs`
+- `ensureLocalModel()`
+- `HOME_CLI (+14 more)`
 
 ### Community 22 - "package.json"
 Cohesion: 0.12
@@ -399,8 +399,8 @@ Nodes (14):
 - `homepage (+6 more)`
 
 ### Community 23 - "nova-capabilities.mjs"
-Cohesion: 0.15
-Nodes (19):
+Cohesion: 0.16
+Nodes (18):
 - `ASSISTANT_DEFS`
 - `buildAssistantArgs()`
 - `buildCapabilityRegistry()`
@@ -408,31 +408,31 @@ Nodes (19):
 - `discoverAssistants()`
 - `findExecutable()`
 - `isExecutable()`
-- `listSkillNames() (+11 more)`
+- `listSkillNames() (+10 more)`
 
 ### Community 24 - "nova-phone-workshop.mjs"
-Cohesion: 0.17
-Nodes (21):
+Cohesion: 0.20
+Nodes (19):
 - `getWorkshopSigningEnvironment()`
-- `KEYSTORE`
-- `ROOT`
 - `workshopPassword()`
 - `ADB`
 - `APK`
 - `BASH_CANDIDATES`
-- `bashPath() (+13 more)`
+- `bashPath()`
+- `build()`
+- `buildBlockers() (+11 more)`
 
 ### Community 25 - "powers tool: git"
-Cohesion: 0.07
-Nodes (19):
+Cohesion: 0.06
+Nodes (20):
 - `powers tool: capabilities`
 - `powers tool: git`
 - `powers tool: list_tools`
 - `powers tool: memory`
+- `powers tool: sandbox_test`
 - `apple-notes`
 - `code-wiki`
-- `darwinian-evolver`
-- `dynamic-workflow (+11 more)`
+- `darwinian-evolver (+12 more)`
 
 ### Community 26 - "Publish-LinkCard"
 Cohesion: 0.11
@@ -482,33 +482,33 @@ Nodes (31):
 - `normalizePointer()`
 - `ownerDesktopInput() (+23 more)`
 
-### Community 30 - "powers tool: hermes"
-Cohesion: 0.08
-Nodes (11):
-- `powers tool: clone`
-- `powers tool: hermes`
-- `powers tool: sandbox_test`
-- `excel-author`
-- `here-now`
-- `hermes-agent`
-- `hermes-s6-container-supervision`
-- `microsoft-office (+3 more)`
+### Community 30 - "nova-phone-bridge.mjs"
+Cohesion: 0.09
+Nodes (19):
+- `Ensure-LocalModel()`
+- `Test-Model()`
+- `Get-Elevated()`
+- `Test-PortFree()`
+- `Write-Status()`
+- `Repair-BrokenSources()`
+- `Start-ServersOnce()`
+- `Test-PortFree() (+11 more)`
 
 ### Community 31 - "nova-tools.mjs"
-Cohesion: 0.08
-Nodes (8):
+Cohesion: 0.07
+Nodes (10):
 - `catalog`
 - `compiledDocument()`
 - `here`
 - `index()`
 - `readIndexedDocument()`
 - `searchDocuments()`
-- `ADB_PATH`
-- `file`
+- `KEYSTORE`
+- `ROOT (+2 more)`
 
 ### Community 32 - "nova-omega.mjs"
-Cohesion: 0.15
-Nodes (23):
+Cohesion: 0.07
+Nodes (39):
 - `adb()`
 - `adversarialSwarm()`
 - `applyLevel5Armor()`
@@ -516,7 +516,7 @@ Nodes (23):
 - `BRAIN_DIR`
 - `callEvolvedTool()`
 - `CRT`
-- `evolvedStats() (+15 more)`
+- `evolvedStats() (+31 more)`
 
 ### Community 33 - "TapHandler"
 Cohesion: 0.09
@@ -555,16 +555,16 @@ Nodes (12):
 - `save() (+4 more)`
 
 ### Community 36 - "executeActionInner"
-Cohesion: 0.11
-Nodes (17):
-- `runAgentPool()`
-- `abortActiveRun()`
+Cohesion: 0.10
+Nodes (25):
 - `approvalHold()`
-- `collectiveLedger()`
 - `destructiveCommandText()`
 - `executeActionInner()`
+- `fetchOpenRouterModels()`
+- `handleProviderCommand()`
+- `interactiveModelPick()`
 - `journalAdbResult()`
-- `listBackgroundJobs() (+9 more)`
+- `listBackgroundJobs() (+17 more)`
 
 ### Community 37 - "Invoke-GogConnectFlow"
 Cohesion: 0.12
@@ -578,26 +578,29 @@ Nodes (32):
 - `Get-GogClientDownload()`
 - `Get-GogConnectState() (+24 more)`
 
-### Community 38 - "powers tool: web_fetch"
-Cohesion: 0.11
-Nodes (5):
-- `powers tool: edit_file`
-- `powers tool: glob`
-- `powers tool: web_fetch`
-- `adb-youtube-full-control`
-- `evaluating-llms-harness`
+### Community 38 - "powers tool: hermes"
+Cohesion: 0.10
+Nodes (10):
+- `powers tool: clone`
+- `powers tool: hermes`
+- `excel-author`
+- `here-now`
+- `hermes-agent`
+- `hermes-s6-container-supervision`
+- `microsoft-office`
+- `obsidian-second-brain (+2 more)`
 
-### Community 39 - "nova-jarvis.mjs"
-Cohesion: 0.18
-Nodes (19):
+### Community 39 - "nova-jarvis-engine.mjs"
+Cohesion: 0.06
+Nodes (82):
+- `briefFromFeeds()`
 - `CACHE_DIR`
 - `cacheFile()`
 - `cacheStats()`
-- `feed()`
-- `fetchWithRetry()`
-- `HOME`
-- `jarvisAction()`
-- `parseFlights() (+11 more)`
+- `applyClause()`
+- `briefingSpeech()`
+- `briefingText()`
+- `buildView() (+74 more)`
 
 ### Community 40 - "json"
 Cohesion: 0.12
@@ -620,8 +623,8 @@ Nodes (13):
 - `steps (+5 more)`
 
 ### Community 42 - "nova-droid-mcp.mjs"
-Cohesion: 0.26
-Nodes (11):
+Cohesion: 0.24
+Nodes (12):
 - `callRpc()`
 - `CONFIG_FILE`
 - `configureDroidFromPrompt()`
@@ -629,7 +632,7 @@ Nodes (11):
 - `post()`
 - `readConnection()`
 - `redact()`
-- `rpcMessage() (+3 more)`
+- `rpcMessage() (+4 more)`
 
 ### Community 43 - "powers tool: computer"
 Cohesion: 0.17
@@ -655,29 +658,29 @@ Nodes (41):
 - `Get-LedgerEntry()`
 - `Get-LedgerStateRank() (+33 more)`
 
-### Community 45 - "power10-standards.mjs"
-Cohesion: 0.12
-Nodes (16):
-- `P10_01_DISCIPLINE_AS_SELF_LOVE`
-- `P10_02_BUILD_A_NEW_IDENTITY`
-- `P10_03_ENVIRONMENTAL_CUES`
-- `P10_04_LOSS_AVERSION`
-- `P10_05_SYSTEMS_OVER_MOTIVATION`
-- `P10_06_SUSTAINABLE_ROUTINES`
-- `P10_07_TRAIN_YOUR_BRAIN_LOTUS_METHOD`
-- `P10_08_STOIC_PRINCIPLES (+8 more)`
+### Community 45 - "nova-browser.mjs"
+Cohesion: 0.15
+Nodes (13):
+- `bundledInstalled()`
+- `bundledRoot()`
+- `cap()`
+- `DEFAULT_TIMEOUT`
+- `ENGINES`
+- `ensure()`
+- `HEADLESS`
+- `loadPlaywright() (+5 more)`
 
 ### Community 46 - "nova-transaction.mjs"
-Cohesion: 0.31
-Nodes (10):
+Cohesion: 0.27
+Nodes (11):
 - `auditChangeSet()`
 - `collectFiles()`
 - `listTransactions()`
+- `NovaTransaction`
 - `readManifest()`
 - `restoreTransaction()`
 - `safeTxId()`
-- `sha256()`
-- `snapshotFiles() (+2 more)`
+- `sha256() (+3 more)`
 
 ### Community 47 - "powers tool: plan"
 Cohesion: 0.14
@@ -692,28 +695,29 @@ Nodes (13):
 - `pruneSnapshots() (+5 more)`
 
 ### Community 48 - "nova-tool-catalog.mjs"
-Cohesion: 0.05
-Nodes (74):
+Cohesion: 0.04
+Nodes (77):
+- `link()`
+- `setup-obsidian-vault.sh script`
 - `powers tool: absorb_skill`
 - `powers tool: adb_action`
 - `powers tool: adversarial_swarm`
 - `powers tool: antigravity`
 - `powers tool: app_forge`
-- `powers tool: audit_code`
-- `powers tool: auto_learn`
-- `powers tool: background_jobs (+66 more)`
+- `powers tool: audit_code (+69 more)`
 
 ### Community 49 - "nova-github.mjs"
-Cohesion: 0.16
-Nodes (15):
-- `counts`
-- `imp()`
-- `results`
-- `ROOT`
-- `TMP`
+Cohesion: 0.21
+Nodes (14):
+- `Mobile ADB recovery`
+- `Reconnect and check`
+- `Recovery boundaries`
+- `Verified on December 15`
+- `2026`
 - `clean()`
 - `execFile`
-- `ghRepo() (+7 more)`
+- `ghRepo()`
+- `githubApi() (+6 more)`
 
 ### Community 50 - "Imap-Connect"
 Cohesion: 0.17
@@ -728,7 +732,7 @@ Nodes (23):
 - `Imap-Close() (+15 more)`
 
 ### Community 51 - "nova-omni.mjs"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (18):
 - `chain`
 - `forward()`
@@ -752,28 +756,28 @@ Nodes (18):
 - `remoteEvidence() (+10 more)`
 
 ### Community 53 - "nova-powers-mcp.mjs"
-Cohesion: 0.11
-Nodes (28):
+Cohesion: 0.08
+Nodes (36):
 - `resolveAdb()`
-- `androidShell()`
-- `CONNECTION_FILE`
-- `ENABLE_FILE`
-- `endpointHost()`
-- `execAdb()`
-- `getReadOnlyToken()`
-- `getToken() (+20 more)`
+- `delay()`
+- `makeDapClient()`
+- `makeNodeClient()`
+- `NovaDebugger`
+- `safe()`
+- `sessions`
+- `simpleValue() (+28 more)`
 
 ### Community 54 - "nova-reach.mjs"
 Cohesion: 0.15
-Nodes (17):
+Nodes (18):
 - `assistants`
 - `createReach()`
 - `fingerprint()`
+- `groupReachStatus()`
 - `reach`
 - `root`
 - `index()`
-- `indexes`
-- `pump() (+9 more)`
+- `indexes (+10 more)`
 
 ### Community 55 - "models-ui.js"
 Cohesion: 0.50
@@ -787,16 +791,16 @@ Nodes (7):
 - `rowBtn()`
 
 ### Community 56 - "ref_node_fs"
-Cohesion: 0.09
-Nodes (20):
+Cohesion: 0.07
+Nodes (26):
 - `MEDIA_DIR`
 - `SisterForge`
 - `SKILLS_DIR`
 - `STORE`
-- `previewSource()`
-- `quote()`
-- `runScript()`
-- `runSyncCheck() (+12 more)`
+- `active`
+- `logLine()`
+- `LOGS`
+- `safeText() (+18 more)`
 
 ### Community 57 - "powers_watchdog.py"
 Cohesion: 0.39
@@ -834,6 +838,15 @@ Nodes (15):
 - `OC_CONFIG`
 - `opencodeAction() (+7 more)`
 
+### Community 61 - "powers tool: web_fetch"
+Cohesion: 0.14
+Nodes (5):
+- `powers tool: edit_file`
+- `powers tool: glob`
+- `powers tool: web_fetch`
+- `adb-youtube-full-control`
+- `evaluating-llms-harness`
+
 ### Community 62 - "nova-hermes.mjs"
 Cohesion: 0.19
 Nodes (19):
@@ -867,9 +880,21 @@ Nodes (5):
 - `safe_document()`
 - `shannon()`
 
-### Community 71 - "nova-phone-debug.mjs"
-Cohesion: 0.24
+### Community 70 - "nova-terminal-step.mjs"
+Cohesion: 0.23
 Nodes (11):
+- `mirrorTerminalResult()`
+- `mirrorTerminalStep()`
+- `detectFrameworks()`
+- `fileType()`
+- `ids`
+- `kinds`
+- `publicProgress()`
+- `safeText() (+3 more)`
+
+### Community 71 - "nova-phone-debug.mjs"
+Cohesion: 0.29
+Nodes (10):
 - `adb()`
 - `ADB_PATH`
 - `adbBinary()`
@@ -877,19 +902,7 @@ Nodes (11):
 - `deviceList()`
 - `ensure()`
 - `packageVersion()`
-- `pidOf() (+3 more)`
-
-### Community 72 - "nova-debugger.mjs"
-Cohesion: 0.25
-Nodes (8):
-- `delay()`
-- `makeDapClient()`
-- `makeNodeClient()`
-- `NovaDebugger`
-- `safe()`
-- `sessions`
-- `simpleValue()`
-- `waitFor()`
+- `pidOf() (+2 more)`
 
 ### Community 73 - "nova-shared-state.mjs"
 Cohesion: 0.16
@@ -915,28 +928,24 @@ Nodes (12):
 - `writeJobRecord()`
 - `jobRecord() (+4 more)`
 
-### Community 75 - "smoke-test.mjs"
-Cohesion: 0.16
-Nodes (7):
-- `active`
-- `logLine()`
-- `LOGS`
-- `safeText()`
+### Community 75 - "nova-ui-session-store.mjs"
+Cohesion: 0.40
+Nodes (3):
+- `NovaUiSessions`
 - `readIndex()`
 - `safeId()`
-- `temp`
 
 ### Community 76 - "nova-terminal-model.mjs"
-Cohesion: 0.16
-Nodes (22):
-- `fetchOpenRouterModels()`
-- `handleProviderCommand()`
-- `interactiveModelPick()`
+Cohesion: 0.33
+Nodes (11):
 - `planFlowLine()`
-- `printOpenRouterModels()`
-- `printProviderStatus()`
-- `providerStatus()`
-- `recommendOpenRouterModels() (+14 more)`
+- `applySharedModelCommand()`
+- `isPlanStepPlaceholder()`
+- `parseSharedModelCommand()`
+- `PLAN_STEP_FIELDS`
+- `planStepDeepText()`
+- `planStepText()`
+- `readablePlanValue() (+3 more)`
 
 ### Community 77 - "nova-live-desktop.mjs"
 Cohesion: 0.26
@@ -949,15 +958,6 @@ Nodes (9):
 - `liveDesktop`
 - `native()`
 - `options() (+1 more)`
-
-### Community 78 - "writing-skills/SKILL.md"
-Cohesion: 0.40
-Nodes (4):
-- `Mobile ADB recovery`
-- `Reconnect and check`
-- `Recovery boundaries`
-- `Verified on December 15`
-- `2026`
 
 ### Community 79 - "scripts"
 Cohesion: 0.29
@@ -990,19 +990,22 @@ Nodes (3):
 - `in order`
 - `The system (Powerful 10 applied)`
 
-### Community 82 - "powers tool: doctor"
-Cohesion: 0.40
-Nodes (3):
-- `powers tool: doctor`
-- `ast-grep`
-- `reddit-reading`
+### Community 82 - "acceptance-test.mjs"
+Cohesion: 0.22
+Nodes (5):
+- `counts`
+- `imp()`
+- `results`
+- `ROOT`
+- `TMP`
 
-### Community 84 - "powers tool: opencode"
-Cohesion: 0.40
-Nodes (3):
-- `powers tool: opencode`
-- `opencode`
-- `openhands`
+### Community 84 - "powers tool: plan"
+Cohesion: 0.29
+Nodes (4):
+- `powers tool: plan`
+- `claude-code`
+- `spike`
+- `subagent-driven-development`
 
 ### Community 87 - "nova-supervisor.mjs"
 Cohesion: 0.27
@@ -1016,8 +1019,8 @@ Nodes (7):
 - `STORE`
 
 ### Community 88 - "nova-codex.mjs"
-Cohesion: 0.24
-Nodes (14):
+Cohesion: 0.19
+Nodes (15):
 - `authFailed()`
 - `CLI_DIR`
 - `CODEX_BIN`
@@ -1025,7 +1028,14 @@ Nodes (14):
 - `HOME`
 - `loadAliases()`
 - `metadataAction()`
-- `pickSessionId() (+6 more)`
+- `pickSessionId() (+7 more)`
+
+### Community 89 - "powers tool: doctor"
+Cohesion: 0.40
+Nodes (3):
+- `powers tool: doctor`
+- `ast-grep`
+- `reddit-reading`
 
 ### Community 90 - "adb-autoconnect.test.sh"
 Cohesion: 0.33
@@ -1044,6 +1054,13 @@ Nodes (4):
 - `TOOL_CATALOG`
 - `targets`
 
+### Community 92 - "powers tool: opencode"
+Cohesion: 0.40
+Nodes (3):
+- `powers tool: opencode`
+- `opencode`
+- `openhands`
+
 ### Community 94 - "repository"
 Cohesion: 0.67
 Nodes (3):
@@ -1059,24 +1076,24 @@ Nodes (3):
 - `adb-autoconnect.sh script`
 
 ## Knowledge Gaps
-- **73 isolated node(s):** `AVFoundation`, `Speech`, `RFC-1918`, `RFC-6455`, `Vision` (+68 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 804 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **51 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **75 isolated node(s):** `AVFoundation`, `Speech`, `RFC-1918`, `RFC-6455`, `Vision` (+70 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 823 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **50 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `CollectiveLedger` connect `CollectiveLedger` to `ref_node_fs`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `powers tool: write_file` connect `powers tool: read_file` to `powers tool: hermes`, `nova-tool-catalog.mjs`, `powers tool: plan`, `package.json`, `powers tool: git`, `powers tool: web_fetch`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._
 - **What connects `AVFoundation`, `Speech`, `RFC-1918` to the rest of the system?**
-  _73 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _75 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `skills/INDEX.md` be split into smaller, more focused modules?**
   _Cohesion score 0.0125 - nodes in this community are weakly interconnected._
-- **Why does `powers tool: write_file` connect `powers tool: read_file` to `powers tool: web_fetch`, `nova-tool-catalog.mjs`, `package.json`, `powers tool: git`, `powers tool: hermes`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+- **Why does `CollectiveLedger` connect `CollectiveLedger` to `ref_node_fs`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Should `nova-stream-server.mjs` be split into smaller, more focused modules?**
-  _Cohesion score 0.0648018648018648 - nodes in this community are weakly interconnected._
-- **Why does `powers tool: read_file` connect `powers tool: read_file` to `powers tool: web_fetch`, `nova-tool-catalog.mjs`, `package.json`, `powers tool: git`, `powers tool: hermes`?**
-  _High betweenness centrality (0.012) - this node is a cross-community bridge._
+  _Cohesion score 0.053554040895813046 - nodes in this community are weakly interconnected._
+- **Why does `powers tool: grep` connect `powers tool: read_file` to `nova-tool-catalog.mjs`, `diagnosing-superpowers/SKILL.md`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
 - **Should `nova-powers.mjs` be split into smaller, more focused modules?**
-  _Cohesion score 0.03618272274988693 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.035379369138959935 - nodes in this community are weakly interconnected._
