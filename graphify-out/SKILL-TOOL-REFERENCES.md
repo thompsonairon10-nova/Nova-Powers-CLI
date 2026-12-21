@@ -2,6 +2,7 @@
 
 Explicit code-formatted or function-call mentions in skill documents, matched to tool declarations. A mention does not prove a tool is available or was executed.
 
+- [skills/adb-youtube-full-control.md](../skills/adb-youtube-full-control.md) — `web_fetch`
 - [skills/agent-merge-conflict-arbiter.md](../skills/agent-merge-conflict-arbiter.md) — `read_file`, `search_files`, `write_file`
 - [skills/antigravity-cli.md](../skills/antigravity-cli.md) — `read_file`
 - [skills/apple-notes.md](../skills/apple-notes.md) — `memory`

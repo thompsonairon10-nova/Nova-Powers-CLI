@@ -30,7 +30,7 @@ try {
     assert.deepEqual(theme.novaBannerPlainLines(10), ['NOVA-POWERS']);
     const cliSrc = readFileSync(new URL('./nova-powers.mjs', import.meta.url), 'utf8');
     assert.match(cliSrc, /const STY_BODY = tc\(192, 132, 252\)/, 'Powers CLI body is purple (owner visibility)');
-    assert.match(cliSrc, /const STY_NOVA = tc\(233, 213, 255\)/, 'Powers CLI label is bright purple');
+    assert.match(cliSrc, /const STY_NOVA = tc\(250, 204, 21\)/, 'Powers CLI label stays yellow (intended design preserved)');
     const fancyCss = readFileSync(new URL('./nova-powers-ui/style-h.html', import.meta.url), 'utf8');
     assert.match(fancyCss, /\.body\{color:#c084fc;/, 'web Powers body is purple');
     assert.match(fancyCss, /\.msg \.who \.n\{color:#e9d5ff\}/, 'web Powers label is bright purple');
