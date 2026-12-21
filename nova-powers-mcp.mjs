@@ -430,7 +430,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       'nova_powers_status','nova_powers_models','nova_powers_list_tools',
       'nova_powers_read_file','nova_powers_read_window','nova_powers_list_dir','nova_powers_glob','nova_powers_grep','nova_powers_parse_errors',
       'nova_powers_last_run','nova_powers_web_fetch','nova_powers_search_web','nova_powers_search_resources','nova_powers_research_workaround',
-      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_deep_audit','nova_powers_disk_status','nova_powers_transcribe_audio','nova_powers_project_state','nova_powers_project_resume','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
+      'nova_powers_list_skills','nova_powers_load_skill','nova_powers_search_skills','nova_powers_remote_discover','nova_powers_deep_audit','nova_powers_disk_status','nova_rea_capabilities','nova_powers_transcribe_audio','nova_powers_project_state','nova_powers_project_resume','nova_powers_diagnose_error','nova_powers_audit_code','nova_powers_debug_note','nova_powers_doctor'
     ]);
     const needsApproval = (name, a={}) => {
       if (readOnlyTools.has(name)) return false;
@@ -465,7 +465,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       if (name === 'nova_powers_git') return true; // shelling git can write; require approval
       // REA dynamic discovery and diagnostics (read-only, no target changes)
       if (name === 'nova_rea_capabilities') {
-        return {};
+        return false;
       }
       if (name === 'nova_rea_diagnostic') {
         const { path: p, target_type: tt, operation: op } = a;
@@ -607,9 +607,8 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     }
 
     // Generic direct tool dispatch (full Nova-Powers capability surface)
-    const mapped = toolName.startsWith('nova_powers_') ? toolName.slice('nova_powers_'.length) : '';
     const allowed = new Set(mcpTools().map(t => t.name));
-    if (!mapped || !allowed.has(toolName)) return fail(-32602, `Unknown tool: ${toolName || '(empty)'}`);
+    if (!allowed.has(toolName)) return fail(-32602, `Unknown tool: ${toolName || '(empty)'}`);
 
     if (needsApproval(toolName, args) && args.approved !== true) return approvalError(toolName);
 
