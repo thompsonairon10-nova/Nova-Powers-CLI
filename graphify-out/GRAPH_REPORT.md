@@ -1,7 +1,7 @@
 # Graph Report - Nova-Powers-CLI  (2026-12-21)
 
 ## Corpus Check
-- 143 files · ~1,574,055 words
+- 143 files · ~1,574,106 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 15 file(s) not represented in the graph (top: .plist 7, .cmd 3, (none) 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `26a6e13b`
+- Built from commit: `6e7f169b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
