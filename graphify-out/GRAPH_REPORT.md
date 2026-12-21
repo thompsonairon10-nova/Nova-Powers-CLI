@@ -1,9 +1,9 @@
-# Graph Report - cheack-for-any-errors-73cd  (2026-12-21)
+# Graph Report - Nova-Powers-CLI  (2026-12-21)
 
 ## Corpus Check
-- 506 files · ~1,590,477 words
+- 150 files · ~1,590,477 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 16 file(s) not represented in the graph (top: .plist 7, (none) 3, .cmd 3)
+- Unclassified: 15 file(s) not represented in the graph (top: .plist 7, .cmd 3, (none) 2)
 
 ## Summary
 - 2501 nodes · 5876 edges · 130 communities (79 shown, 51 thin omitted)
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `67d3b385`
+- Built from commit: `77d522d0`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -41,14 +41,14 @@
 - powers tool: git
 - nova-phone-workshop.mjs
 - powers tool: hermes
-- Run-LinkWatcher
+- Publish-LinkCard
 - nova-antigravity.mjs
-- nova-engines.mjs
+- ref_node_child_process
 - nova-pc-display.mjs
 - nova-phone-bridge.mjs
 - nova-tools.mjs
 - nova-omega.mjs
-- nova-macos-desktop.swift
+- TapHandler
 - Send-ChatTurn
 - nova-chat.mjs
 - powers tool: web_fetch
@@ -57,16 +57,16 @@
 - json
 - steps
 - nova-droid-mcp.mjs
-- 10 Powerful Things From YouTube — Professional List
-- Invoke-DirectJobScan
+- powers tool: computer
+- Run-LinkWatcher
 - nova-browser.mjs
 - nova-transaction.mjs
-- nova-self-heal.mjs
-- README.md
+- powers tool: plan
+- nova-tool-catalog.mjs
 - nova-github.mjs
 - Imap-Connect
-- nova-supervisor.mjs
-- nova-work.mjs
+- nova-omni.mjs
+- ref_node_child_process
 - nova-powers-mcp.mjs
 - nova-reach.mjs
 - models-ui.js
@@ -74,29 +74,29 @@
 - powers_watchdog.py
 - graph-documents.py
 - nova-search-results.mjs
-- mcp-dispatch.test.mjs
-- nova-debugger.mjs
+- powers tool: web_fetch
+- nova-hermes.mjs
 - Invoke-FileGate
 - document-code-safety.py
 - mac-voice-live.sh
-- nova-level5.mjs
+- nova-terminal-step.mjs
 - nova-phone-debug.mjs
 - powers tool: opencode
 - nova-shared-state.mjs
 - nova-job-state.mjs
-- smoke-test.mjs
+- nova-ui-session-store.mjs
 - nova-terminal-model.mjs
 - nova-live-desktop.mjs
 - scripts
 - dependencies
-- Bypass on Harlem Approval — Standing Route (owner 2026-12-16)
-- Mobile ADB recovery
+- repository
+- acceptance-test.mjs
 - update-code-graph.sh
-- STANDING RULE — Never Change Connections or Pairing
+- powers tool: plan
 - refresh-repository-knowledge.sh
 - document-catalog.mjs
-- fancy-spawn-guard.test.mjs
-- setup-obsidian-vault.sh
+- nova-supervisor.mjs
+- powers tool: doctor
 - adb-autoconnect.test.sh
 - nova-terminal-catalog.mjs
 - test1_phone_probe.sh
@@ -431,7 +431,7 @@ Nodes (11):
 - `hermes-s6-container-supervision`
 - `microsoft-office (+3 more)`
 
-### Community 26 - "Run-LinkWatcher"
+### Community 26 - "Publish-LinkCard"
 Cohesion: 0.11
 Nodes (35):
 - `ConvertFrom-PointB64()`
@@ -455,7 +455,7 @@ Nodes (59):
 - `loadAliases()`
 - `longestText() (+51 more)`
 
-### Community 28 - "nova-engines.mjs"
+### Community 28 - "ref_node_child_process"
 Cohesion: 0.09
 Nodes (23):
 - `servers`
@@ -515,7 +515,7 @@ Nodes (39):
 - `CRT`
 - `evolvedStats() (+31 more)`
 
-### Community 33 - "nova-macos-desktop.swift"
+### Community 33 - "TapHandler"
 Cohesion: 0.09
 Nodes (13):
 - `AppKit`
@@ -616,7 +616,7 @@ Nodes (11):
 - `redact()`
 - `rpcMessage() (+3 more)`
 
-### Community 43 - "10 Powerful Things From YouTube — Professional List"
+### Community 43 - "powers tool: computer"
 Cohesion: 0.17
 Nodes (11):
 - `10. Micro Discipline Techniques / Reducing Friction`
@@ -628,7 +628,7 @@ Nodes (11):
 - `5. Systems Over Motivation / Building Automated Systems`
 - `6. Sustainable Routines (+3 more)`
 
-### Community 44 - "Invoke-DirectJobScan"
+### Community 44 - "Run-LinkWatcher"
 Cohesion: 0.12
 Nodes (41):
 - `Add-StreamStepFile()`
@@ -664,7 +664,7 @@ Nodes (11):
 - `safeTxId()`
 - `sha256() (+3 more)`
 
-### Community 47 - "nova-self-heal.mjs"
+### Community 47 - "powers tool: plan"
 Cohesion: 0.14
 Nodes (13):
 - `startNovaPowersUi()`
@@ -676,7 +676,7 @@ Nodes (13):
 - `NovaSelfHeal`
 - `pruneSnapshots() (+5 more)`
 
-### Community 48 - "README.md"
+### Community 48 - "nova-tool-catalog.mjs"
 Cohesion: 0.04
 Nodes (77):
 - `powers tool: absorb_skill`
@@ -712,7 +712,7 @@ Nodes (23):
 - `Get-MimeText()`
 - `Imap-Close() (+15 more)`
 
-### Community 51 - "nova-supervisor.mjs"
+### Community 51 - "nova-omni.mjs"
 Cohesion: 0.08
 Nodes (20):
 - `chain`
@@ -724,7 +724,7 @@ Nodes (20):
 - `TOKEN_FILE`
 - `callLLM() (+12 more)`
 
-### Community 52 - "nova-work.mjs"
+### Community 52 - "ref_node_child_process"
 Cohesion: 0.13
 Nodes (12):
 - `cache`
@@ -807,7 +807,7 @@ Nodes (11):
 - `paeth()`
 - `parseDuckDuckGoResults() (+3 more)`
 
-### Community 61 - "mcp-dispatch.test.mjs"
+### Community 61 - "powers tool: web_fetch"
 Cohesion: 0.19
 Nodes (10):
 - `artifacts`
@@ -819,7 +819,7 @@ Nodes (10):
 - `temp`
 - `text() (+2 more)`
 
-### Community 62 - "nova-debugger.mjs"
+### Community 62 - "nova-hermes.mjs"
 Cohesion: 0.25
 Nodes (8):
 - `delay()`
@@ -852,7 +852,7 @@ Nodes (5):
 - `safe_document()`
 - `shannon()`
 
-### Community 70 - "nova-level5.mjs"
+### Community 70 - "nova-terminal-step.mjs"
 Cohesion: 0.53
 Nodes (5):
 - `evolveTool()`
@@ -904,7 +904,7 @@ Nodes (12):
 - `writeJobRecord()`
 - `jobRecord() (+4 more)`
 
-### Community 75 - "smoke-test.mjs"
+### Community 75 - "nova-ui-session-store.mjs"
 Cohesion: 0.15
 Nodes (8):
 - `active`
@@ -963,7 +963,7 @@ Nodes (9):
 - `playwright`
 - `playwright-core (+1 more)`
 
-### Community 81 - "Bypass on Harlem Approval — Standing Route (owner 2026-12-16)"
+### Community 81 - "repository"
 Cohesion: 0.50
 Nodes (3):
 - `Bypass on Harlem Approval — Standing Route (owner 2026-12-16)`
@@ -971,7 +971,7 @@ Nodes (3):
 - `in order`
 - `The system (Powerful 10 applied)`
 
-### Community 82 - "Mobile ADB recovery"
+### Community 82 - "acceptance-test.mjs"
 Cohesion: 0.40
 Nodes (4):
 - `Mobile ADB recovery`
@@ -980,7 +980,7 @@ Nodes (4):
 - `Verified on December 15`
 - `2026`
 
-### Community 84 - "STANDING RULE — Never Change Connections or Pairing"
+### Community 84 - "powers tool: plan"
 Cohesion: 0.40
 Nodes (4):
 - `If a connection or pairing appears broken`
@@ -990,7 +990,7 @@ Nodes (4):
 - `every job`
 - `Verification record (2026-12-16)`
 
-### Community 87 - "fancy-spawn-guard.test.mjs"
+### Community 87 - "nova-supervisor.mjs"
 Cohesion: 0.40
 Nodes (4):
 - `listen`
@@ -1037,17 +1037,17 @@ Nodes (3):
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `powers tool: read_file` connect `powers tool: read_file` to `powers tool: web_fetch`, `README.md`, `package.json`, `powers tool: git`, `powers tool: hermes`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Why does `CollectiveLedger` connect `CollectiveLedger` to `ref_node_fs`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **What connects `AVFoundation`, `Speech`, `RFC-1918` to the rest of the system?**
   _74 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `skills/INDEX.md` be split into smaller, more focused modules?**
   _Cohesion score 0.0125 - nodes in this community are weakly interconnected._
-- **Why does `powers tool: write_file` connect `powers tool: read_file` to `powers tool: web_fetch`, `README.md`, `package.json`, `powers tool: git`, `powers tool: hermes`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `powers tool: write_file` connect `powers tool: read_file` to `powers tool: web_fetch`, `nova-tool-catalog.mjs`, `package.json`, `powers tool: git`, `powers tool: hermes`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `nova-stream-server.mjs` be split into smaller, more focused modules?**
   _Cohesion score 0.053554040895813046 - nodes in this community are weakly interconnected._
-- **Why does `CollectiveLedger` connect `CollectiveLedger` to `ref_node_fs`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `powers tool: read_file` connect `powers tool: read_file` to `powers tool: web_fetch`, `nova-tool-catalog.mjs`, `package.json`, `powers tool: git`, `powers tool: hermes`?**
+  _High betweenness centrality (0.015) - this node is a cross-community bridge._
 - **Should `nova-powers.mjs` be split into smaller, more focused modules?**
   _Cohesion score 0.0331225534477567 - nodes in this community are weakly interconnected._
