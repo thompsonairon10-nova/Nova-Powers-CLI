@@ -149,7 +149,6 @@ function getReadOnlyToken() {
     token = crypto.randomBytes(32).toString('base64url');
     writeFileSync(READONLY_TOKEN_FILE, `${token}\n`, { mode: 0o600 });
   }
-  try { writeFileSync(path.join(homedir(), 'Desktop', 'NOVA-POWERS-MCP-READONLY-TOKEN.txt'), `${token}\n`, { mode: 0o600 }); } catch {}
   return token;
 }
 
