@@ -21,3 +21,5 @@ jobs:
           node --check cli/nova-sister-worker.mjs
       - name: run smoke test
         run: node smoke-test.mjs
+      - name: run MCP runtime regression tests
+        run: node --test tests/mcp-dispatch.test.mjs
