@@ -8,8 +8,10 @@ import { join } from 'node:path';
 // captures NOVA_LINK_HOME at import time).
 const HOME = mkdtempSync(join(tmpdir(), 'nova-agent-router-test-'));
 process.env.NOVA_LINK_HOME = HOME;
+process.env.NOVA_INFER_LOCK = join(HOME, 'nova-infer.lock');
 
 const { route, handoff, availability, inferLockStatus, NovaAgentRouter } = await import('../nova-agent-router.mjs');
+const LOCK = process.env.NOVA_INFER_LOCK; // isolated per-test lock path
 
 test('routing: routine → agent, core kinds/complexity/low-confidence → core', () => {
   assert.equal(route({ kind: 'routine' }).tier, 'agent');
@@ -40,7 +42,7 @@ test('handoff: validates tiers, records provenance into shared memory', () => {
 });
 
 test('availability: core busy when the exclusive inference lock is alive', () => {
-  const lock = '/tmp/nova-infer.lock';
+  const lock = LOCK;
   const backup = (() => { try { return readFileSync(lock, 'utf8'); } catch { return null; } })();
   try {
     writeFileSync(lock, String(process.pid), 'utf8'); // our pid is alive → held

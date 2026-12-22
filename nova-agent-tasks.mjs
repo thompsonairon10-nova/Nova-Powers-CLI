@@ -14,6 +14,7 @@
  * model resume mid-task after a switch or interruption.
  */
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { withStoreLock, SisterMind } from './nova-mind.mjs';
@@ -114,6 +115,116 @@ function findTask(all, id) {
   return t;
 }
 
+function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map(k => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+function stateHash(snapshot) {
+  return createHash('sha256').update(stableStringify(snapshot)).digest('hex').slice(0, 32);
+}
+
+/** Verified task-state snapshot for structured handoffs: bounded identity
+ *  fields plus a content hash so the RECEIVING model can detect drift or
+ *  tampering before trusting the state. No conversation payloads, no
+ *  credentials. */
+export function taskStateSnapshot(taskId) {
+  const all = load();
+  const t = findTask(all, taskId);
+  const snap = {
+    id: t.id,
+    objective: t.objective,
+    status: t.status,
+    currentSubtask: t.currentSubtask,
+    updatedAt: t.updatedAt,
+    subtasks: t.subtasks.map(s => ({ id: s.id, status: s.status, suggestedTier: s.suggestedTier })),
+    doneCount: t.subtasks.filter(s => s.status === 'done').length,
+    checkpointCount: t.checkpoints.length,
+  };
+  return { ok: true, snapshot: snap, hash: stateHash(snap) };
+}
+
+/** False-verification gate: a claim of success WITHOUT recorded evidence
+ *  is rejected. Claim words like verified/passed/done require evidence. */
+export function assertVerifiedEvidence({ claim = '', evidence = '' } = {}) {
+  const c = String(claim || '');
+  const e = String(evidence || '').trim();
+  const claims = /\b(verif|pass(ed|ing)?|done|complete(d)?|success(ful)?|fixed|working|all tests)\b/i.test(c);
+  if (!claims) return { ok: true, note: 'no verification claim detected' };
+  if (!e) return { ok: false, error: 'verification claim without evidence — rejected (no fabricated results)' };
+  if (e.length < 8 || /^(ok|yes|done|passed|verified|trust me)$/i.test(e)) {
+    return { ok: false, error: 'evidence too thin to back a verification claim' };
+  }
+  return { ok: true, note: 'claim backed by recorded evidence' };
+}
+
+/** Record a failed attempt on a subtask; feeds the two-failure rule. */
+export function recordFailure(taskId, subtaskId, { note = '' } = {}) {
+  return withStoreLock('agent-tasks', () => {
+    const all = load();
+    const t = findTask(all, taskId);
+    const s = t.subtasks.find(x => x.id === subtaskId);
+    if (!s) throw new Error(`unknown subtask ${subtaskId} in ${taskId}`);
+    s.failures = (s.failures || 0) + 1;
+    s.lastFailure = String(note || '').slice(0, 300);
+    t.updatedAt = nowISO();
+    save(all);
+    return { ok: true, failures: s.failures, twoFailureRule: s.failures >= 2 };
+  });
+}
+
+/** Two-failure recovery rule: 2 no-progress attempts on a subtask → switch
+ *  method (escalate to Core); 4 → report an exact blocker, never fake progress. */
+export function recoverTask(taskId, subtaskId) {
+  const all = load();
+  const t = findTask(all, taskId);
+  const s = t.subtasks.find(x => x.id === subtaskId);
+  if (!s) throw new Error(`unknown subtask ${subtaskId} in ${taskId}`);
+  const failures = s.failures || 0;
+  if (failures >= 4) {
+    return { ok: true, action: 'block', blocker: `subtask ${subtaskId} failed ${failures} attempts with no progress — exact blocker: ${s.lastFailure || 'unrecorded'}; owner decision required` };
+  }
+  if (failures >= 2) {
+    const esc = escalateSubtask(taskId, subtaskId, { reason: `two-failure rule: ${failures} failed attempts; last: ${s.lastFailure}` });
+    return { ok: true, action: 'escalate', escalation: esc };
+  }
+  return { ok: true, action: 'continue', failures };
+}
+
+/** Cancel a subtask or the whole task — cancellation is recorded, never
+ *  silent; an active handoff target must see the cancellation on resume. */
+export function cancelSubtask(taskId, subtaskId, { reason = '' } = {}) {
+  return withStoreLock('agent-tasks', () => {
+    const all = load();
+    const t = findTask(all, taskId);
+    const s = t.subtasks.find(x => x.id === subtaskId);
+    if (!s) throw new Error(`unknown subtask ${subtaskId} in ${taskId}`);
+    if (s.status === 'done') return { ok: false, error: `subtask ${subtaskId} already done; not cancelling` };
+    s.status = 'cancelled';
+    s.escalationReason = String(reason || 'cancelled by controller/owner').slice(0, 400);
+    t.updatedAt = nowISO();
+    save(all);
+    return { ok: true, subtask: s.id, status: s.status };
+  });
+}
+
+export function cancelTask(taskId, { reason = '' } = {}) {
+  return withStoreLock('agent-tasks', () => {
+    const all = load();
+    const t = findTask(all, taskId);
+    t.status = 'cancelled';
+    for (const s of t.subtasks) {
+      if (s.status === 'pending' || s.status === 'running') s.status = 'cancelled';
+    }
+    t.updatedAt = nowISO();
+    save(all);
+    return { ok: true, task: t.id, status: 'cancelled', reason: String(reason || '').slice(0, 300) };
+  });
+}
+
 /** Recovery checkpoint: atomic snapshot of task state at a safe boundary. */
 export function checkpoint(taskId, { note = '', state = null } = {}) {
   return withStoreLock('agent-tasks', () => {
@@ -133,9 +244,17 @@ export function checkpoint(taskId, { note = '', state = null } = {}) {
   });
 }
 
-export function resumeTask(taskId) {
+/** Resume with integrity check: pass the hash received in a handoff to
+ *  verify the task state was not drifted or tampered with in between. */
+export function resumeTask(taskId, { expectHash = '' } = {}) {
   const all = load();
   const t = findTask(all, taskId);
+  if (expectHash) {
+    const now = taskStateSnapshot(taskId);
+    if (now.hash !== expectHash) {
+      return { ok: false, error: `task state hash mismatch (expected ${expectHash}, current ${now.hash}) — state drifted since the handoff; re-verify before continuing`, snapshot: now.snapshot };
+    }
+  }
   const next = t.subtasks.find(s => s.status === 'pending' || s.status === 'running');
   return {
     ok: true,
@@ -180,12 +299,13 @@ export function escalateSubtask(taskId, subtaskId, { reason = '' } = {}) {
     s.escalationReason = String(reason || s.escalationReason || 'agent confidence below floor').slice(0, 400);
     t.updatedAt = nowISO();
     save(all);
-    return { ok: true, subtask: s.id, tier: 'core' };
+    const snap = taskStateSnapshot(taskId); // verified state rides WITH the handoff
+    return { ok: true, subtask: s.id, tier: 'core', state: snap.ok ? { snapshot: snap.snapshot, hash: snap.hash } : null };
   });
   let handoffResult = null;
   if (out.ok) {
     try {
-      handoffResult = handoff({ taskId, from: 'agent', to: 'core', reason: `escalated ${out.subtask}: ${reason || 'agent confidence below floor'}` });
+      handoffResult = handoff({ taskId, from: 'agent', to: 'core', reason: `escalated ${out.subtask}: ${reason || 'agent confidence below floor'}`, state: out.state });
     } catch (e) { handoffResult = { ok: false, error: String(e?.message || e) }; }
   }
   return { ...out, handoff: handoffResult };
@@ -199,5 +319,8 @@ export function listTasks({ limit = 20, status = '' } = {}) {
     .map(t => ({ id: t.id, objective: t.objective, status: t.status, subtasks: t.subtasks.length, done: t.subtasks.filter(s => s.status === 'done').length, updatedAt: t.updatedAt }));
 }
 
-export const NovaAgentTasks = { breakDown, createTask, checkpoint, resumeTask, completeSubtask, escalateSubtask, listTasks, TASKS_FILE };
+export const NovaAgentTasks = {
+  breakDown, createTask, checkpoint, resumeTask, completeSubtask, escalateSubtask, listTasks, TASKS_FILE,
+  taskStateSnapshot, assertVerifiedEvidence, recordFailure, recoverTask, cancelSubtask, cancelTask,
+};
 export { TASKS_FILE };

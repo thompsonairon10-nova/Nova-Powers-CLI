@@ -25,7 +25,7 @@ import { SisterMind, withStoreLock } from './nova-mind.mjs';
 const STORE = process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli');
 const MEM = join(STORE, 'memory');
 const HANDOFF_FILE = join(MEM, 'agent-handoffs.json');
-const INFER_LOCK = '/tmp/nova-infer.lock';
+const INFER_LOCK = process.env.NOVA_INFER_LOCK || '/tmp/nova-infer.lock';
 
 /** Tier registry. Endpoint/config is environment-overridable; nothing here
  *  starts or stops servers — the existing daemons own that. */
