@@ -19,6 +19,8 @@ import { dirname, join } from 'node:path';
 import { homedir, freemem, totalmem, loadavg, availableParallelism, userInfo } from 'node:os';
 import { executionLane, runtimeBudget, relevantFacts } from './nova-runtime-policy.mjs';
 import { compressToolHistory } from './nova-context-compressor.mjs';
+import { agentTool } from './nova-agent-bridge.mjs';
+import { formatToolResult } from './nova-context-manager.mjs';
 import { fingerprint, requestJobId, readJobRecord, writeJobRecord, reserveJobRecord, reconcileJob } from './nova-job-state.mjs';
 import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
 import { slaySamsungPhoneProblems } from './nova-level5.mjs';
@@ -1003,6 +1005,9 @@ async function interactiveModelPick(items, rl, selectedId = '') {
 
 async function printOpenRouterModels(filter = '', opts = {}) {
   const models = await fetchOpenRouterModels({ filter });
+  if (!filter && await glimmerReachable()) {
+    models.unshift({ id: 'glimmer', name: 'Muse Glimmer 30B (local Mac fallback)', context: 16384, isFree: true, recommended: true });
+  }
   const s = providerStatus();
   const selected = s.provider === 'openrouter' ? s.model : String(cfg.ModelOR || DEFAULT_OPENROUTER_MODEL);
   const limit = 120;
@@ -1019,7 +1024,8 @@ async function printOpenRouterModels(filter = '', opts = {}) {
       session.lastModelList = ordered.map(m => m.id);
       const picked = await interactiveModelPick(ordered, opts.rl, selected);
       if (picked) {
-        saveSessionSelection({ provider: 'openrouter', model: picked.id, persist: false });
+        if (/^(glimmer|muse-glimmer-30b)$/i.test(picked.id)) await glimmerOn();
+        else saveSessionSelection({ provider: 'openrouter', model: picked.id, persist: false });
         printProviderStatus('Model set');
         console.log(`${D}Tip: /save to keep this model${R}\n`);
         return models;
@@ -1226,7 +1232,68 @@ async function readChatCompletion(res, onToken = null) {
   return (await readChatCompletionFull(res, onToken)).text;
 }
 
-export async function callLLM(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low', signal, onToken, tools } = {}) {
+// Muse Glimmer 30B local fallback (llama-server via bin/nova-glimmer-serve.sh).
+// Any failed primary call retries once here unless NOVA_GLIMMER_FALLBACK=0
+// or the fallback server isn't reachable.
+const GLIMMER_BASE = (process.env.NOVA_GLIMMER_URL || 'http://127.0.0.1:8080/v1').replace(/\/+$/, '');
+const GLIMMER_MODEL = process.env.NOVA_GLIMMER_MODEL || 'muse-glimmer-30b';
+
+async function glimmerReachable() {
+  try {
+    const res = await fetch(`${GLIMMER_BASE}/models`, { signal: AbortSignal.timeout(2000) });
+    return res.ok;
+  } catch { return false; }
+}
+
+// Switch the local provider onto the Muse Glimmer server (and back).
+async function glimmerOn() {
+  if (!(await glimmerReachable())) {
+    console.log(`${RD}Glimmer not reachable at ${GLIMMER_BASE} — start it with: ~/bin/nova-glimmer-serve.sh${R}`);
+    return;
+  }
+  process.env.NOVA_LOCAL_MODEL_URL = GLIMMER_BASE;
+  saveSessionSelection({ provider: 'local', model: GLIMMER_MODEL, persist: false });
+  printProviderStatus('Switched to Glimmer');
+  console.log(`${D}Tip: /save to keep it · /glimmer off to return to the default local model${R}`);
+}
+
+function glimmerOff() {
+  delete process.env.NOVA_LOCAL_MODEL_URL;
+  session.localModel = '';
+  saveSessionSelection({ provider: 'local', model: cfg.LocalModel || 'qwen3.5:4b', persist: false });
+  printProviderStatus('Switched');
+}
+
+async function callGlimmer(messages, maxTokens, { signal, onToken, tools } = {}) {
+  const requestSignal = timeoutMs => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  const payload = { model: GLIMMER_MODEL, messages, max_tokens: maxTokens, stream: true };
+  if (Array.isArray(tools) && tools.length) { payload.tools = tools; payload.tool_choice = 'auto'; }
+  const res = await fetch(`${GLIMMER_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: requestSignal(600000),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Glimmer fallback request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
+  const full = await readChatCompletionFull(res, onToken);
+  const text = String(full.text || '').trim();
+  if (Array.isArray(tools) && tools.length) return { text, toolCalls: full.toolCalls || [] };
+  if (!text) throw new Error('The Glimmer fallback model did not return a message.');
+  return text;
+}
+
+export async function callLLM(messages, maxTokens = 1200, opts = {}) {
+  try {
+    return await callLLMPrimary(messages, maxTokens, opts);
+  } catch (e) {
+    if (process.env.NOVA_GLIMMER_FALLBACK === '0' || opts.noGlimmerFallback) throw e;
+    if (!(await glimmerReachable())) throw e;
+    console.error(`[fallback] primary model call failed (${String(e?.message || e).slice(0, 200)}); retrying with Muse Glimmer at ${GLIMMER_BASE}`);
+    return await callGlimmer(messages, maxTokens, opts);
+  }
+}
+
+async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, modelOverride = '', level = 'low', signal, onToken, tools } = {}) {
   const requestSignal = timeoutMs => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   if (localOnly) {
     const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
@@ -1844,6 +1911,9 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (action === 'governing' || action === 'docs' || action === 'governing-docs') return SisterMind.governingContext({ maxChars: act.maxChars || 7000 });
     if (action === 'journal' || action === 'journal-tail' || action === 'journal_tail') return SisterMind.journalRecent(act.limit || 20);
     return { ok: false, error: `Unsupported memory action: ${act.action}` };
+  }
+  if (act.tool === 'agent') {
+    return agentTool(act);
   }
   if (act.tool === 'capabilities') {
     const action = String(act.action || 'registry').toLowerCase();
@@ -2581,7 +2651,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['reach', 'collective', 'jarvis', 'run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'generate_image', 'build_video', 'generate_document'] };
+    return { ok: true, tools: ['reach', 'collective', 'jarvis', 'run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'generate_image', 'build_video', 'generate_document', 'agent'] };
   }
   if (act.tool === 'collective') {
     const action = String(act.action || 'status').toLowerCase();
@@ -3465,7 +3535,10 @@ async function runSisterRequestInner(input, opts = {}) {
     };
     const pushResult = ({ act, out }) => conversation.push({
       role: 'user',
-      content: `TOOL_RESULT (${act.tool}):\n${JSON.stringify(out).slice(0, outputLimit)}`
+      // Bounded, structured tool receipt: terminal stdout/stderr separated,
+      // complete raw output preserved on disk, one message per command —
+      // never one user message per output line.
+      content: `TOOL_RESULT (${act.tool}):\n${formatToolResult(out, { outputLimit })}`
     });
     const flushRecoveryNotes = () => {
       while (pendingRecoveryNotes.length) conversation.push({ role: 'system', content: pendingRecoveryNotes.shift() });
@@ -3802,8 +3875,14 @@ async function handleProviderCommand(input, rl = null) {
     catch (e) { console.log(`${RD}Could not list models: ${e.message}${R}`); }
     return;
   }
+  if (cmd === 'glimmer') {
+    if (/^off$/i.test(parts[2] || '')) glimmerOff();
+    else await glimmerOn();
+    return;
+  }
   if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') {
     let model = parts.slice(2).join(' ').trim();
+    if (/^(glimmer|muse-glimmer-30b)$/i.test(model)) { await glimmerOn(); return; }
     if (/^(auto|easy|recommended|default|free|pick)$/i.test(model)) model = 'openrouter/free';
     saveSessionSelection({ provider: 'openrouter', model: model || undefined, persist: false });
     printProviderStatus('Switched');
@@ -3827,6 +3906,7 @@ async function handleProviderCommand(input, rl = null) {
       if (!picked) { console.log(`${YL}No model #${model}.${R} Run /models first, then /pick ${model}.`); return; }
       model = picked;
     }
+    if (/^(glimmer|muse-glimmer-30b)$/i.test(model)) { await glimmerOn(); return; }
     saveSessionSelection({ model, persist: false });
     printProviderStatus('Model set');
     console.log(`${D}Tip: /save to keep this model${R}`);
@@ -3843,6 +3923,7 @@ async function handleProviderCommand(input, rl = null) {
       if (!picked) { console.log(`${YL}No model #${model}.${R} Run /models first, then /pick ${model}.`); return; }
       model = picked;
     }
+    if (/^(glimmer|muse-glimmer-30b)$/i.test(model)) { await glimmerOn(); return; }
     saveSessionSelection({ provider: 'openrouter', model, persist: false });
     printProviderStatus('Model set');
     console.log(`${D}Tip: /save to keep this model${R}`);
