@@ -31,8 +31,9 @@
   const provRow = document.createElement('div');
   provRow.style.cssText = 'display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap';
   const btnOR = mkBtn('OpenRouter (cloud)');
+  const btnExp = mkBtn('Experiential Labs');
   const btnLocal = mkBtn('Local (this PC)');
-  provRow.append(btnOR, btnLocal);
+  provRow.append(btnOR, btnExp, btnLocal);
 
   const picksRow = document.createElement('div');
   picksRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px';
@@ -92,6 +93,7 @@
   function renderUsing() {
     using.textContent = mode === 'local' ? ('Using: Local | ' + localName) : ('Using: ' + (selected || 'z-ai/glm-5.3-flash'));
     paintBtn(btnOR, mode === 'openrouter');
+    paintBtn(btnExp, mode === 'experiential');
     paintBtn(btnLocal, mode === 'local');
     for (const v of ['low', 'medium', 'high']) paintBtn(levelBtns[v], level === v);
   }
@@ -134,7 +136,8 @@
       return;
     }
     const q = search.value.trim().toLowerCase();
-    const filtered = models.filter(x => !q || (x.id + ' ' + (x.name || '')).toLowerCase().includes(q) || (q === 'free' && x.isFree));
+    const pool = mode === 'experiential' ? models.filter(x => /\(Experiential Labs\)/i.test(x.name || '')) : models;
+    const filtered = pool.filter(x => !q || (x.id + ' ' + (x.name || '')).toLowerCase().includes(q) || (q === 'free' && x.isFree));
     const shown = filtered.slice(0, 150);
     if (!shown.length) {
       const d = document.createElement('div');
@@ -168,6 +171,7 @@
   }
 
   btnOR.onclick = () => { mode = 'openrouter'; renderAll(); };
+  btnExp.onclick = () => { mode = 'experiential'; renderAll(); };
   btnLocal.onclick = () => { mode = 'local'; renderAll(); };
   search.addEventListener('input', renderList);
 

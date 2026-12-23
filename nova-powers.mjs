@@ -4435,6 +4435,7 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') { await handleProviderCommand('provider openrouter ' + rest); return; }
     if (cmd === 'local') { await handleProviderCommand('provider local ' + rest); return; }
     if (cmd === 'twil') { await handleProviderCommand('provider local ' + (process.env.NOVA_TWIL_MODEL || 'hf.co/NovaAi1978/TwIL-8B:Q4_K_M-balanced')); return; }
+    if (cmd === 'experiential' || cmd === 'exp') { await handleProviderCommand('provider openrouter ' + (rest || 'aion-2.0')); return; }
     if (cmd === 'status') { await handleProviderCommand('provider status'); return; }
     if (cmd === 'level') { await handleProviderCommand('provider level ' + rest); return; }
     if (cmd === 'save') { await handleProviderCommand('provider save'); return; }
