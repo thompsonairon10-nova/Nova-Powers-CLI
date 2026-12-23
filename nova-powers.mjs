@@ -4435,7 +4435,24 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') { await handleProviderCommand('provider openrouter ' + rest); return; }
     if (cmd === 'local') { await handleProviderCommand('provider local ' + rest); return; }
     if (cmd === 'twil') { await handleProviderCommand('provider local ' + (process.env.NOVA_TWIL_MODEL || 'hf.co/NovaAi1978/TwIL-8B:Q4_K_M-balanced')); return; }
-    if (cmd === 'experiential' || cmd === 'exp') { await handleProviderCommand('provider openrouter ' + (rest || 'aion-2.0')); return; }
+    if (cmd === 'experiential' || cmd === 'exp') {
+      const expKey = process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey || '';
+      if (!rest || /^free$/i.test(rest)) {
+        if (!expKey) { console.log(`${YL}EXPERIENTIAL_API_KEY not set.${R}`); return; }
+        try {
+          const r = await fetch('https://api.experientiallabs.ai/v1/models', { headers: { Authorization: `Bearer ${expKey}` }, signal: AbortSignal.timeout(5000) });
+          const d = await r.json();
+          let list = (Array.isArray(d?.data) ? d.data : []).map(m => ({ id: m.id, free: m.input_cost_per_million_tokens_usd === 0 || /:free$/i.test(m.id) }));
+          if (/^free$/i.test(rest)) list = list.filter(m => m.free);
+          session.lastModelList = list.map(m => m.id);
+          list.forEach((m, i) => console.log(`  ${String(i + 1).padStart(3)}. ${m.id}${m.free ? ' [FREE]' : ''}`));
+          console.log(`${D}Use /pick <n> or /experiential <model-id>${R}`);
+        } catch (e) { console.log(`${RD}Could not list Experiential Labs models: ${e.message}${R}`); }
+        return;
+      }
+      await handleProviderCommand('provider openrouter ' + rest);
+      return;
+    }
     if (cmd === 'status') { await handleProviderCommand('provider status'); return; }
     if (cmd === 'level') { await handleProviderCommand('provider level ' + rest); return; }
     if (cmd === 'save') { await handleProviderCommand('provider save'); return; }
