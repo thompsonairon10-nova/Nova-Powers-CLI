@@ -234,9 +234,12 @@ async function runFancyRequest(req, res) {
       const o = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(2000) });
       if (o.ok) {
         const od = await o.json();
-        const hasTwil = Array.isArray(od?.models) && od.models.some(m => /TwIL-8B/i.test(m?.name || m?.model || ''));
-        if (hasTwil) {
-          models.unshift({ id: 'hf.co/NovaAi1978/TwIL-8B:Q4_K_M-balanced', name: 'TwIL-8B (Ollama local reasoning/coding)', context: 131072, level: 'medium', isFree: true, recommended: false, local: true });
+        const ollamaModels = Array.isArray(od?.models) ? od.models : [];
+        for (const om of ollamaModels) {
+          const id = String(om?.name || om?.model || '').trim();
+          if (!id) continue;
+          const ctx = Number(om?.details?.context_length || 32768);
+          models.unshift({ id, name: `${id} (Ollama local)`, context: ctx, level: 'medium', isFree: true, recommended: false, local: true });
         }
       }
     } catch { }
