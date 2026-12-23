@@ -158,24 +158,42 @@ export function captureTerminalOutput({ cmd = '', result = {}, excerptChars = 40
 
 /** Format ONE tool result for the model conversation: bounded, structured,
  *  stdout/stderr separated, redacted, with raw-log pointers. Replaces the
- *  blind `JSON.stringify(out).slice(0, limit)` dump. */
+ *  blind `JSON.stringify(out).slice(0, limit)` dump.
+ *
+ *  Structured execution state (status/ok/exitCode/timedOut/cancelled/executionId/
+ *  summary/tapSummary) always leads the JSON so the model can judge the outcome
+ *  from the process state — never from arbitrary output text. When the result
+ *  must be bounded, the excerpts shrink first and the JSON stays valid; the
+ *  COMPLETE stdout/stderr stay on disk (rawLog) and logPath is passed through. */
 export function formatToolResult(out, { outputLimit = 6000, excerptChars = 4000 } = {}) {
   const limit = Math.max(500, Number(outputLimit) || 6000);
   if (!out || typeof out !== 'object') return JSON.stringify(out ?? null).slice(0, limit);
   // Terminal-ish results: separate the streams and bound each
   if (typeof out.stdout === 'string' || typeof out.stderr === 'string') {
     const cap = captureTerminalOutput({ cmd: out.cmd || '', result: out, excerptChars });
-    const slim = { ...out };
-    delete slim.stdout; delete slim.stderr; delete slim.output;
-    slim.ok = out.ok !== false;
-    slim.exitCode = out.exitCode ?? null;
-    slim.stdout = cap.stdout || '(empty)';
-    slim.stderr = cap.stderr || '(empty)';
-    if (cap.rawLog?.stdoutFile || cap.rawLog?.stderrFile) slim.rawLog = cap.rawLog;
-    if (cap.truncated.stdout || cap.truncated.stderr) slim.captureTruncatedBytes = cap.truncated;
-    const body = JSON.stringify(slim);
-    return body.length <= limit ? body
-      : body.slice(0, limit - 60) + `\n[tool result bounded at ${limit} chars; full raw output on disk]`;
+    const base = { ...out };
+    delete base.stdout; delete base.stderr; delete base.output;
+    base.ok = out.ok !== false;
+    base.status = out.status || (out.cancelled ? 'CANCELLED' : out.timedOut ? 'TIMEOUT' : out.ok === false ? 'FAILED' : 'SUCCESS');
+    base.exitCode = out.exitCode ?? null;
+    if (cap.rawLog?.stdoutFile || cap.rawLog?.stderrFile) base.rawLog = cap.rawLog;
+    if (cap.truncated.stdout || cap.truncated.stderr) base.captureTruncatedBytes = cap.truncated;
+    const clip = (text, file, label, chars) => {
+      const s = redact(String(text ?? ''));
+      if (!s) return '';
+      if (s.length <= chars) return s;
+      const room = Math.max(120, Math.floor((chars - 120) / 2));
+      return `${s.slice(0, room)}\n[... ${s.length - 2 * room} chars omitted — complete ${label} preserved at ${file || 'rawLog'} ...]\n${s.slice(-room)}`;
+    };
+    for (const chars of [excerptChars, 2400, 1200, 600, 240]) {
+      const slim = { ...base };
+      slim.stdout = clip(out.stdout, cap.rawLog?.stdoutFile, 'stdout log', chars) || '(empty)';
+      slim.stderr = clip(out.stderr, cap.rawLog?.stderrFile, 'stderr log', chars) || '(empty)';
+      const body = JSON.stringify(slim);
+      if (body.length <= limit) return body;
+    }
+    const last = JSON.stringify({ ...base, stdout: '(bounded)', stderr: '(bounded)', rawLog: cap.rawLog });
+    return last.slice(0, limit - 90) + `\n[tool result bounded at ${limit} chars; complete raw output preserved at ${cap.rawLog?.stdoutFile || 'rawLog'}]`;
   }
   const body = JSON.stringify(out);
   return body.length <= limit ? body
