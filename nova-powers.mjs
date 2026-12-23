@@ -4441,6 +4441,61 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'model' || cmd === 'use') { await handleProviderCommand('provider model ' + rest); return; }
     if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') { await handleProviderCommand('provider openrouter ' + rest); return; }
     if (cmd === 'local') { await handleProviderCommand('provider local ' + rest); return; }
+async function pickModelInteractive(items, rl, title = 'Select model') {
+  if (!rl || !process.stdin.isTTY || !items.length) return null;
+  return new Promise((resolve) => {
+    let filter = '';
+    let idx = 0;
+    const maxRows = 12;
+    let saved = false;
+    const getMatches = () => {
+      const f = filter.toLowerCase();
+      return f ? items.filter(m => m.id.toLowerCase().includes(f)) : items;
+    };
+    const render = () => {
+      if (!saved) { process.stdout.write('\r\n\x1b7'); saved = true; }
+      else { process.stdout.write('\x1b8\x1b[0J'); }
+      const matches = getMatches();
+      if (idx >= matches.length) idx = Math.max(0, matches.length - 1);
+      const start = Math.max(0, Math.min(idx - Math.floor(maxRows / 2), Math.max(0, matches.length - maxRows)));
+      const slice = matches.slice(start, start + maxRows);
+      const cols = terminalCols();
+      const lines = [fitLine(`${CY}${B}${title}${R} ${D}(↑/↓ move · Enter select · Esc cancel · type to filter)${R} ${filter}`, cols)];
+      if (!slice.length) lines.push(`  ${D}(no matching models)${R}`);
+      for (let i = 0; i < slice.length; i++) {
+        const m = slice[i];
+        const active = start + i === idx;
+        const tag = m.free ? ' [FREE]' : '';
+        lines.push(fitLine(active ? ` ${CY}${B}▸ ${m.id}${tag}${R}` : `   ${ICE}${m.id}${D}${tag}${R}`, cols));
+      }
+      process.stdout.write(lines.join('\r\n') + '\r\n');
+    };
+    const done = (val) => {
+      process.stdin.removeListener('data', onData);
+      if (saved) process.stdout.write('\x1b8\x1b[0J');
+      rl.resume();
+      resolve(val);
+    };
+    const onData = (buf) => {
+      const s = buf.toString('utf8');
+      if (s === '\x1b' || s === '\x03') return done(null);
+      if (s === '\r' || s === '\n') {
+        const matches = getMatches();
+        return done(matches[idx]?.id || null);
+      }
+      if (s === '\x1b[A') { idx = Math.max(0, idx - 1); return render(); }
+      if (s === '\x1b[B') { idx = Math.min(Math.max(0, getMatches().length - 1), idx + 1); return render(); }
+      if (s === '\x7f' || s === '\b') { filter = filter.slice(0, -1); idx = 0; return render(); }
+      if (s.length === 1 && s >= ' ' && s <= '~') { filter += s; idx = 0; return render(); }
+    };
+    rl.pause();
+    try { process.stdin.setRawMode?.(true); } catch { }
+    process.stdin.resume();
+    render();
+    process.stdin.on('data', onData);
+  });
+}
+
     if (cmd === 'experiential' || cmd === 'exp') {
       const expKey = process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey || '';
       if (!rest || /^free$/i.test(rest)) {
@@ -4451,8 +4506,14 @@ export async function handleInput(input, rl = null, opts = {}) {
           let list = (Array.isArray(d?.data) ? d.data : []).map(m => ({ id: m.id, free: m.input_cost_per_million_tokens_usd === 0 || /:free$/i.test(m.id) }));
           if (/^free$/i.test(rest)) list = list.filter(m => m.free);
           session.lastModelList = list.map(m => m.id);
-          list.forEach((m, i) => console.log(`  ${String(i + 1).padStart(3)}. ${m.id}${m.free ? ' [FREE]' : ''}`));
-          console.log(`${D}Use /pick <n> or /experiential <model-id>${R}`);
+          const picked = await pickModelInteractive(list, rl, 'Experiential Labs models');
+          if (picked) {
+            session.provider = 'experiential';
+            session.localOnly = false;
+            session.orModel = picked;
+            session.model = picked;
+            printProviderStatus('Switched');
+          }
         } catch (e) { console.log(`${RD}Could not list Experiential Labs models: ${e.message}${R}`); }
         return;
       }
