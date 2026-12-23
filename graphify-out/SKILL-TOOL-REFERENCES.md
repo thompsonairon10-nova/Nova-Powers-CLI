@@ -50,7 +50,7 @@ Explicit code-formatted or function-call mentions in skill documents, matched to
 - [skills/obsidian-second-brain.md](../skills/obsidian-second-brain.md) — `clone`
 - [skills/obsidian.md](../skills/obsidian.md) — `grep`, `read_file`, `search_files`, `write_file`
 - [skills/opencode.md](../skills/opencode.md) — `opencode`
-- [skills/openhands.md](../skills/openhands.md) — `opencode`
+- [skills/openhands.md](../skills/openhands.md) — `agent`, `opencode`
 - [skills/osint-investigation.md](../skills/osint-investigation.md) — `read_file`, `search_files`
 - [skills/oss-forensics.md](../skills/oss-forensics.md) — `git`
 - [skills/pdf.md](../skills/pdf.md) — `hermes`, `read_file`, `write_file`
@@ -75,6 +75,7 @@ Explicit code-formatted or function-call mentions in skill documents, matched to
 - [skills/sketch.md](../skills/sketch.md) — `write_file`
 - [skills/social-media-content-calendar.md](../skills/social-media-content-calendar.md) — `read_file`
 - [skills/source-graph-documents.md](../skills/source-graph-documents.md) — `read_file`, `run_command`
+- [skills/speech-to-text.md](../skills/speech-to-text.md) — `agent`
 - [skills/spike.md](../skills/spike.md) — `plan`, `read_file`, `write_file`
 - [skills/stripe-link-cli.md](../skills/stripe-link-cli.md) — `read_file`
 - [skills/subagent-driven-development.md](../skills/subagent-driven-development.md) — `plan`, `read_file`

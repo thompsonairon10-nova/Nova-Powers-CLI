@@ -70,9 +70,9 @@ test('approvalMode gates consequential actions (review holds, auto runs)', async
 
 test('approval mode persists to disk and status bar shows it', async () => {
   await cli.handleInput('/mode review');
-  // nova-powers.mjs STORE is hardcoded to ~/.nova-cli (SisterMind honors
-  // NOVA_LINK_HOME, STORE does not) — read the real persisted file.
-  const persisted = JSON.parse(readFileSync(join(process.env.HOME, '.nova-cli', 'approval-mode.json'), 'utf8'));
+  // nova-powers.mjs STORE honors NOVA_STORE (set to the temp STORE
+  // above), falling back to ~/.nova-cli — read the persisted file there.
+  const persisted = JSON.parse(readFileSync(join(process.env.NOVA_STORE || join(process.env.HOME, '.nova-cli'), 'approval-mode.json'), 'utf8'));
   assert.equal(persisted.mode, 'review');
   assert.match(cli.statusBarText({ model: 'x', health: {} }), /REVIEW/);
   await cli.handleInput('/mode auto');

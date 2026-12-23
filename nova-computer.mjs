@@ -13,6 +13,7 @@
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
+import { resolveAdb } from './nova-adb-path.mjs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -58,14 +59,7 @@ const BROWSER_EXES = {
   opera: [`${process.env.LOCALAPPDATA || ''}\\Programs\\Opera\\opera.exe`, 'C:\\Program Files\\Opera\\opera.exe', 'C:\\Program Files (x86)\\Opera\\opera.exe', `${process.env.LOCALAPPDATA || ''}\\Programs\\Opera GX\\opera.exe`],
 };
 
-function adbBinary() {
-  const candidates = [
-    process.env.ADB,
-    join(homedir(), '.nova-cli', 'platform-tools', 'adb.exe'),
-    join(homedir(), 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
-  ].filter(Boolean);
-  return candidates.find(p => existsSync(p)) || 'adb';
-}
+function adbBinary() { return resolveAdb(); }
 
 /** Run adb directly (no PowerShell), resolving instead of throwing. */
 function adb(args, { timeout = 30_000 } = {}) {
