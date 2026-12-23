@@ -120,10 +120,17 @@
   function renderList() {
     list.replaceChildren();
     if (mode === 'local') {
-      const b = rowBtn('Local model — ' + localName, [], 'runs on this PC (Ollama) | selected', true);
-      b.onclick = () => renderAll();
-      list.append(b);
-      more.textContent = 'Local runs on this PC. Click OpenRouter above to pick a cloud model instead.';
+      const localList = [
+        { id: localName, name: localName, sub: 'default local model (Ollama)' },
+        ...models.filter(m => m.local && m.id !== localName).map(m => ({ id: m.id, name: m.name || m.id, sub: m.id + ' | Ollama local' })),
+      ];
+      for (const lm of localList) {
+        const sel = lm.id === localName;
+        const b = rowBtn('Local — ' + lm.name, [], lm.sub + (sel ? ' | selected' : ''), sel);
+        b.onclick = () => { localName = lm.id; renderAll(); };
+        list.append(b);
+      }
+      more.textContent = 'Click a local Ollama model above to select it, or click OpenRouter for cloud models.';
       return;
     }
     const q = search.value.trim().toLowerCase();
