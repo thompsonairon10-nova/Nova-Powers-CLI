@@ -484,14 +484,19 @@ export function spinnerFrame(elapsedMs) {
 let liveThinkState = null;
 function liveThinkStart(label = 'Thinking…') {
   const startedAt = liveThinkState?.startedAt || Date.now();
-  liveThinkStop(false);
-  liveThinkState = { label, startedAt, timer: null, ticking: false };
+  const wasTicking = !!liveThinkState?.ticking;
+  if (liveThinkState?.timer) clearInterval(liveThinkState.timer);
+  liveThinkState = { label, startedAt, timer: null, ticking: wasTicking };
   if (process.stdout.isTTY) {
     const tick = () => {
       if (!liveThinkState) return;
       const s = Math.max(0, (Date.now() - startedAt) / 1000);
       const style = isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`;
-      try { process.stdout.write(`\r${isThemeFancy() ? STY_WARN : style}${spinnerFrame(Date.now() - startedAt)}${R} ${isThemeFancy() ? DIM_BLUE : D}${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`); } catch { }
+      const line = `${isThemeFancy() ? STY_WARN : style}${spinnerFrame(Date.now() - startedAt)}${R} ${isThemeFancy() ? DIM_BLUE : D}${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`;
+      try {
+        if (liveThinkState.ticking) process.stdout.write(`\x1b[s\x1b[1A\r${line}\x1b[u`);
+        else process.stdout.write(`${line}\r\n`);
+      } catch { }
       liveThinkState.ticking = true;
     };
     tick();
@@ -508,7 +513,7 @@ function liveThinkStop(newline = true) {
   if (st.timer) clearInterval(st.timer);
   liveThinkState = null;
   if (st.ticking && process.stdout.isTTY) {
-    try { process.stdout.write(newline ? '\r\x1b[K' : ''); } catch { }
+    try { process.stdout.write(newline ? '\x1b[s\x1b[1A\r\x1b[K\x1b[u' : ''); } catch { }
   }
 }
 function liveThinkClearLine() { liveThinkStop(true); }
@@ -4940,22 +4945,11 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
   let thoughtDoneAt = 0;
   let thoughtPrinted = false;
   const turnStartedAt = Date.now();
-  let streamBuf = '';
   try {
     if (activeJob) console.log(`${D}(queued behind ${activeJob.id} — /jobs to watch, /stop to cancel it)${R}`);
     liveThinkStart('Thinking…');
     const reply = await runSisterRequest(input, {
       messages: history,
-      // Live thought text into the thinking ticker as tokens arrive
-      // (visible preamble only — action JSON stays hidden, like a
-      // real coding agent's collapsed tool-call blocks).
-      onToken: tok => {
-        if (typeof tok !== 'string' || !tok) return;
-        streamBuf += tok;
-        if (streamBuf.length > 20000) streamBuf = streamBuf.slice(-20000);
-        const vis = streamBuf.split('```')[0].replace(/\s+/g, ' ').trim();
-        if (vis && liveThinkState) liveThinkState.label = `Thinking… ${vis.slice(-70)}`;
-      },
       steerInbox: opts.steerInbox || null,
       onSteer: async (t) => {
         liveThinkClearLine();
@@ -4985,9 +4979,8 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
           return;
         }
         if (step.type === 'phase' && step.phase === 'thinking') {
-          streamBuf = '';
           if (!thoughtStartedAt) thoughtStartedAt = Date.now();
-          liveThinkStart(`Thinking… round ${step.round || ''}`.trim());
+          liveThinkStart('Thinking…');
           return;
         }
         liveThinkClearLine();
