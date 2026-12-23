@@ -100,62 +100,62 @@ export async function assistantTaskAction(action, args = {}) {
   try {
     const ledger = collectiveLedger();
     if (action === 'delegate') {
-      if (args.approved !== true) return {ok:false,error:'Owner approval is required.'};
+      if (args.approved !== true) return { ok: false, error: 'Owner approval is required.' };
       const objective = typeof args.objective === 'string' ? args.objective.trim() : '';
       const assistant = typeof args.assistant === 'string' ? args.assistant.trim().toLowerCase() : '';
-      if (!objective || objective.length > 8000) return {ok:false,error:'Provide an objective of 1–8,000 characters.'};
+      if (!objective || objective.length > 8000) return { ok: false, error: 'Provide an objective of 1–8,000 characters.' };
       const { discoverAdvisoryAssistants } = await import('./nova-capabilities.mjs');
       if (!discoverAdvisoryAssistants().includes(assistant)) {
-        return {ok:false,error:'This assistant has no installed tool-free advisory adapter.'};
+        return { ok: false, error: 'This assistant has no installed tool-free advisory adapter.' };
       }
-      if (advisoryTask) return {ok:false,error:'An advisory assistant is already running.'};
+      if (advisoryTask) return { ok: false, error: 'An advisory assistant is already running.' };
       const safeObjective = SisterTools._redact(objective);
       const taskId = ledger.create(ASSISTANT_CONVERSATION, safeObjective);
-      try { ledger.claim(taskId, assistant, 'advisory', {workspace:ASSISTANT_CONVERSATION}); }
+      try { ledger.claim(taskId, assistant, 'advisory', { workspace: ASSISTANT_CONVERSATION }); }
       catch {
-        ledger.stop(taskId, {reason:'Advisory worker could not be claimed.'});
-        return {ok:false,error:'Advisory worker is unavailable or already running.'};
+        ledger.stop(taskId, { reason: 'Advisory worker could not be claimed.' });
+        return { ok: false, error: 'Advisory worker is unavailable or already running.' };
       }
       const controller = new AbortController();
-      const active = {taskId, controller, work:null};
+      const active = { taskId, controller, work: null };
       advisoryTask = active;
       active.work = (async () => {
         try {
-          const result = await NovaCapabilities.runAssistant(assistant, safeObjective, {timeoutMs:args.timeoutMs, signal:controller.signal, advisoryOnly:true});
+          const result = await NovaCapabilities.runAssistant(assistant, safeObjective, { timeoutMs: args.timeoutMs, signal: controller.signal, advisoryOnly: true });
           if (ledger.get(taskId).state !== 'running') return;
           if (result.ok) ledger.submit(taskId, assistant, result.stdout);
-          else ledger.stop(taskId, {reason:controller.signal.aborted ? 'Cancelled by owner.' : 'Advisory adapter failed.'});
+          else ledger.stop(taskId, { reason: controller.signal.aborted ? 'Cancelled by owner.' : 'Advisory adapter failed.' });
         } catch {
-          if (ledger.get(taskId).state === 'running') ledger.stop(taskId, {reason:'Advisory task could not complete.'});
+          if (ledger.get(taskId).state === 'running') ledger.stop(taskId, { reason: 'Advisory task could not complete.' });
         }
       })().finally(() => { if (advisoryTask === active) advisoryTask = null; });
-      active.work.catch(() => {});
-      return {ok:true,taskId,state:'running',verificationRequired:true};
+      active.work.catch(() => { });
+      return { ok: true, taskId, state: 'running', verificationRequired: true };
     }
     const taskId = typeof args.taskId === 'string' ? args.taskId : '';
-    if (!/^[0-9a-f-]{36}$/.test(taskId)) return {ok:false,error:'Unknown advisory task.'};
+    if (!/^[0-9a-f-]{36}$/.test(taskId)) return { ok: false, error: 'Unknown advisory task.' };
     const task = ledger.get(taskId);
-    if (task.conversation !== ASSISTANT_CONVERSATION || task.method !== 'advisory') return {ok:false,error:'Unknown advisory task.'};
+    if (task.conversation !== ASSISTANT_CONVERSATION || task.method !== 'advisory') return { ok: false, error: 'Unknown advisory task.' };
     if (action === 'progress') {
       const events = ledger.history(ASSISTANT_CONVERSATION).filter(event => event.task === taskId).slice(-30)
-        .map(({seq,kind,ts}) => ({seq,kind,at:ts}));
-      return {ok:true,taskId,state:task.state,assistant:task.agent,events};
+        .map(({ seq, kind, ts }) => ({ seq, kind, at: ts }));
+      return { ok: true, taskId, state: task.state, assistant: task.agent, events };
     }
     if (action === 'results') {
-      if (task.state !== 'done' || !task.verifiedBy || !task.evidence) return {ok:false,taskId,state:task.state,error:'No independently verified result is available.'};
-      return {ok:true,taskId,state:task.state,result:task.result,verifiedBy:task.verifiedBy,evidence:task.evidence};
+      if (task.state !== 'done' || !task.verifiedBy || !task.evidence) return { ok: false, taskId, state: task.state, error: 'No independently verified result is available.' };
+      return { ok: true, taskId, state: task.state, result: task.result, verifiedBy: task.verifiedBy, evidence: task.evidence };
     }
     if (action === 'cancel') {
-      if (args.approved !== true) return {ok:false,error:'Owner approval is required.'};
+      if (args.approved !== true) return { ok: false, error: 'Owner approval is required.' };
       const active = advisoryTask?.taskId === taskId ? advisoryTask : null;
-      if (task.state === 'running' && !active) return {ok:false,error:'Cancel this task through the MCP instance that owns its worker.'};
-      const out = ledger.stop(taskId, {reason:'Cancelled by owner.'});
+      if (task.state === 'running' && !active) return { ok: false, error: 'Cancel this task through the MCP instance that owns its worker.' };
+      const out = ledger.stop(taskId, { reason: 'Cancelled by owner.' });
       if (active) await active.work;
-      return {ok:true,taskId,state:out.task.state,cancelled:out.stopped,workerExited:Boolean(active)};
+      return { ok: true, taskId, state: out.task.state, cancelled: out.stopped, workerExited: Boolean(active) };
     }
-    return {ok:false,error:'Unknown advisory task action.'};
+    return { ok: false, error: 'Unknown advisory task action.' };
   } catch {
-    return {ok:false,error:'Advisory task is unavailable.'};
+    return { ok: false, error: 'Advisory task is unavailable.' };
   }
 }
 
@@ -171,7 +171,7 @@ function collectiveLedger() {
       // Adapters absent from ASSISTANT_DEFS: authorize by their real installed binary (same resolution as their adapters).
       // System user home (not $HOME) so discovery survives service/test HOME overrides.
       let userHome = homedir();
-      try { userHome = userInfo().homedir || userHome; } catch {}
+      try { userHome = userInfo().homedir || userHome; } catch { }
       if (a === 'antigravity') return existsSync(join(userHome, '.local', 'bin', 'agy'));
       if (a === 'hermes') return existsSync(join(userHome, '.local', 'bin', 'hermes')) || existsSync(join(userHome, 'hermes-agent', '.venv', 'bin', 'hermes'));
       try { return NovaCapabilities.discoverAssistants().some(x => String(x.name).toLowerCase() === a && x.installed); }
@@ -180,14 +180,14 @@ function collectiveLedger() {
     onStop: (task) => {
       if (task.conversation === ASSISTANT_CONVERSATION) {
         if (advisoryTask?.taskId === task.id) advisoryTask.controller.abort();
-        return { isolated:true };
+        return { isolated: true };
       }
       const info = {};
       if (task.processId) {
         try { info.process = NovaProcesses.stop(task.processId); }
         catch (e) { info.processError = String(e?.message || e); }
       }
-      try { abortActiveRun('Collective task stopped by controller.'); info.abortedActiveRun = true; } catch {}
+      try { abortActiveRun('Collective task stopped by controller.'); info.abortedActiveRun = true; } catch { }
       return info;
     },
     onVerified: (task) => {
@@ -207,10 +207,10 @@ function collectiveLedger() {
             let dropped = false;
             while (keys.length > 30) { delete facts[keys.shift()]; dropped = true; }
             if (dropped) writeFileSync(factsFile, JSON.stringify(facts, null, 1), 'utf8');
-          } catch {}
-        } catch {}
+          } catch { }
+        } catch { }
       }
-      try { logExperience({ source: 'collective', task: task.objective, outcome: 'verified', method: task.method || '', evidence: task.evidence || '', lesson: `${task.method} by ${task.agent} verified by ${task.verifiedBy}` }); } catch {}
+      try { logExperience({ source: 'collective', task: task.objective, outcome: 'verified', method: task.method || '', evidence: task.evidence || '', lesson: `${task.method} by ${task.agent} verified by ${task.verifiedBy}` }); } catch { }
     },
   });
   return collectiveSingleton;
@@ -225,7 +225,7 @@ function mirrorCollectiveEvent(task, ev) {
     else if (['blocked', 'cancelled', 'recovered-blocked'].includes(ev.kind)) lines += `[step:result] ${JSON.stringify({ id, state: 'fail' })}\n`;
     if (['done', 'blocked', 'cancelled'].includes(ev.kind)) lines += terminalChatFrame(displayAgent, `${task.objective} — ${ev.kind} (${task.id})`) + '\n';
     appendFileSync(process.env.NOVA_TERMINAL_MIRROR_FILE || join(STORE, 'terminal-mirror.log'), lines, 'utf8');
-  } catch {}
+  } catch { }
 }
 
 // Terminal mirror (owner order): tee console output to
@@ -1321,7 +1321,7 @@ export async function callLLM(messages, maxTokens = 1200, opts = {}) {
       console.error(`[fallback] OpenRouter credits exhausted (${msg.slice(0, 160)}); switching to local TwIL-8B (${twilModel})`);
       try {
         return await callLLMPrimary(messages, maxTokens, { ...opts, localOnly: true, modelOverride: twilModel });
-      } catch {}
+      } catch { }
     }
     if (process.env.NOVA_GLIMMER_FALLBACK === '0' || opts.noGlimmerFallback) throw e;
     if (!(await glimmerReachable())) throw e;
@@ -1975,11 +1975,11 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   }
   if (act.tool === 'jarvis') return await jarvisAction(act);
   if (act.tool === 'reach') {
-    if (['handoff','check','release','reconcile'].includes(act.action)) {
-      if (workerDepth || localOnly) return {ok:false,error:'Only the primary controller can authorize external work.'};
-      if (act.approved !== true) return upgradeHold('reach:'+act.action,{target:act.target,file:act.file,id:act.id});
+    if (['handoff', 'check', 'release', 'reconcile'].includes(act.action)) {
+      if (workerDepth || localOnly) return { ok: false, error: 'Only the primary controller can authorize external work.' };
+      if (act.approved !== true) return upgradeHold('reach:' + act.action, { target: act.target, file: act.file, id: act.id });
     }
-    return reach(act, sub => executeAction(sub,requestLLM,localOnly,signal,workerDepth),signal);
+    return reach(act, sub => executeAction(sub, requestLLM, localOnly, signal, workerDepth), signal);
   }
   if (act.tool === 'hermes') {
     const a = String(act.action || 'status').toLowerCase();
@@ -2040,7 +2040,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     const action = String(act.action || 'exec').toLowerCase();
     if (action === 'live') {
       const { liveDesktop } = await import('./nova-live-desktop.mjs');
-      const { image, ...observation } = await liveDesktop({ ...act, action:act.operation });
+      const { image, ...observation } = await liveDesktop({ ...act, action: act.operation });
       // Text-only MCP clients receive local Vision labels and coordinates.
       return observation;
     }
@@ -2730,18 +2730,18 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
         const evs = ledger.history(task.conversation);
         const ev = [...evs].reverse().find(e => e.task === task.id);
         mirrorCollectiveEvent(task, ev);
-      } catch {}
+      } catch { }
     };
     try {
       if (action === 'create') {
         const conversation = act.conversation || act.chatId || 'default';
-        if (String(conversation).trim() === ASSISTANT_CONVERSATION) return {ok:false,error:'Use the advisory assistant workflow.'};
+        if (String(conversation).trim() === ASSISTANT_CONVERSATION) return { ok: false, error: 'Use the advisory assistant workflow.' };
         const id = ledger.create(conversation, act.objective || act.text || '', act.taskId || act.id);
         const task = ledger.get(id); mirror(task);
         return { ok: true, taskId: id, task };
       }
-      if (['claim','observe','submit','handoff','reconcile'].includes(action) && ledger.get(act.taskId || act.id).conversation === ASSISTANT_CONVERSATION) {
-        return {ok:false,error:'Use the advisory assistant workflow.'};
+      if (['claim', 'observe', 'submit', 'handoff', 'reconcile'].includes(action) && ledger.get(act.taskId || act.id).conversation === ASSISTANT_CONVERSATION) {
+        return { ok: false, error: 'Use the advisory assistant workflow.' };
       }
       if (action === 'claim') {
         const task = ledger.claim(act.taskId || act.id, act.agent, act.method, { workspace: act.workspace || act.path || '', pid: act.pid, processId: act.processId || null, transactionId: act.transactionId || null });
@@ -2762,7 +2762,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
         if (workerDepth || localOnly) return { ok: false, error: 'Only the primary controller can verify collective work.' };
         const current = ledger.get(act.taskId || act.id);
         if (current.conversation === ASSISTANT_CONVERSATION && (typeof act.reviewer !== 'string' || !act.reviewer.trim() || act.approved !== true || act.cmd || act.command)) {
-          return {ok:false,error:'Advisory verification requires independent evidence and owner approval, not a command.'};
+          return { ok: false, error: 'Advisory verification requires independent evidence and owner approval, not a command.' };
         }
         let passed = act.passed === true;
         let evidence = String(act.evidence || '');
@@ -2773,7 +2773,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
           if (!evidence) evidence = String(verification?.output || verification?.result || verification?.error || 'verify command ran');
         }
         const reviewer = typeof act.reviewer === 'string' ? act.reviewer.trim() : act.agent;
-        if (current.conversation === ASSISTANT_CONVERSATION && reviewer.toLowerCase() === current.agent) return {ok:false,error:'Independent review required.'};
+        if (current.conversation === ASSISTANT_CONVERSATION && reviewer.toLowerCase() === current.agent) return { ok: false, error: 'Independent review required.' };
         const task = ledger.verify(act.taskId || act.id, reviewer, passed, evidence);
         mirror(task);
         let rollback = null;
@@ -2788,7 +2788,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       }
       if (action === 'stop') {
         if (workerDepth || localOnly) return { ok: false, error: 'Only the primary controller can stop collective work.' };
-        if (ledger.get(act.taskId || act.id).conversation === ASSISTANT_CONVERSATION) return {ok:false,error:'Use advisory task cancellation.'};
+        if (ledger.get(act.taskId || act.id).conversation === ASSISTANT_CONVERSATION) return { ok: false, error: 'Use advisory task cancellation.' };
         const out = ledger.stop(act.taskId || act.id, { reason: act.reason || '' });
         mirror(out.task);
         return { ok: true, stopped: out.stopped, state: out.task.state, task: out.task, stopResult: out.stopResult, stopError: out.stopError };
@@ -2800,7 +2800,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       }
       if (action === 'history') {
         const conversation = act.conversation || act.chatId || 'default';
-        if (conversation === ASSISTANT_CONVERSATION && act.approved !== true) return {ok:false,error:'Use advisory task progress.'};
+        if (conversation === ASSISTANT_CONVERSATION && act.approved !== true) return { ok: false, error: 'Use advisory task progress.' };
         return { ok: true, events: ledger.history(conversation, act.afterSeq || act.after || 0) };
       }
       if (action === 'reconcile') {
@@ -2811,7 +2811,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       }
       if (action === 'list') return { ok: true, tasks: ledger.list(act.conversation || act.chatId || undefined).filter(task => task.conversation !== ASSISTANT_CONVERSATION || act.approved === true) };
       const task = ledger.get(act.taskId || act.id);
-      if (task.conversation === ASSISTANT_CONVERSATION && act.approved !== true) return {ok:false,error:'Use advisory task progress or verified results.'};
+      if (task.conversation === ASSISTANT_CONVERSATION && act.approved !== true) return { ok: false, error: 'Use advisory task progress or verified results.' };
       return { ok: true, task };
     } catch (e) {
       return { ok: false, error: String(e?.message || e) };
@@ -2858,7 +2858,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'adversarial_swarm') return await adversarialSwarm(act.task, requestLLM);
   if (act.tool === 'evolve_tool') {
     if (act.approved !== true && act.confirm !== true) return upgradeHold('evolve_tool', { name: act.name || '', description: act.description || '', note: 'Evolving adds a new callable tool to her runtime.' });
-    if (typeof act.testSource !== 'string' || !/['"]\.\/candidate\.mjs['"]/.test(act.testSource)) return { ok:false, error:'Supply a functional test importing ./candidate.mjs before registration.' };
+    if (typeof act.testSource !== 'string' || !/['"]\.\/candidate\.mjs['"]/.test(act.testSource)) return { ok: false, error: 'Supply a functional test importing ./candidate.mjs before registration.' };
     const trial = previewSource(act.code, act.testSource);
     if (!trial.ok) return trial;
     const evolved = await evolveTool(act.name, act.code, act.description || '');
@@ -3272,7 +3272,7 @@ async function runSisterRequestInner(input, opts = {}) {
         if (lessons.length && conversation[0]?.role === 'system') {
           conversation[0].content += `\n[Verified collective lessons — apply these proven approaches]\n${lessons.map(({ key, text }) => `- ${SisterTools._redact(key)}: ${SisterTools._redact(String(text || '')).slice(0, 300)}`).join('\n')}`;
         }
-      } catch {}
+      } catch { }
     } catch { autoCollective = null; }
   }
   if (recordHistory) try {
@@ -3312,12 +3312,14 @@ async function runSisterRequestInner(input, opts = {}) {
   const work = workSession(input);
   if (/\b(refactor|debug|repair|fix|test|implement)\b/i.test(input) && !readOnlyRecovery) {
     const hint = work.hint();
-    conversation.splice(Math.max(1,conversation.length-1),0,{ role:'system', content: [
-      'Inspect the project and plan acceptance checks. Reproduce bugs with debug_run before editing. After edits use verify with the same regression command and working directory. Check delegated changes locally. A successful command proves only what it checked.',
-      'Use existing authorized tools only. Research missing capabilities in official documentation before proposing additions.',
-      'Automatic diagnostics: for crashes, unknown failures, missing features, or binary/APK/firmware questions, use the smallest sufficient diagnostic first (self_heal inspect, debugger listing, or reverse identify/inspect/strings/apk/audit) and let real evidence drive the next step; escalate to reverse debug (runtime attach) only with evidence and owner approval. Never answer from model knowledge when a diagnostic tool can check.',
-      'Local executable discovery (presence only) ' + JSON.stringify(inventory()), hint
-    ].filter(Boolean).join('\n') });
+    conversation.splice(Math.max(1, conversation.length - 1), 0, {
+      role: 'system', content: [
+        'Inspect the project and plan acceptance checks. Reproduce bugs with debug_run before editing. After edits use verify with the same regression command and working directory. Check delegated changes locally. A successful command proves only what it checked.',
+        'Use existing authorized tools only. Research missing capabilities in official documentation before proposing additions.',
+        'Automatic diagnostics: for crashes, unknown failures, missing features, or binary/APK/firmware questions, use the smallest sufficient diagnostic first (self_heal inspect, debugger listing, or reverse identify/inspect/strings/apk/audit) and let real evidence drive the next step; escalate to reverse debug (runtime attach) only with evidence and owner approval. Never answer from model knowledge when a diagnostic tool can check.',
+        'Local executable discovery (presence only) ' + JSON.stringify(inventory()), hint
+      ].filter(Boolean).join('\n')
+    });
   }
   let truncationRetried = false;
   const recovery = createRecoveryTracker();
@@ -3521,9 +3523,11 @@ async function runSisterRequestInner(input, opts = {}) {
       if (allowTools && verifyRetries < 2 && actionsRun > 0 && (lastVerifiedAction < lastMutatingAction || failedChecks.size > 0) && isCompletionClaim(reply)) {
         verifyRetries++;
         conversation.push({ role: 'assistant', content: reply });
-        conversation.push({ role: 'system', content: failedChecks.size > 0
-          ? 'A verification you ran FAILED and is still unresolved. Run that exact command again after the fix until it passes — a read, a listing, a syntax check or a different successful command does not clear it. Then report only what that verification showed. If you cannot fix it, name the concrete blocker professionally instead of claiming completion.'
-          : 'For edits or delegated changes, run verify on the relevant regression suite. Repeat any failed debug_run command exactly. File listings and syntax alone cannot close a repair. For other work verify the actual requested outcome. Then report only what that verification showed. If verification fails, take another route (workaround) and verify again; if a tool you ran proves a concrete blocker, report it professionally and end with the single best route you recommend and why.' });
+        conversation.push({
+          role: 'system', content: failedChecks.size > 0
+            ? 'A verification you ran FAILED and is still unresolved. Run that exact command again after the fix until it passes — a read, a listing, a syntax check or a different successful command does not clear it. Then report only what that verification showed. If you cannot fix it, name the concrete blocker professionally instead of claiming completion.'
+            : 'For edits or delegated changes, run verify on the relevant regression suite. Repeat any failed debug_run command exactly. File listings and syntax alone cannot close a repair. For other work verify the actual requested outcome. Then report only what that verification showed. If verification fails, take another route (workaround) and verify again; if a tool you ran proves a concrete blocker, report it professionally and end with the single best route you recommend and why.'
+        });
         conversation.push({ role: 'user', content: input });
         continue;
       }
@@ -3548,7 +3552,7 @@ async function runSisterRequestInner(input, opts = {}) {
               mirrorCollectiveEvent(st2, [...evsS].reverse().find(e => e.task === autoCollective.id));
             }
           }
-        } catch {}
+        } catch { }
         autoCollective = null;
       }
       conversation.push({ role: 'assistant', content: reply });
@@ -3632,8 +3636,8 @@ async function runSisterRequestInner(input, opts = {}) {
       const progress = work.observe(act, out, actionNumber);
       if (progress) {
         if (!progress.proven) lastVerifiedAction = 0;
-        else if (['verify','debug_run','repro'].includes(act.tool) || (act.tool==='reach' && act.action==='check')) lastVerifiedAction = actionNumber;
-        await onStep({ type:'work', ...progress });
+        else if (['verify', 'debug_run', 'repro'].includes(act.tool) || (act.tool === 'reach' && act.action === 'check')) lastVerifiedAction = actionNumber;
+        await onStep({ type: 'work', ...progress });
       }
       // An unresolved failed check blocks verification credit no matter what
       // else succeeded afterwards.
@@ -4182,16 +4186,18 @@ export async function handleInput(input, rl = null, opts = {}) {
       return;
     }
     if (cmd === 'reach') {
-      const [action='list',id,target,file,...words]=rest.split(/\s+/).filter(Boolean);
-      const parent=action==='handoff' && words[0]?.startsWith('--from=') ? words.shift().slice(7) : undefined;
-      await runSlashTool({tool:'reach',action,id,target,parent,file:action==='inspect'?id:file,
-        line:action==='inspect'?target:undefined,task:words.join(' '),approved:true},opts);
+      const [action = 'list', id, target, file, ...words] = rest.split(/\s+/).filter(Boolean);
+      const parent = action === 'handoff' && words[0]?.startsWith('--from=') ? words.shift().slice(7) : undefined;
+      await runSlashTool({
+        tool: 'reach', action, id, target, parent, file: action === 'inspect' ? id : file,
+        line: action === 'inspect' ? target : undefined, task: words.join(' '), approved: true
+      }, opts);
       return;
     }
     if (cmd === 'work-check') {
-      if (rest === 'remote') console.log(await remoteEvidence(process.cwd(),opts.signal));
-      else if (Object.hasOwn(recipes,rest)) await runSlashTool({tool:'verify',cmd:recipes[rest]},opts);
-      else console.log({ ...recipes, remote:'Compare current HEAD with origin on the same branch' });
+      if (rest === 'remote') console.log(await remoteEvidence(process.cwd(), opts.signal));
+      else if (Object.hasOwn(recipes, rest)) await runSlashTool({ tool: 'verify', cmd: recipes[rest] }, opts);
+      else console.log({ ...recipes, remote: 'Compare current HEAD with origin on the same branch' });
       return;
     }
     if (cmd === 'work') {
@@ -5047,7 +5053,7 @@ In-chat commands:
     }
   }
 
-  try { const bootFresh = assessFreshness(); console.log(`[Nova-Powers] runtime ${bootFresh.loadedHeadShort || 'unknown'} (${bootFresh.stale ? 'STALE — restart to load current code' : 'current'}) · pid ${process.pid}`); } catch {}
+  try { const bootFresh = assessFreshness(); console.log(`[Nova-Powers] runtime ${bootFresh.loadedHeadShort || 'unknown'} (${bootFresh.stale ? 'STALE — restart to load current code' : 'current'}) · pid ${process.pid}`); } catch { }
   NovaSelfHeal.startup().then(async result => {
     if (!result.ok && result.unavailable) { console.error(`[Self-heal] Syntax checks unavailable; no source rollback was attempted. ${result.findings?.[0]?.error || ''}`); return; }
     if (!result.ok) for (const finding of result.findings) { const restored = await NovaSelfHeal.rollback(finding.file); console.error(`[Self-heal] ${finding.file}: ${restored.ok ? 'restored verified backup' : finding.error}`); }
@@ -5192,6 +5198,12 @@ In-chat commands:
       }
       if (!slashPickerOpen && str === '/' && rl.line === '/') {
         openSlashPicker();
+      }
+    });
+    process.stdin.on('data', (buf) => {
+      if (!slashPickerOpen && (activeJob || termState.busy) && buf?.length === 1 && buf[0] === 0x1b) {
+        abortActiveRun('Stopped by the user (Esc).');
+        console.log(`\n${YL}Stopping this turn now…${R}`);
       }
     });
   }
