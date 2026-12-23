@@ -41,6 +41,7 @@ Explicit code-formatted or function-call mentions in skill documents, matched to
 - [skills/llm-wiki.md](../skills/llm-wiki.md) — `read_file`, `search_files`
 - [skills/local-dev.md](../skills/local-dev.md) — `git`, `memory`
 - [skills/manim-video.md](../skills/manim-video.md) — `write_file`
+- [skills/maps.md](../skills/maps.md) — `reverse`
 - [skills/mcp-oauth-remote-gateway.md](../skills/mcp-oauth-remote-gateway.md) — `capabilities`, `search_files`
 - [skills/meeting-action-items.md](../skills/meeting-action-items.md) — `read_file`
 - [skills/microsoft-office.md](../skills/microsoft-office.md) — `hermes`, `read_file`, `write_file`
