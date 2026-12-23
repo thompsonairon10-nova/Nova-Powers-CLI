@@ -26,6 +26,7 @@ const SHORTCUTS = [
   ['openrouter', 'Use OpenRouter and optionally select a model'],
   ['model', 'Choose a model by id or number'],
   ['local', 'Use the Mac local model'],
+  ['twil', 'Switch to local TwIL-8B reasoning/coding model'],
   ['level', 'Set reasoning level'],
   ['status', 'Show provider and model status'],
   ['runtime', 'Show loaded runtime revision, staleness, processes and duplicates (/runtime [freshness|processes|duplicates|repair_lookup|restart_safety|verify_restart])'],
