@@ -230,6 +230,16 @@ async function runFancyRequest(req, res) {
       const g = await fetch('http://127.0.0.1:8080/v1/models', { signal: AbortSignal.timeout(2000) });
       if (g.ok) models.unshift({ id: 'glimmer', name: 'Muse Glimmer 30B (Mac local fallback)', context: 16384, level: 'low', isFree: true, recommended: true });
     } catch { }
+    try {
+      const o = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(2000) });
+      if (o.ok) {
+        const od = await o.json();
+        const hasTwil = Array.isArray(od?.models) && od.models.some(m => /TwIL-8B/i.test(m?.name || m?.model || ''));
+        if (hasTwil) {
+          models.unshift({ id: 'hf.co/NovaAi1978/TwIL-8B:Q4_K_M-balanced', name: 'TwIL-8B (Ollama local reasoning/coding)', context: 131072, level: 'medium', isFree: true, recommended: false, local: true });
+        }
+      }
+    } catch { }
     const picks = [
       models.find(m=>m.id==='z-ai/glm-5.3-flash'),
       models.find(m=>m.id==='openrouter/free') || models.find(m=>m.isFree),
