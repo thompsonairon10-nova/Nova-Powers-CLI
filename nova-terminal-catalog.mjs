@@ -26,7 +26,6 @@ const SHORTCUTS = [
   ['openrouter', 'Use OpenRouter and optionally select a model'],
   ['model', 'Choose a model by id or number'],
   ['local', 'Use the Mac local model'],
-  ['twil', 'Switch to local TwIL-8B reasoning/coding model'],
   ['experiential', 'Use Experiential Labs models'],
   ['level', 'Set reasoning level'],
   ['status', 'Show provider and model status'],

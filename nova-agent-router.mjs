@@ -46,14 +46,6 @@ const TIERS = {
     status: 'active',
     handles: ['deep-reasoning', 'coding', 'debugging', 'architecture', 'repair'],
   },
-  twil: {
-    id: 'twil',
-    role: 'local reasoning, coding, debugging (selectable)',
-    model: process.env.NOVA_TWIL_MODEL || 'hf.co/NovaAi1978/TwIL-8B:Q4_K_M-balanced',
-    endpoint: process.env.NOVA_LOCAL_MODEL_URL || 'http://127.0.0.1:11434/v1',
-    status: 'registered',
-    handles: ['reasoning', 'coding', 'debugging'],
-  },
   audio: {
     id: 'audio',
     role: 'voice and listening (future tier)',
@@ -147,7 +139,6 @@ export function availability() {
   return {
     agent: { ...snapshot('agent'), ready: TIERS.agent.status === 'registered', note: TIERS.agent.status === 'pending-download' ? 'checkpoint download deferred until Core evals release the machine' : '' },
     core: { ...snapshot('core'), ready: true, busy: lock.held && lock.alive, lockedBy: lock.alive ? lock.pid : null },
-    twil: { ...snapshot('twil'), ready: true, busy: lock.held && lock.alive, lockedBy: lock.alive ? lock.pid : null },
     audio: { ...snapshot('audio'), ready: false },
   };
 }
