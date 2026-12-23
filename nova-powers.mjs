@@ -1325,17 +1325,9 @@ export async function callLLM(messages, maxTokens = 1200, opts = {}) {
   try {
     return await callLLMPrimary(messages, maxTokens, opts);
   } catch (e) {
-    const msg = String(e?.message || e);
-    if (!opts.localOnly && /\b402\b|insufficient.?credits?|out of credits|quota|payment required/i.test(msg)) {
-      const twilModel = process.env.NOVA_TWIL_MODEL || 'hf.co/NovaAi1978/TwIL-8B:Q4_K_M-balanced';
-      console.error(`[fallback] OpenRouter credits exhausted (${msg.slice(0, 160)}); switching to local TwIL-8B (${twilModel})`);
-      try {
-        return await callLLMPrimary(messages, maxTokens, { ...opts, localOnly: true, modelOverride: twilModel });
-      } catch { }
-    }
     if (process.env.NOVA_GLIMMER_FALLBACK === '0' || opts.noGlimmerFallback) throw e;
     if (!(await glimmerReachable())) throw e;
-    console.error(`[fallback] primary model call failed (${msg.slice(0, 200)}); retrying with Muse Glimmer at ${GLIMMER_BASE}`);
+    console.error(`[fallback] primary model call failed (${String(e?.message || e).slice(0, 200)}); retrying with Muse Glimmer at ${GLIMMER_BASE}`);
     return await callGlimmer(messages, maxTokens, opts);
   }
 }
@@ -1358,7 +1350,7 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
     return text.trim();
   }
 
-  const useExp = session.provider === 'experiential';
+  const useExp = (session.provider || cfg.Provider) === 'experiential';
   const apiKey = useExp
     ? (process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
     : (session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey);
