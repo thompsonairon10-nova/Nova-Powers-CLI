@@ -15,6 +15,16 @@ import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nov
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
 import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
 import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
+try {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { homedir } = await import('node:os');
+  const envFile = join(process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli'), '.env');
+  for (const line of readFileSync(envFile, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*"?(.*?)"?\s*$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+  }
+} catch {}
 /**
  * NOVA-POWERS · SISTER'S LOCAL TOOL SUITE
  */
@@ -1348,9 +1358,14 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
     return text.trim();
   }
 
-  const apiKey = session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey;
-  if (!apiKey) throw new Error(`No OpenRouter API key configured. Add ApiKey to ${join(STORE, 'config.json')} or pass --api-key (runtime-only).`);
-  const base = (session.apiBaseOverride || process.env.OPENROUTER_API_BASE || cfg.ApiBase || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+  const useExp = session.provider === 'experiential';
+  const apiKey = useExp
+    ? (process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
+    : (session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey);
+  if (!apiKey) throw new Error(useExp ? 'No EXPERIENTIAL_API_KEY configured.' : `No OpenRouter API key configured. Add ApiKey to ${join(STORE, 'config.json')} or pass --api-key (runtime-only).`);
+  const base = useExp
+    ? 'https://api.experientiallabs.ai/v1'
+    : (session.apiBaseOverride || process.env.OPENROUTER_API_BASE || cfg.ApiBase || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
   const model = modelOverride || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL;
   const effort = ['low', 'medium', 'high'].includes(String(level || '').toLowerCase()) ? String(level).toLowerCase() : '';
   const payload = { model, messages, max_tokens: maxTokens, stream: true };
@@ -4450,7 +4465,11 @@ export async function handleInput(input, rl = null, opts = {}) {
         } catch (e) { console.log(`${RD}Could not list Experiential Labs models: ${e.message}${R}`); }
         return;
       }
-      await handleProviderCommand('provider openrouter ' + rest);
+      session.provider = 'experiential';
+      session.localOnly = false;
+      session.orModel = rest;
+      session.model = rest;
+      printProviderStatus('Switched');
       return;
     }
     if (cmd === 'status') { await handleProviderCommand('provider status'); return; }
