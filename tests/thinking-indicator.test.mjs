@@ -45,7 +45,7 @@ test('live thinking redraw stays fixed while streamed response text is shown onl
       const { handleInput } = await import(${JSON.stringify(moduleUrl)});
       await handleInput('Say a short sentence.');
     `], {
-      env: { ...process.env, NOVA_LINK_HOME: store, NOVA_STORE: store, NOVA_TERMINAL_MIRROR: '0', NOVA_LOCAL_MODEL_URL: process.env.NOVA_LOCAL_MODEL_URL },
+      env: { ...process.env, NOVA_LINK_HOME: store, NOVA_STORE: store, NOVA_TERMINAL_MIRROR: '0', NOVA_LOCAL_MODEL_URL: process.env.NOVA_LOCAL_MODEL_URL, NOVA_POWERS_CLASSIC: '', NO_COLOR: '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -59,12 +59,12 @@ test('live thinking redraw stays fixed while streamed response text is shown onl
     assert.equal(exitCode, 0, stderr);
 
     const redraws = output.split('\r').map(line => line.replace(/\x1b\[[0-9;]*m/g, ''))
-      .filter(line => /^(?:⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏) /.test(line));
-    assert.ok(redraws.length > 1, 'expected multiple live spinner redraws during streaming');
-    assert.ok(redraws.every(line => /(?:⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏) Thinking… [0-9]+\.[0-9]s\x1b\[K/.test(line)),
-      `spinner redraws must keep the fixed Thinking… label instead of response text: ${JSON.stringify(redraws)}`);
-    assert.ok(output.includes('Thinking…') && output.includes('\x1b[s\x1b[1A\r') && output.includes('\x1b[u'),
-      'live spinner redraws must use their reserved row and restore the cursor to the separate message/input lane');
+      .filter(line => line.startsWith('(⊙_⊙) '));
+    assert.ok(redraws.length > 1, 'expected multiple live thinking redraws during streaming');
+    assert.ok(redraws.every(line => /\(⊙_⊙\) musing\.\.\. · [0-9]+s\x1b\[K/.test(line)),
+      `thinking redraws must keep the fixed musing label instead of response text: ${JSON.stringify(redraws)}`);
+    assert.ok(output.includes('musing...') && output.includes('type to redirect this turn') && output.includes('\x1b[s\x1b[3A\r') && output.includes('\x1b[u'),
+      'live thinking redraws must use their reserved rows and restore the cursor to the separate message/input lane');
     assert.ok(output.includes('You › Owner message stays separate.\r\n'), 'the owner message must remain intact on its own line');
     assert.ok(output.includes(streamed.join('')), 'the complete streamed response should still appear in the final answer');
   } finally {

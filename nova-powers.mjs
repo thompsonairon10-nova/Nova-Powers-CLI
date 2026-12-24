@@ -329,14 +329,11 @@ const STY_SEARCH = tc(192, 132, 252);  // Style H search purple #c084fc
 const STY_WEB = tc(34, 211, 238);      // Style H web cyan #22d3ee
 const DEEP_BG = tbg(10, 10, 10);    // OpenCode darkStep1 background
 
-// ---------------- Nova terminal theme (logo colours, Hermes layout) ----------------
-// The PC terminal wears the owner logo: a NOVA-POWERS block banner across
-// the top in the logo gradient (ice -> cyan -> electric -> violet), the
-// real logo (truecolour half-blocks, ./nova-logo-art.mjs) in a bordered
-// box at the left of the boot panel where Hermes keeps its mark, the
-// tool/MCP/skills panel beside it, framed `›` prompts, dim-italic
-// thinking, a `⬢ Nova` answer header, run summaries and a ctx status
-// line. Non-TTY output (logs, pipes) and --classic stay plain.
+// ---------------- Nova Powers terminal theme ----------------
+// The interactive Mac terminal is Nova Powers: gold boot box,
+// model/toolsets line, welcome, gold-ruled `>` prompt, `(⊙_⊙) musing`
+// line, redirect hint, and a model/time/path status line. Non-TTY output
+// and --classic stay plain. Logo art remains available through /logo.
 function isThemeFancy() {
   if (session.classicTheme || process.env.NOVA_POWERS_CLASSIC === '1') return false;
   if (process.env.NO_COLOR) return false;
@@ -369,9 +366,9 @@ function gradientText(text, rowIdx = 0, rowCount = 1) {
   });
   return out + R;
 }
-function ruleLine(frac = 0.58) {
+function ruleLine(frac = 1) {
   const w = Math.max(12, Math.min(termCols() - 1, Math.floor(termCols() * frac)));
-  return `${ELECTRIC}${'─'.repeat(w)}${R}`;
+  return `${STY_WARN}${'─'.repeat(w)}${R}`;
 }
 const BANNER_FONT = {
   N: ['█    █ ', '██   █ ', '█ █  █ ', '█  █ █ ', '█   ██ '],
@@ -412,66 +409,89 @@ function gitShortHash() {
   } catch { }
   return _gitHashCache;
 }
-function bootInfoEntries() {
-  let skillNames = [];
-  try {
-    const list = SisterTools.list_skills();
-    skillNames = (Array.isArray(list) ? list : []).map(s => String(s?.name || s || '').trim()).filter(Boolean);
-  } catch { }
-  let mcpState = 'available';
-  try { if (existsSync(join(STORE, 'nova-powers-mcp-enabled'))) mcpState = 'configured'; } catch { }
-  const skillLine = skillNames.length
-    ? `skills: ${skillNames.slice(0, 3).join(', ')}${skillNames.length > 3 ? `, +${skillNames.length - 3} more` : ''}`
-    : 'skills: list_skills, load_skill';
+const POWERS_TOOLSETS = ['browser', 'file', 'terminal', 'memory', 'skills', 'phone', 'web', 'vision', 'media', 'nova'];
+function bootStamp() {
+  const now = new Date();
+  const day = `${now.getFullYear()}.${now.getMonth() + 1}.${now.getDate()}`;
+  return `Nova Powers v1.0.0 (${day})`;
+}
+function bootModelParts() {
+  const status = providerStatus();
+  return {
+    model: String(status.model || 'model'),
+    tools: `${TOOL_CATALOG.length} tools`,
+    rest: `toolsets: ${POWERS_TOOLSETS.join(', ')}  provider: ${status.provider}`,
+  };
+}
+function bootModelLine() {
+  const parts = bootModelParts();
+  return `${parts.model} · ${parts.tools} · ${parts.rest}`;
+}
+function bootBoxLines(cols) {
+  const title = '◆ NOVA POWERS - AI Agent Framework';
+  const stamp = bootStamp();
+  const width = Math.min(Math.max(24, cols - 1), Math.max(title.length, stamp.length) + 4);
+  const fit = (text) => {
+    const room = Math.max(1, width - 4);
+    const cut = text.length > room ? text.slice(0, Math.max(0, room - 1)) + '…' : text;
+    return cut + ' '.repeat(Math.max(0, room - cut.length));
+  };
   return [
-    'Available Tools',
-    'file: read_file, write_file, edit_file, search',
-    'run: run_command, verify, git, compile_all',
-    'browser: browser, open_browser, search_web',
-    'phone: phone_link, phone_debug, phone_workshop',
-    'memory: memory, vault, skills',
-    'media: generate_image, build_video, document',
-    '(and more toolsets... type "tools")',
+    '╔' + '═'.repeat(Math.max(2, width - 2)) + '╗',
+    '║ ' + fit(title) + ' ║',
+    '║ ' + fit(stamp) + ' ║',
+    '╚' + '═'.repeat(Math.max(2, width - 2)) + '╝',
+  ];
+}
+function bootInfoEntries() {
+  return [
+    ...bootBoxLines(termCols()),
     '',
-    'MCP Servers',
-    `nova-powers-mcp (127.0.0.1:17658) — ${mcpState}`,
+    '● ' + bootModelLine(),
     '',
-    'Available Skills',
-    skillLine,
-    '',
-    'Agent mode always — just ask',
+    'Welcome to Nova Powers! Type your message or /help for commands.',
+    '✦ Tip: type to redirect this turn · Tab queues it for after',
   ];
 }
 function colorizeInfoLine(plain) {
   if (!plain) return '';
-  if (plain.startsWith('Available') || plain.startsWith('MCP Servers')) return `${ICE}${B}${plain}${R}`;
-  const m = plain.match(/^([a-z_]+:)(.*)$/);
-  if (m) return `${VIOLET_N}${m[1]}${R} ${ICE}${m[2].trim()}${R}`;
+  if (plain.startsWith('╔') || plain.startsWith('╚')) return `${STY_WARN}${plain}${R}`;
+  if (plain.startsWith('║ ')) {
+    const body = plain.slice(2, -2);
+    const edge = plain.slice(-2);
+    const tone = body.includes('AI Agent Framework') ? `${STY_WARN}${B}` : `${D}${STY_WARN}`;
+    return `${STY_WARN}║ ${R}${tone}${body}${R}${STY_WARN}${edge}${R}`;
+  }
+  if (plain.startsWith('● ')) {
+    const parts = bootModelParts();
+    const head = `● ${parts.model} · ${parts.tools}`;
+    const tail = plain.startsWith(head) ? plain.slice(head.length) : plain.slice(2);
+    return `${STY_WARN}${B}● ${parts.model}${R} ${STY_WARN}· ${parts.tools}${R}${DIM_BLUE}${tail}${R}`;
+  }
+  if (plain.startsWith('Welcome ')) return `${ICE}${plain}${R}`;
+  if (plain.startsWith('✦ ')) return `${STY_WARN}${plain}${R}`;
   return `${DIM_BLUE}${plain}${R}`;
 }
 export function printNovaPowersBoot() {
   const cols = termCols();
-  const hash = gitShortHash();
-  const versionLine = `Nova Powers · PC terminal · stable · local${hash ? ' ' + hash : ''}`;
-  const hint = 'Commands: /commands [search] /models /model <id> /openrouter /local /status /save /busy /queue | skills | phone status | debug state | pc ps | browser open <url> | app create <name> | /gemini start|stop|status | /rag <query> | /route <task> | /learn | /antigravity | /opencode | /hermes | /help | exit';
+  const info = bootInfoEntries();
   if (!isThemeFancy()) {
-    console.log('\nNOVA-POWERS');
-    console.log(versionLine);
-    for (const line of bootInfoEntries()) if (line) console.log(line);
-    console.log(truncPlain(hint, Math.max(40, cols)));
+    console.log('');
+    for (const line of info) console.log(line);
     console.log('');
     return;
   }
-  // Style H header (owner 2026-12-14): one flat line on the interactive
-  // Mac terminal — no banner/logo box (logo art stays via /logo and
-  // /banner; classic/non-TTY boot above unchanged).
-  const info = bootInfoEntries();
-  const hdrModel = session.model || loadConfig().ModelOR || DEFAULT_OPENROUTER_MODEL;
-  const mcpOn = existsSync(join(STORE, 'nova-powers-mcp-enabled'));
-  console.log(`${ICE}${B}Nova Powers${R} ${DIM_BLUE}· OC | ses_icons${R}  ${DIM_BLUE}model${R} ${ICE}${B}${hdrModel}${R}  ${DIM_BLUE}mcp${R} ${mcpOn ? `${STY_GR}${B}powers ✓${R}` : `${DIM_BLUE}powers ○${R}`}  ${DIM_BLUE}verbosity${R} ${ICE}${session.level || 'low'}${R}`);
-  console.log(ruleLine(1));
-  for (const line of info) if (line) console.log(colorizeInfoLine(truncPlain(line, cols - 1)));
-  console.log(`${DIM_BLUE}${truncPlain(hint, cols - 1)}${R}`);
+  for (const line of info) {
+    if (!line) { console.log(''); continue; }
+    if (line.startsWith('● ')) {
+      for (const wrapped of wrapTextLine(line, Math.max(20, cols - 1))) {
+        console.log(wrapped.startsWith('● ') ? colorizeInfoLine(wrapped) : `${DIM_BLUE}${wrapped}${R}`);
+      }
+      continue;
+    }
+    const box = line.startsWith('╔') || line.startsWith('║') || line.startsWith('╚');
+    console.log(colorizeInfoLine(box || line.length <= cols - 1 ? line : truncPlain(line, cols - 1)));
+  }
   console.log('');
 }
 // Live thinking box (owner order: ALWAYS visible in the Powers
@@ -496,9 +516,19 @@ function liveThinkStart(label = 'Thinking…') {
       if (!liveThinkState) return;
       const s = Math.max(0, (Date.now() - startedAt) / 1000);
       const style = isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`;
-      const line = `${isThemeFancy() ? STY_WARN : style}${spinnerFrame(Date.now() - startedAt)}${R} ${isThemeFancy() ? DIM_BLUE : D}${liveThinkState?.label || label} ${fmtSecs(s)}${R}\x1b[K`;
+      const shown = isThemeFancy()
+        ? String(liveThinkState?.label || label).replace(/^Thinking…/, 'musing...').replace(/^Thinking/, 'musing...')
+        : (liveThinkState?.label || label);
+      const mark = isThemeFancy() ? '(⊙_⊙)' : spinnerFrame(Date.now() - startedAt);
+      const elapsed = isThemeFancy() ? `${Math.max(0, Math.round(s))}s` : fmtSecs(s);
+      const line = `${isThemeFancy() ? STY_WARN : style}${mark}${R} ${isThemeFancy() ? DIM_BLUE : D}${shown} · ${elapsed}${R}\x1b[K`;
+      const hint = `${STY_WARN}›${R} ${ITALIC}${STY_WARN}type to redirect this turn · Tab queues it for after${R}\x1b[K`;
+      const foot = `${DIM_BLUE}${statusBarText({ model: shortModelName(), elapsedSecs: (Date.now() - (termState.bootAt || startedAt)) / 1000 })}${R}\x1b[K`;
       try {
-        if (liveThinkState.ticking) process.stdout.write(`\x1b[s\x1b[1A\r${line}\x1b[u`);
+        if (isThemeFancy()) {
+          if (liveThinkState.ticking) process.stdout.write(`\x1b[s\x1b[3A\r${line}\r\n${hint}\r\n${foot}\x1b[u`);
+          else process.stdout.write(`${line}\r\n${hint}\r\n${foot}\r\n`);
+        } else if (liveThinkState.ticking) process.stdout.write(`\x1b[s\x1b[1A\r${line}\x1b[u`);
         else process.stdout.write(`${line}\r\n`);
       } catch { }
       liveThinkState.ticking = true;
@@ -517,7 +547,11 @@ function liveThinkStop(newline = true) {
   if (st.timer) clearInterval(st.timer);
   liveThinkState = null;
   if (st.ticking && process.stdout.isTTY) {
-    try { process.stdout.write(newline ? '\x1b[s\x1b[1A\r\x1b[K\x1b[u' : ''); } catch { }
+    try {
+      if (!newline) process.stdout.write('');
+      else if (isThemeFancy()) process.stdout.write('\x1b[s\x1b[3A\r\x1b[J\x1b[u');
+      else process.stdout.write('\x1b[s\x1b[1A\r\x1b[K\x1b[u');
+    } catch { }
   }
 }
 function liveThinkClearLine() { liveThinkStop(true); }
@@ -722,20 +756,24 @@ function wrapTextLine(line, width) {
   if (cur) out.push(cur);
   return out.length ? out : [''];
 }
-function normalPromptStr() { return isThemeFancy() ? `${STY_USER}${B}You ›${R} ` : 'You › '; }
-function workingPromptStr() {
-  return isThemeFancy()
-    ? `${STY_WARN}⚡${R} ${ITALIC}${DIM_BLUE}type to redirect this turn · Tab queues it for after${R} `
-    : '› ';
+function normalPromptStr() { return isThemeFancy() ? `${STY_WARN}${B}>${R} ` : '> '; }
+function workingPromptStr() { return isThemeFancy() ? `${STY_WARN}${B}>${R} ` : '> '; }
+function shortModelName() {
+  const model = String(providerStatus().model || 'model');
+  return model.length > 28 ? model.slice(0, 27) + '…' : model;
 }
-// OpenCode-style status bar (owner order: her terminal UI like OpenCode's):
-// model · context % · session clock · god mode · service health dots.
+function shortCwd() {
+  let cwd = '';
+  try { cwd = process.cwd(); } catch { cwd = ''; }
+  return cwd.length > 28 ? '…' + cwd.slice(-27) : cwd;
+}
+// Nova Powers status line: model, elapsed time, working directory.
 export function statusBarText({ model = '', ctxPct = 0, elapsedSecs = 0, health = {} } = {}) {
-  const dot = v => v === true ? '●' : v === false ? '○' : '…';
-  const mm = String(Math.floor(Math.max(0, elapsedSecs) / 60)).padStart(2, '0');
-  const ss = String(Math.floor(Math.max(0, elapsedSecs) % 60)).padStart(2, '0');
+  const live = elapsedSecs >= 60 ? `${Math.floor(elapsedSecs / 60)}m` : `${Math.max(0, Math.round(elapsedSecs))}s`;
+  const name = String(model || shortModelName());
+  const shown = name.length > 28 ? name.slice(0, 27) + '…' : name;
   const staleNote = (() => { try { const f = assessFreshnessCached(); return f.stale ? ` · STALE ${f.loadedHeadShort || '?'}→${f.diskHeadShort || '?'}` : ''; } catch { return ''; } })();
-  return `⬢ Nova-Powers · ${model || 'model'} · ctx ${ctxPct}% · ⏱ ${mm}:${ss} · GOD_MODE · ${approvalMode === 'auto' ? 'AUTO-APPROVAL' : 'REVIEW'}${staleNote} · MCP ${dot(health.mcp)} UI ${dot(health.ui)} stream ${dot(health.stream)} · /help`;
+  return `◆ ${shown} · -- · ${live} · ${shortCwd()} · ${approvalMode === 'auto' ? 'AUTO-APPROVAL' : 'REVIEW'}${staleNote}`;
 }
 
 function loadConfig() {
@@ -781,8 +819,8 @@ const session = {
   classicTheme: false, // --classic: old plain banner/prompt (logs, small terminals)
 };
 
-// Hermes-style busy-input state for the interactive terminal (see the
-// theme section below): while a turn runs, a submitted line interrupts
+// Nova Powers busy-input state for the interactive terminal: while a
+// turn runs, a submitted line interrupts
 // it by default; /busy queue waits instead, /busy steer injects between
 // steps. Only the REPL in main() drives this; MCP/UI paths never touch it.
 const terminalGate = pauseGate();
@@ -5393,15 +5431,8 @@ In-chat commands:
   healthTimer.unref?.();
   function showNormalPrompt() {
     if (isThemeFancy()) {
-      console.log(ruleLine(0.58));
-      let ctxPct = 0;
-      try {
-        const live = SisterMind.liveSession?.();
-        const chars = (live?.turns || []).reduce((n, t) => n + String(t?.text || '').length, 0);
-        ctxPct = Math.round(Math.min(100, (chars / 4) / 980000 * 1000)) / 10;
-      } catch { }
-      const barModel = String(providerStatus().model || '').split('/').pop();
-      console.log(`${DIM_BLUE}${statusBarText({ model: barModel, ctxPct, elapsedSecs: (Date.now() - (termState.bootAt || Date.now())) / 1000, health: termState.health })}\n${R}`);
+      console.log(ruleLine(1));
+      console.log(`${DIM_BLUE}${statusBarText({ model: shortModelName(), elapsedSecs: (Date.now() - (termState.bootAt || Date.now())) / 1000 })}${R}`);
     }
     rl.setPrompt(normalPromptStr());
     rl.prompt();
@@ -5424,14 +5455,7 @@ In-chat commands:
     const stats = { tools: 0, commands: 0, firstCommand: '', replyChars: 0, thoughtChars: 0, startedAt: Date.now(), interrupted: false };
     termState.currentRun = stats;
     termState.currentController = new AbortController();
-    if (isThemeFancy() && !input.startsWith('/')) {
-      console.log(`${DIM_BLUE}— ${ELECTRIC}!${R} ${DIM_BLUE}Working...${R}`);
-      // Guidance line printed above the run's output; the live working
-      // prompt itself is drawn when the next line is queued/steered, so
-      // tool output never lands on top of the input line.
-      console.log(`${ELECTRIC}⚡${R} ${CY}›${R} ${ITALIC}${VIOLET_N}type to redirect this turn · Tab queues it for after${R}`);
-      rl.setPrompt(workingPromptStr());
-    }
+    if (isThemeFancy() && !input.startsWith('/')) rl.setPrompt(workingPromptStr());
     try {
       await handleInput(input, rl, { signal: termState.currentController.signal, steerInbox: termState.steerInbox });
     } catch (e) {
@@ -5472,7 +5496,7 @@ In-chat commands:
       if (termState.busy) showWorkingPrompt(); else showNormalPrompt();
       return;
     }
-    if (isThemeFancy()) console.log(ruleLine(0.58));
+    if (isThemeFancy()) console.log(ruleLine(1));
     if (input === 'exit' || input === 'quit' || input === '/exit' || input === '/quit') {
       if (termState.busy) {
         termState.exitAfterDrain = true;
