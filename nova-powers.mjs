@@ -271,7 +271,9 @@ if (process.env.NOVA_TERMINAL_MIRROR !== '0' && !globalThis.__NOVA_MIRROR_TEE__)
       // grouping stays for logs/pipes/tabs (mirror above has all lines).
       if (process.stdout.isTTY && process.env.NOVA_POWERS_CLASSIC !== '1' && !process.env.NO_COLOR && !process.argv.includes('--classic')) {
         flushBurstTop();
+        const paused = globalThis.__novaPauseThink?.();
         orig(...args);
+        if (paused) globalThis.__novaResumeThink?.(paused);
         return;
       }
       // allTool is always false now (no dropdown): every line prints flat.
@@ -523,11 +525,16 @@ function liveThinkStart(label = 'Thinking…') {
       const elapsed = isThemeFancy() ? `${Math.max(0, Math.round(s))}s` : fmtSecs(s);
       const line = `${isThemeFancy() ? STY_WARN : style}${mark}${R} ${isThemeFancy() ? DIM_BLUE : D}${shown} · ${elapsed}${R}\x1b[K`;
       const hint = `${STY_WARN}›${R} ${ITALIC}${STY_WARN}type to redirect this turn · Tab queues it for after${R}\x1b[K`;
-      const foot = `${DIM_BLUE}${statusBarText({ model: shortModelName(), elapsedSecs: (Date.now() - (termState.bootAt || startedAt)) / 1000 })}${R}\x1b[K`;
+      const width = Math.max(20, termCols() - 1);
+      const footText = truncPlain(statusBarText({ model: shortModelName(), elapsedSecs: (Date.now() - (termState.bootAt || startedAt)) / 1000 }), width);
+      const foot = `${DIM_BLUE}${footText}${R}\x1b[K`;
       try {
         if (isThemeFancy()) {
-          if (liveThinkState.ticking) process.stdout.write(`\x1b[s\x1b[3A\r${line}\r\n${hint}\r\n${foot}\x1b[u`);
-          else process.stdout.write(`${line}\r\n${hint}\r\n${foot}\r\n`);
+          // Rewrite the same three rows. The cursor stays on the line
+          // below the block, so the next tick can move back up without
+          // save/restore, which the Mac terminal does not honor here.
+          if (liveThinkState.ticking) process.stdout.write('\x1b[3A');
+          process.stdout.write(`\r\x1b[2K${line}\r\n\x1b[2K${hint}\r\n\x1b[2K${foot}\r\n`);
         } else if (liveThinkState.ticking) process.stdout.write(`\x1b[s\x1b[1A\r${line}\x1b[u`);
         else process.stdout.write(`${line}\r\n`);
       } catch { }
@@ -549,16 +556,53 @@ function liveThinkStop(newline = true) {
   if (st.ticking && process.stdout.isTTY) {
     try {
       if (!newline) process.stdout.write('');
-      else if (isThemeFancy()) process.stdout.write('\x1b[s\x1b[3A\r\x1b[J\x1b[u');
+      else if (isThemeFancy()) process.stdout.write('\x1b[3A\r\x1b[J');
       else process.stdout.write('\x1b[s\x1b[1A\r\x1b[K\x1b[u');
     } catch { }
   }
 }
 function liveThinkClearLine() { liveThinkStop(true); }
 function liveThinkFooter(startedAt) {
+  if (isThemeFancy()) return;
   const from = startedAt || liveThinkState?.startedAt || Date.now();
   const secs = Math.max(0.1, (Date.now() - from) / 1000);
-  console.log(`${isThemeFancy() ? `${ITALIC}${DIM_BLUE}` : `${D}`}∴ Thought for ${fmtSecs(secs)}${R}`);
+  console.log(`${D}∴ Thought for ${fmtSecs(secs)}${R}`);
+}
+globalThis.__novaPauseThink = () => {
+  if (!liveThinkState?.ticking || !process.stdout.isTTY) return null;
+  const paused = { label: liveThinkState.label, startedAt: liveThinkState.startedAt };
+  liveThinkStop(true);
+  return paused;
+};
+globalThis.__novaResumeThink = (paused) => {
+  if (!paused) return;
+  liveThinkState = { label: paused.label, startedAt: paused.startedAt, timer: null, ticking: false };
+  liveThinkStart(paused.label);
+};
+// Async console lines (phone link, sister notices) must clear the live
+// thinking block first. The mirror tee does this only when mirroring is
+// on, so the interactive terminal installs the same pause either way.
+if (!globalThis.__NOVA_THINK_SAFE_CONSOLE__) {
+  globalThis.__NOVA_THINK_SAFE_CONSOLE__ = true;
+  for (const method of ['log', 'info', 'warn', 'error']) {
+    const orig = console[method].bind(console);
+    console[method] = (...args) => {
+      const paused = globalThis.__novaPauseThink?.();
+      const rl = globalThis.__novaPromptRL;
+      const redrawPrompt = !paused && rl && process.stdout.isTTY && !globalThis.__novaSlashPickerOpen
+        && typeof termState !== 'undefined' && !termState.busy;
+      if (redrawPrompt) {
+        try { process.stdout.write('\r\x1b[2K'); } catch { }
+      }
+      try { return orig(...args); }
+      finally {
+        if (paused) globalThis.__novaResumeThink?.(paused);
+        else if (redrawPrompt) {
+          try { rl.prompt(true); } catch { }
+        }
+      }
+    };
+  }
 }
 
 // One icon per tool, related to what it does (owner order: every
@@ -690,28 +734,8 @@ function ctxEstimateTokens() {
   } catch { return 0; }
 }
 function printStatusLine(stats) {
-  if (!isThemeFancy()) return;
-  const cols = termCols();
-  const est = ctxEstimateTokens();
-  const budget = Math.max(16000, Number(process.env.NOVA_CONTEXT_TOKENS || 980000) || 980000);
-  const pct = Math.min(100, Math.round((est / budget) * 100));
-  const filled = Math.round((pct / 100) * 10);
-  const bar = '█'.repeat(filled) + '░'.repeat(10 - filled);
-  const liveSecs = Math.max(0, (Date.now() - termState.bootAt) / 1000);
-  const live = liveSecs >= 60 ? `${Math.floor(liveSecs / 60)}m` : `${Math.round(liveSecs)}s`;
-  const lastSecs = stats ? Math.max(0, (Date.now() - stats.startedAt) / 1000) : 0;
-  const tps = stats && stats.replyChars > 0 && lastSecs > 0.2 ? Math.max(1, Math.round((stats.replyChars / 4) / lastSecs)) : null;
-  const segs = [
-    `${WHITE_N}¶ ${termState.sessionLabel}${R}`,
-    `${DIM_BLUE}ctx ~${fmtTokCount(est)}/${fmtTokCount(budget)}${R}`,
-    `${CY}[${bar}] ${pct}%${R}`,
-    `${GR}● live ${live}${R}`,
-    `${ICE}⏱ ${lastSecs ? fmtSecs(lastSecs) : '--'}${R}`,
-    tps ? `${VIOLET_N}↑ ${tps} t/s${R}` : `${DIM_BLUE}↑ -- t/s${R}`,
-  ];
-  const joiner = `${DIM_BLUE} · ${R}`;
-  while (segs.length > 2 && visLen(segs.join(joiner)) > cols - 1) segs.pop();
-  console.log(segs.join(joiner));
+  // The fancy turn already ends on the Nova Powers status line.
+  void stats;
 }
 function runSummaryLine(stats) {
   const secs = Math.max(0, (Date.now() - stats.startedAt) / 1000);
@@ -3515,7 +3539,10 @@ async function runSisterRequestInner(input, opts = {}) {
     const actionMatches = [...reply.matchAll(/```(?:action|json)\s*([\s\S]*?)\s*```/g)]
       .filter(m => { try { return 'tool' in JSON.parse(m[1]); } catch { return /"tool"\s*:/.test(m[1]); } });
     const thought = String(reply || '').replace(/```(?:action|json)[\s\S]*?```/g, '').trim();
-    if (thought) await onStep({ type: 'thought', round: round + 1, text: thought.slice(0, 4000) });
+    // A no-tool reply is the answer itself. Printing it here and again
+    // under the answer header showed the same sentence twice.
+    const answering = !actionMatches.length && !nativeCalls.length;
+    if (thought && !answering) await onStep({ type: 'thought', round: round + 1, text: thought.slice(0, 4000) });
     // Bounded, deterministic recovery for malformed action JSON. The
     // malformed batch never executes (no invented/empty arguments, no
     // duplicate re-runs); earlier rounds' TOOL_RESULTs stay in the
@@ -5278,24 +5305,30 @@ In-chat commands:
   // Boot the Omega Consciousness Engine — all 4 Level-5 loops go live now
   startOmegaDaemon();
 
-  // Cross-session memory: archive the previous session and speak the recap.
+  // Cross-session memory still archives the previous session. The boot
+  // screen stays quiet about what it remembers.
   const mind = SisterMind.beginSession({ label: 'nova-powers' });
   try { unlinkSync(POWERS_STOP_FILE); } catch { } // live again: watchdog may heal future crashes
-  if (mind.recap) console.log(`${CY}${B}Memory${R}\n${mind.recap}\n`);
   try {
     const gov = SisterMind.governingContext?.();
     if (gov?.loaded?.length) console.log(`${CY}${B}Governing docs${R}\nLoaded: ${gov.loaded.join(', ')} (${gov.chars} chars)\n`);
     SisterMind.journal?.({ kind: 'boot', surface: 'terminal-cli', governingLoaded: gov?.loaded || [], sessionId: mind.sessionId || '' });
   } catch { }
   recoverBackgroundJobs().catch(() => { });
-  resumeInterruptedJobs().then(ids => { if (ids?.length) console.log(`${CY}Saved job(s) require reconciliation: ${ids.join(', ')}${R}`); }).catch(() => { });
+  try {
+    const ids = await resumeInterruptedJobs();
+    if (ids?.length) console.log(`${CY}Saved job(s) require reconciliation: ${ids.join(', ')}${R}`);
+  } catch { }
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: normalPromptStr() });
+  globalThis.__novaPromptRL = rl;
   let slashPickerOpen = false;
+  globalThis.__novaSlashPickerOpen = false;
   if (process.stdin.isTTY && process.env.NOVA_POWERS_TERMINAL_ECHO !== 'off') {
     const openSlashPicker = () => {
       if (slashPickerOpen) return;
       slashPickerOpen = true;
+      globalThis.__novaSlashPickerOpen = true;
       const all = terminalCommandCatalog();
       let filter = '';
       let idx = 0;
@@ -5383,6 +5416,7 @@ In-chat commands:
         }
         try { process.stdin.setRawMode?.(false); } catch { }
         slashPickerOpen = false;
+        globalThis.__novaSlashPickerOpen = false;
         rl.resume();
         rl.write(null, { ctrl: true, name: 'u' });
         if (chosen) {
@@ -5442,13 +5476,9 @@ In-chat commands:
     rl.prompt();
   }
   function printRunFooter(stats) {
-    if (!isThemeFancy()) return;
-    const secs = Math.max(0, (Date.now() - stats.startedAt) / 1000);
-    if (stats.interrupted) {
-      console.log(`${DIM_BLUE}— interrupted · ${fmtSecs(secs)} · ${fmtClockTime()} —${R}`);
-      return;
-    }
-    if (stats.tools > 0 || stats.replyChars > 0 || stats.thoughtChars > 0) console.log(runSummaryLine(stats));
+    // The old run summary sat under the new status line. The status
+    // line already carries the turn time.
+    void stats;
   }
   async function processOne(input) {
     termState.busy = true;
