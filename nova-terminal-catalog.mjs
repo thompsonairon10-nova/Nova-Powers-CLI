@@ -8,6 +8,8 @@ const SHORTCUTS = [
   ['work-resume', 'Resume paused foreground tools'],
   ['commands', 'Search the complete slash-command catalog'],
   ['absorb', 'Absorb a skill into Powers'],
+  ['skill-factory', 'Create or reuse a verified skill for an objective'],
+  ['interaction', 'Select and run the unified interaction engine'],
   ['help', 'Show the complete command and tool list'],
   ['cancel', 'Cancel the current request'],
   ['chat', 'Send a conversation message'],

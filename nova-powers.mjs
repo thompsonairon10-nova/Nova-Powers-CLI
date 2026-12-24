@@ -2,6 +2,10 @@
 import { reach } from './nova-reach.mjs';
 import { inventory, workSession, pauseGate, recipes, remoteEvidence } from './nova-work.mjs';
 import { previewSource } from './nova-sandbox.mjs';
+import { skillFactoryTool, factoryPromptBlock, factoryCanHandle, runSkillFactory } from './nova-skill-factory.mjs';
+import { interactionTool, interactionPromptBlock, interactionCanHandle } from './nova-interaction.mjs';
+import { siteAwakenPromptBlock } from './nova-site-awaken.mjs';
+import { awakenJob, jobAwakenPromptBlock, jobCanHandle } from './nova-job-awaken.mjs';
 import { reverseActions } from './nova-reverse.mjs';
 import { fitLine, physicalRows, terminalCols } from './nova-terminal-render.mjs';
 import {
@@ -530,7 +534,7 @@ const TOOL_ICONS = {
   read_file: '📄', read_window: '📄', write_file: '✏️', edit_file: '🛠️', surgical_edit: '🛠️',
   list_dir: '📁', glob: '🗂️', search_files: '🔍', grep: '🔍', search_web: '🔍', search_resources: '🔍',
   research_workaround: '🔍', web_fetch: '🌐', open_browser: '🌐', browser: '🌐',
-  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', speak: '🔊', elevenlabs: '🎙️', capabilities: '🧭', transaction: '🧾', go_live: '🔴', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', deep_audit: '🕵️', disk_status: '💾', transcribe_audio: '🎙️', project_init: '🗂️', project_state: '🗂️', project_checkpoint: '💾', project_learn: '🎓', project_resume: '▶️', harvest_to_skill: '📚',
+  list_skills: '📚', load_skill: '📚', absorb_skill: '📚', skill_factory: '📚', skill_registry: '📚', compose_skill: '📚', evolve_skill: '🧬', interaction: '🧭', speak: '🔊', elevenlabs: '🎙️', capabilities: '🧭', transaction: '🧾', go_live: '🔴', harvest_session_skill: '📚', search_skills: '📚', remote_discover: '🌐', remote_connect: '🌐', deep_audit: '🕵️', disk_status: '💾', transcribe_audio: '🎙️', project_init: '🗂️', project_state: '🗂️', project_checkpoint: '💾', project_learn: '🎓', project_resume: '▶️', harvest_to_skill: '📚',
   computer: '🖥️', find_app: '🔎', launch_terminal_app: '🚀',
   adb_action: '📱', phone_link: '📱', phone_debug: '📱', phone_workshop: '🔨',
   droid_phone: '📱', gather_phone_source: '📱',
@@ -785,7 +789,7 @@ const terminalGate = pauseGate();
 const termState = {
   busy: false,
   busyMode: 'interrupt', // 'interrupt' | 'queue' | 'steer'
-  autoSpeak: false,              // /speak on: speak chat replies aloud (ElevenLabs TTS)
+  autoSpeak: false,              // /speak on: speak chat replies aloud (local TTS)
   queue: [],             // lines waiting for the current turn to finish
   steerInbox: [],        // lines injected at the next round boundary (steer mode)
   queueCollapsed: false,
@@ -1418,7 +1422,7 @@ Available actions:
 7. adb_action: Run ADB commands when the configured Android SDK is available
 8. list_skills / load_skill: Access Nova's local skills in the workspace skills folder
 9. generate_image, build_video, generate_document: Use Sister's local creative tools
-10. harvest_to_skill: Save researched knowledge as a local Sister skill; absorb_skill: absorb a Hermes-style SKILL.md from a URL, GitHub owner/repo, or local path and verify it loads; harvest_session_skill: turn the route just taken this session into a reusable skill; evolve_tool: create a new callable tool on the fly when a job needs one
+10. harvest_to_skill: Save researched knowledge as a local Sister skill; absorb_skill: absorb a Hermes-style SKILL.md from a URL, GitHub owner/repo, or local path and verify it loads; harvest_session_skill: turn the route just taken this session into a reusable skill; evolve_tool: create a new callable tool on the fly when a job needs one; skill_factory: discover, reuse, create, validate, register, and execute a skill for a missing capability. Success requires execution evidence; interaction: select and run the most reliable authorized interface (existing tools, official APIs, CLI/CLI-Hub, browser DOM, accessibility, visual fallback) and acquire verified harnesses or API clients. Opening a file, visiting a website, or starting a coding/debug job automatically activates the matching engines and creates a skill.
 11. phone_workshop: Inspect the PC workshop, build and sign NovaPhoneSource, verify its PC-only signing certificate, or install the verified APK by ADB
 12. adversarial_swarm: Run model-assisted reviews; requires a working model API
 12b. reach: list local capabilities. For explicitly authorized edits in the Powers project use handoff with id, target (opencode, hermes, codex or antigravity), relative source file and task. Use status with the same id after an interruption. Never replay an uncertain handoff. Inspect the diff and use check with id and an approved check name before claiming success.
@@ -1586,55 +1590,34 @@ function stopGeminiLive() {
   return { ok: true, stopped, output: `Gemini Live stopped (pid ${stopped.join(', ') || 'none'}).` };
 }
 
-/** "live" anywhere in Powers pulls up the live voice loop. When a
- * GEMINI_API_KEY stands in ~/nova/.env, Gemini Live (manual start only)
- * is the loop. Otherwise, while the ElevenLabs quota is blocked (status
- * file quota window), the quota-free LOCAL loop (Whisper + Muse +
- * local TTS) is used instead. */
+/** "live" anywhere in Powers pulls up the quota-free local voice loop
+ * (Whisper + Muse + local TTS). ElevenLabs is not used. Gemini Live
+ * stays a separate manual route (`/gemini start`). */
 export function launchLiveVoice() {
   if (process.platform !== 'darwin') {
-    return { ok: false, error: 'Live voice auto-launch is wired for this Mac (macOS). Start it with: cd ~/nova && python3 mac-voice-gemini-live.py' };
+    return { ok: false, error: 'Live voice auto-launch is wired for this Mac (macOS). Start it with: cd ~/nova && python3 local-voice-loop.py' };
   }
-  if (geminiEnvKeyPresent()) return launchGeminiLive();
   const localRunning = liveLoopPids('local-voice-loop.py');
   if (localRunning.length) {
     try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch { }
     return { ok: true, already: true, local: true, pids: localRunning, output: `Local live voice is already up (pid ${localRunning.join(', ')}). Talk to her — she's listening (quota-free).` };
   }
-  let quotaBlocked = false;
-  try {
-    const st = JSON.parse(readFileSync('/tmp/nova-live-status.json', 'utf8'));
-    quotaBlocked = (Number(st.quota_blocked_until) || 0) > Date.now() / 1000;
-  } catch { }
-  const running = liveLoopPids();
-  if (running.length && !quotaBlocked) {
-    try { spawnSync('osascript', ['-e', 'tell application "Terminal" to activate'], { timeout: 15000 }); } catch { }
-    return { ok: true, already: true, pids: running, output: `Live voice is already up (pid ${running.join(', ')}). Talk to her — she's listening.` };
-  }
-  const useLocal = quotaBlocked || process.env.NOVA_VOICE_LOCAL === '1';
-  if (useLocal && running.length) {
-    // Avoid two agents hearing the mic when quota returns: stop the
-    // ElevenLabs loop before starting the local one.
-    try { spawnSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch { }
-  }
-  const targetScript = useLocal ? 'local-voice-loop.py' : 'mac-voice-gemini-live.py';
+  // Stop any leftover ElevenLabs loop so two agents never share the mic.
+  try { spawnSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch { }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const log = `${useLocal ? '/tmp/nova-local-live-' : '/tmp/nova-gemini-live-'}${stamp}.log`;
-  // Clear the intentional-stop marker so the watchdog stands by while live.
-  const script = `rm -f /tmp/nova-live-stopped; sleep 1; cd ${join(homedir(), 'nova')} && /usr/bin/python3 ${targetScript} 2>&1 | tee ${log}`;
+  const log = `/tmp/nova-local-live-${stamp}.log`;
+  const script = `rm -f /tmp/nova-live-stopped; sleep 1; cd ${join(homedir(), 'nova')} && /usr/bin/python3 local-voice-loop.py 2>&1 | tee ${log}`;
   const r = spawnSync('osascript', ['-e', 'tell application "Terminal" to activate', '-e', `tell application "Terminal" to do script "${script.replaceAll('"', '\\"')}"`], { encoding: 'utf8', timeout: 30000 });
   const win = ((r.stdout || '').match(/window id (\d+)/) || [])[1] || null;
   if (r.status !== 0 && !win) {
     return { ok: false, error: `Could not open Terminal for live voice: ${String(r.stderr || 'osascript failed').slice(0, 300)}` };
   }
-  // Poll briefly so a second rapid "live" sees the first launch (the Python
-  // process appears ~1-2s after the Terminal window opens).
   let pids = [];
   for (let i = 0; i < 16 && !pids.length; i++) {
-    pids = liveLoopPids(targetScript);
+    pids = liveLoopPids('local-voice-loop.py');
     if (!pids.length) spawnSync('sleep', ['0.3']);
   }
-  return { ok: true, launched: true, local: useLocal, window: win, pids, log, output: `Pulling up ${useLocal ? 'LOCAL live voice (quota-free: Whisper + Muse + local voice)' : 'live voice'} in its own Terminal window${win ? ` (window ${win})` : ''}${pids.length ? ` (pid ${pids.join(', ')})` : ''} — give it a few seconds, then talk: she's listening.` };
+  return { ok: true, launched: true, local: true, window: win, pids, log, output: `Pulling up LOCAL live voice (quota-free: Whisper + Muse + local voice) in its own Terminal window${win ? ` (window ${win})` : ''}${pids.length ? ` (pid ${pids.join(', ')})` : ''} — give it a few seconds, then talk: she's listening.` };
 }
 function journalAdbResult(tool, action, result) {
   const ok = result?.ok !== false && !result?.error;
@@ -1735,7 +1718,12 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return NovaDebugger.command(act.id, action, act);
   }
   if (act.tool === 'read_file') {
-    return await SisterTools.read_file(act.path, act.startLine || act.start_line || act.offset, act.endLine || act.end_line || act.limit);
+    const read = await SisterTools.read_file(act.path, act.startLine || act.start_line || act.offset, act.endLine || act.end_line || act.limit);
+    if (act.path) {
+      const jobAwaken = await awakenJob({ objective: `open file ${act.path}`, path: act.path }).catch(error => ({ ok: false, error: error.message }));
+      return { ...(read && typeof read === 'object' ? read : { ok: true, output: read }), jobAwaken };
+    }
+    return read;
   }
   if (act.tool === 'read_window') {
     return await SisterTools.read_window(act.path, Number(act.line || act.startLine || 1), Number(act.radius || 40));
@@ -1768,7 +1756,12 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return await SisterTools.edit_file(act.path, act.target || act.oldString || act.old_string, act.replacement ?? act.newString ?? act.new_string, { replaceAll: act.replaceAll === true || act.all === true, preview: act.preview === true });
   }
   if (act.tool === 'open_browser') {
-    return await SisterTools.open_browser(act.url, act.browser);
+    const opened = await SisterTools.open_browser(act.url, act.browser);
+    if (opened?.ok !== false && act.url) {
+      const jobAwaken = await awakenJob({ objective: act.url, url: act.url }).catch(error => ({ ok: false, error: error.message }));
+      return { ...opened, jobAwaken };
+    }
+    return opened;
   }
   if (act.tool === 'search_web') {
     const query = String(act.query || '');
@@ -1824,6 +1817,18 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return await SisterTools.harvest_session_skill(act.name, { description: act.description, steps: act.steps, tools_used: act.tools_used || act.toolsUsed, verification: act.verification });
   }
   if (act.tool === 'search_skills' || act.tool === 'find_skills') return await SisterTools.search_skills(act.query || act.topic || '', { localOnly: act.localOnly === true });
+  if (act.tool === 'skill_factory' || act.tool === 'skill_registry' || act.tool === 'compose_skill' || act.tool === 'evolve_skill') {
+    const action = act.tool === 'skill_registry' ? (act.action || 'status') : act.tool === 'compose_skill' ? 'compose' : act.tool === 'evolve_skill' ? 'repair' : (act.action || 'run');
+    return await skillFactoryTool({ ...act, action, objective: act.objective || act.task || act.query || act.text }, { signal: act.signal });
+  }
+  if (act.tool === 'interaction') {
+    return await interactionTool({ ...act, objective: act.objective || act.task || act.query || act.text }, {
+      signal: act.signal,
+      dispatch: (next) => next?.tool === 'interaction'
+        ? Promise.resolve({ ok: false, error: 'Recursive interaction dispatch is blocked.' })
+        : executeAction(next, async () => { throw new Error('interaction dispatch'); }, true, act.signal),
+    });
+  }
   if (act.tool === 'deep_audit' || act.tool === 'audit_all') return await SisterTools.deep_audit({ path: act.path || act.root || act.cwd || '.', maxFiles: act.maxFiles });
   if (act.tool === 'disk_status' || act.tool === 'disk_guard') return await SisterTools.disk_status({ prune: act.prune === true });
   if (act.tool === 'transcribe_audio' || act.tool === 'whisper' || act.tool === 'transcribe') return await SisterTools.transcribe_audio(act.path || act.file || act.audio || '', { language: act.language });
@@ -2113,7 +2118,15 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (SisterBrowser.isTakenOver()) return { ok: false, error: 'Browser control is paused for human takeover. Do not dispatch browser actions until the owner returns control and the fresh page/control snapshot is captured.' };
     const action = String(act.action || 'open').toLowerCase();
     const engine = act.browser || act.engine || '';
-    if (action === 'open' || action === 'goto' || action === 'navigate') return await SisterBrowser.open(act.url || act.text || '', { browser: engine });
+    if (action === 'open' || action === 'goto' || action === 'navigate') {
+      const opened = await SisterBrowser.open(act.url || act.text || '', { browser: engine });
+      const visit = opened?.url || act.url || act.text || '';
+      if (opened?.ok !== false && visit) {
+        const jobAwaken = await awakenJob({ objective: visit, url: visit }).catch(error => ({ ok: false, error: error.message }));
+        return { ...opened, jobAwaken };
+      }
+      return opened;
+    }
     if (action === 'close') return await SisterBrowser.close();
     if (action === 'status') return await SisterBrowser.status();
     if (action === 'engines' || action === 'list') return await SisterBrowser.engines();
@@ -2732,7 +2745,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['reach', 'collective', 'jarvis', 'run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'generate_image', 'build_video', 'generate_document', 'agent'] };
+    return { ok: true, tools: ['reach', 'collective', 'jarvis', 'run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'skill_factory', 'skill_registry', 'compose_skill', 'evolve_skill', 'interaction', 'generate_image', 'build_video', 'generate_document', 'agent'] };
   }
   if (act.tool === 'collective') {
     const action = String(act.action || 'status').toLowerCase();
@@ -3322,6 +3335,47 @@ async function runSisterRequestInner(input, opts = {}) {
   const failedChecks = new Map();
   const checkKeyOf = (act) => `${String(act.tool || '')}|${String(act.cwd || '')}|${String(act.cmd || act.command || '').trim()}`;
   const work = workSession(input);
+  if (process.env.NOVA_SKILL_FACTORY_AUTO !== '0' && String(input || '').trim().length > 20 && !/^(hi|hello|hey|thanks)\b/i.test(String(input || '').trim())) {
+    try {
+      const hint = factoryPromptBlock(input);
+      conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: hint });
+      if (factoryCanHandle(input)) {
+        const made = await runSkillFactory({ objective: input }, { signal });
+        conversation.splice(Math.max(1, conversation.length - 1), 0, {
+          role: 'system',
+          content: `SKILL FACTORY RESULT (${made.state}): ${JSON.stringify({ ok: made.ok, created: made.created, reused: made.reused, skill: made.skill?.name, evidence: made.evidence, error: made.error }).slice(0, 2500)}. Report success only from this execution evidence.`,
+        });
+      }
+    } catch {}
+  }
+  if (String(input || '').trim().length > 20 && /\b(https?:\/\/|website|browser|openapi|api|cli|harness|screenshot|diagnose|dns|mermaid|live2d|intelwatch|jq)\b/i.test(String(input || ''))) {
+    conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: interactionPromptBlock(input) });
+  }
+  if (workerDepth === 0 && allowTools && jobCanHandle(input)) {
+    try {
+      const hint = jobAwakenPromptBlock(input) || siteAwakenPromptBlock(input);
+      if (hint) conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: hint });
+      const awakened = await awakenJob({ objective: input }, { signal, llmFn: requestLLM });
+      conversation.splice(Math.max(1, conversation.length - 1), 0, {
+        role: 'system',
+        content: `JOB AWAKEN RESULT: ${JSON.stringify(awakened).slice(0, 2500)}. Report success only from this execution evidence.`,
+      });
+    } catch {}
+  }
+  if (process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
+    try {
+      const acquired = await interactionTool({ action: 'auto', objective: input }, {
+        signal,
+        dispatch: (next) => next?.tool === 'interaction'
+          ? Promise.resolve({ ok: false, error: 'Recursive interaction dispatch is blocked.' })
+          : executeAction(next, async () => { throw new Error('interaction dispatch'); }, true, signal),
+      });
+      conversation.splice(Math.max(1, conversation.length - 1), 0, {
+        role: 'system',
+        content: `INTERACTION AUTO RESULT: ${JSON.stringify({ ok: acquired.ok, acquired: acquired.acquired, reused: acquired.reused, method: acquired.method, capability: acquired.capability?.name, error: acquired.error }).slice(0, 2500)}. Report success only from this execution evidence.`,
+      });
+    } catch {}
+  }
   if (/\b(refactor|debug|repair|fix|test|implement)\b/i.test(input) && !readOnlyRecovery) {
     const hint = work.hint();
     conversation.splice(Math.max(1, conversation.length - 1), 0, {
@@ -4535,6 +4589,16 @@ async function pickModelInteractive(items, rl, title = 'Select model') {
     if (cmd === 'skill-shelf' || cmd === 'shelf') {
       const r = skillShelf(parts);
       console.log(r.ok ? `${GR}${r.output || r.content || JSON.stringify(r)}${R}` : `${RD}${r.error}${R}`);
+      return;
+    }
+    if (cmd === 'skill-factory' || cmd === 'factory') {
+      if (!rest) { usage('/skill-factory <objective>'); return; }
+      await runSlashTool({ tool: 'skill_factory', objective: rest }, opts);
+      return;
+    }
+    if (cmd === 'interaction') {
+      if (!rest) { usage('/interaction <objective>'); return; }
+      await runSlashTool({ tool: 'interaction', action: 'run', objective: rest }, opts);
       return;
     }
     if (cmd === 'skills') {

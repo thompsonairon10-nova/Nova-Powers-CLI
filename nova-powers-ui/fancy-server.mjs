@@ -82,6 +82,18 @@ function geminiStatus() {
   const pids = geminiPids();
   return { keyPresent: geminiKeyPresent(), running: pids.length > 0, pids, bridgeStatus: st && st.gemini === true ? { pid: st.pid || null, at: st.at || null } : null };
 }
+function localLivePids() {
+  try {
+    const out = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 15000 });
+    return out.split('\n').map((l) => l.trim())
+      .filter((l) => l.includes('local-voice-loop.py') && !l.includes('python3 -'))
+      .map((l) => Number(l.split(/\s+/)[0])).filter((n) => Number.isInteger(n) && n > 0);
+  } catch { return []; }
+}
+function localLiveStatus() {
+  const pids = localLivePids();
+  return { ok: true, local: true, running: pids.length > 0, pids };
+}
 const server = http.createServer((req, res) => {
   runFancyRequest(req, res).catch(() => { try { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); } catch { } });
 });
@@ -90,7 +102,7 @@ async function runFancyRequest(req, res) {
   // Mutating doors are loopback/tailnet-only (LAN blocked):
   // chat/upload/settings/browser-control must not be open to
   // the home Wi-Fi. Reads (status/models/page) stay open.
-  if ((req.method !== 'GET' || path === '/api/elevenlabs/live-voice/session') && path.startsWith('/api/')) {
+  if (req.method !== 'GET' && path.startsWith('/api/')) {
     const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
     const tm = remote.match(/^100\.(\d+)\./);
     const okRoad = remote === '::1' || remote.startsWith('127.') || (!!tm && Number(tm[1]) >= 64 && Number(tm[1]) <= 127);
@@ -98,40 +110,44 @@ async function runFancyRequest(req, res) {
   }
   // No origin permit (owner): the pane is the terminal UI itself.
   if (req.method === 'GET' && path === '/') {
-    const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script><script src="/vendor/elevenlabs-client.js"></script><script type="module" src="/live-voice-ui.js"></script></body>');
+    const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script><script type="module" src="/live-voice-ui.js"></script></body>');
     return respond(res, 200, page, 'text/html; charset=utf-8');
   }
   if (req.method === 'GET' && path === '/models-ui.js') return respond(res, 200, readFileSync(join(root, 'models-ui.js')), 'text/javascript; charset=utf-8');
   if (req.method === 'GET' && path === '/live-voice-ui.js') return respond(res, 200, readFileSync(join(root, 'live-voice-ui.js')), 'text/javascript; charset=utf-8');
-  if (req.method === 'GET' && path === '/vendor/elevenlabs-client.js') { try { return respond(res, 200, readFileSync(join(root, '..', 'node_modules', '@elevenlabs', 'client', 'dist', 'lib.iife.js')), 'text/javascript; charset=utf-8'); } catch { return respond(res, 404, { error: 'ElevenLabs client not installed (run npm install in Nova-Powers-CLI)' }); } }
-  if (req.method === 'GET' && path === '/api/elevenlabs/live-voice/session') {
-    const apiKey = process.env.ELEVENLABS_API_KEY || '';
-    if (!apiKey) return respond(res, 500, { error: 'ElevenLabs key not configured (start the UI with --env-file from Nova-Powers-CLI/.env)' });
-    let agentId = '';
-    try { agentId = JSON.parse(readFileSync(join(root, '..', 'elevenlabs-live-voice.json'), 'utf8')).agent_id || ''; } catch { }
-    if (!agentId) return respond(res, 500, { error: 'Live voice agent not configured (elevenlabs-live-voice.json missing agent_id)' });
-    try {
-      const r = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, { headers: { 'xi-api-key': apiKey, 'accept': 'application/json' } });
-      const b = await r.json().catch(() => null);
-      if (!r.ok || !b?.signed_url) return respond(res, 502, { error: 'ElevenLabs signed-url request failed', status: r.status, detail: String(b?.detail?.message || b?.detail || '').slice(0, 200) });
-      return respond(res, 200, { signedUrl: b.signed_url });
-    } catch (e) { return respond(res, 502, { error: 'ElevenLabs signed-url request failed', detail: String(e?.message || e).slice(0, 200) }); }
+  if (req.method === 'GET' && path === '/api/local-live/status') return respond(res, 200, localLiveStatus());
+  if (req.method === 'POST' && path === '/api/local-live/start') {
+    const cur = localLivePids();
+    if (cur.length) return respond(res, 200, { ok: true, already: true, local: true, pids: cur });
+    try { execFileSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch { }
+    const novaRoot = join(homedir(), 'nova');
+    const script = join(novaRoot, 'local-voice-loop.py');
+    if (!existsSync(script)) return respond(res, 500, { error: 'Local voice loop missing at ~/nova/local-voice-loop.py' });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const logPath = `/tmp/nova-local-live-${stamp}.log`;
+    let fd;
+    try { fd = openSync(logPath, 'a'); } catch (e) { return respond(res, 500, { error: 'Cannot open local live log', detail: String(e?.message || e).slice(0, 200) }); }
+    try { execFileSync('rm', ['-f', '/tmp/nova-live-stopped'], { timeout: 5000 }); } catch { }
+    const child = spawn('/usr/bin/python3', [script], { cwd: novaRoot, detached: true, stdio: ['ignore', fd, fd] });
+    child.unref();
+    return respond(res, 200, { ok: true, local: true, pid: child.pid, log: logPath });
   }
-  if (req.method === 'POST' && path === '/api/elevenlabs/tts') {
+  if (req.method === 'POST' && path === '/api/local-live/stop') {
+    const stopped = [];
+    for (const pid of localLivePids()) {
+      try { process.kill(pid, 'SIGTERM'); stopped.push(pid); } catch { }
+    }
+    try { writeFileSync('/tmp/nova-live-stopped', String(Date.now())); } catch { }
+    return respond(res, 200, { ok: true, stopped });
+  }
+  if (req.method === 'POST' && path === '/api/local-tts') {
     let text = '';
     try { text = String((await bodyOf(req)).text || '').trim(); } catch { return respond(res, 400, { error: 'Invalid JSON body' }); }
     if (!text) return respond(res, 400, { error: 'text is required' });
     if (text.length > 2000) return respond(res, 400, { error: 'text too long (max 2000 chars)' });
-    const apiKey = process.env.ELEVENLABS_API_KEY || '';
-    if (!apiKey) return respond(res, 500, { error: 'ElevenLabs key not configured (start the UI with --env-file from Nova-Powers-CLI/.env)' });
-    let voiceId = 'ufIE5LzEQaxC6o6nZyLw';
-    try { voiceId = JSON.parse(readFileSync(join(root, '..', 'elevenlabs-live-voice.json'), 'utf8')).voice_id || voiceId; } catch { }
-    try {
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, { method: 'POST', headers: { 'xi-api-key': apiKey, 'accept': 'audio/mpeg', 'content-type': 'application/json' }, body: JSON.stringify({ text, model_id: 'eleven_flash_v2', voice_settings: { stability: 0.5, similarity_boost: 0.8 } }) });
-      if (!r.ok) { const b = await r.json().catch(() => null); return respond(res, 502, { error: 'ElevenLabs TTS request failed', status: r.status, detail: String(b?.detail?.message || b?.detail || '').slice(0, 200) }); }
-      const audio = Buffer.from(await r.arrayBuffer());
-      return respond(res, 200, audio, 'audio/mpeg');
-    } catch (e) { return respond(res, 502, { error: 'ElevenLabs TTS request failed', detail: String(e?.message || e).slice(0, 200) }); }
+    const spoken = await SisterTools.speak(text);
+    if (!spoken?.ok) return respond(res, 502, { error: spoken?.error || 'Local TTS failed' });
+    return respond(res, 200, { ok: true, output: spoken.output });
   }
   if (req.method === 'GET' && path === '/api/gemini-live/status') return respond(res, 200, geminiStatus());
   if (req.method === 'POST' && path === '/api/gemini-live/start') {
