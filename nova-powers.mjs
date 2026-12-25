@@ -18,6 +18,9 @@ import { TOOL_CATALOG } from './nova-tool-catalog.mjs';
 import { terminalCommandCatalog } from './nova-terminal-catalog.mjs';
 import { readTerminalModelSelection, writeTerminalModelSelection, planStepText, isPlanStepPlaceholder } from './nova-terminal-model.mjs';
 import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nova-terminal-step.mjs';
+import {
+  classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, handleClipCommand,
+} from './nova-terminal-clip.mjs';
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
 import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
 import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
@@ -695,11 +698,15 @@ function printNovaAnswer(reply) {
     } catch { }
   }
   if (termState.currentRun) termState.currentRun.replyChars += text.length;
-  if (!isThemeFancy()) { console.log(`\nNova > ${text}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => { }); return; }
+  // Computer terminal chat folds a long paragraph into a clip.
+  // The mirror frame above keeps the full reply for the phone.
+  const shown = clipAnswer(text, STORE);
+  const visible = shown.clipped ? shown.text : text;
+  if (!isThemeFancy()) { console.log(`\nNova > ${visible}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => { }); return; }
   // Gold Powers label and message body.
   // "⬢ Nova" text kept so mirror parsers (phone/web) still find the turn.
   console.log(`\n${STY_NOVA}${B}⬢ Nova${R}`);
-  for (const line of text.split('\n')) console.log(line ? `${STY_BODY}${line}${R}` : '');
+  for (const line of visible.split('\n')) console.log(line ? `${STY_BODY}${line}${R}` : '');
   if (termState.autoSpeak) SisterTools.speak(text).catch(() => { });
   console.log('');
 }
@@ -4419,6 +4426,7 @@ export async function handleInput(input, rl = null, opts = {}) {
         'memory: /rag <q> /learn /memory recall|search|remember',
         'routing: /route <task> /live /gemini start|stop|status',
         'view: /theme /banner /logo /help',
+        'clips: /clip list · /clip open <id> — folder, zip, and large-paragraph clips',
         'typed (no slash): skills · phone status · debug state · pc ps · browser open <url> · app create <name>',
         'agents: /antigravity /opencode /hermes — status|ask|new|send|metadata',
       ].join('\n'));
@@ -4433,6 +4441,10 @@ export async function handleInput(input, rl = null, opts = {}) {
       console.log(`\n${CY}${B}Powers slash commands${R} ${D}· ${matches.length}/${all.length}${filter ? ` · search: ${filter}` : ''}${R}`);
       for (const item of matches) console.log(` ${ICE}${item.command.padEnd(24)}${R} ${D}${item.description}${R}`);
       console.log(`${D}Search with /commands <word>.${R}\n`);
+      return;
+    }
+    if (cmd === 'clip' || cmd === 'clips') {
+      console.log(handleClipCommand(rest, STORE));
       return;
     }
     if (cmd === 'provider' || cmd === 'p') { await handleProviderCommand('provider ' + rest); return; }
@@ -5584,11 +5596,28 @@ In-chat commands:
     showNormalPrompt();
   }
 
-  rl.on('line', (line) => {
-    const input = line.trim();
+  let pendingLines = [];
+  let pendingTimer = null;
+  const flushPendingLines = () => {
+    pendingTimer = null;
+    const joined = pendingLines.join('\n');
+    pendingLines = [];
+    acceptTerminalLine(joined);
+  };
+  const acceptTerminalLine = (raw) => {
+    let input = String(raw || '').trim();
+    let shownInput = input;
     if (!input) {
       if (termState.busy) showWorkingPrompt(); else showNormalPrompt();
       return;
+    }
+    // Folder, zip, or a long paragraph folds into a clip in this computer chat.
+    const draft = classifyTerminalClip(input, { cwd: process.cwd() });
+    if (draft) {
+      const clip = saveTerminalClip(draft, STORE);
+      console.log(clipCard(clip));
+      shownInput = draft.kind === 'paragraph' ? `folded paragraph ${clip.id}` : `clip ${clip.kind} ${clip.id}`;
+      input = clipPrompt(clip, input);
     }
     if (isThemeFancy()) console.log(ruleLine(1));
     if (input === 'exit' || input === 'quit' || input === '/exit' || input === '/quit') {
@@ -5623,14 +5652,14 @@ In-chat commands:
       }
       if (termState.busyMode === 'queue') {
         termState.queue.push(input);
-        console.log(`${ELECTRIC}⚡${R} Queued: '${input}'`);
+        console.log(`${ELECTRIC}⚡${R} Queued: '${shownInput}'`);
         printQueuePanel();
         showWorkingPrompt();
         return;
       }
       if (termState.busyMode === 'steer') {
         termState.steerInbox.push(input);
-        console.log(`${ELECTRIC}⚡${R} Steer for next step: '${input}' ${DIM_BLUE}(applied between steps; /busy queue to wait instead)${R}`);
+        console.log(`${ELECTRIC}⚡${R} Steer for next step: '${shownInput}' ${DIM_BLUE}(applied between steps; /busy queue to wait instead)${R}`);
         showWorkingPrompt();
         return;
       }
@@ -5639,12 +5668,22 @@ In-chat commands:
         console.log(`${DIM_BLUE}${ITALIC}(tip) Your message interrupted the current run. Use /busy queue to queue messages instead, or /busy steer to inject mid-run. This tip only shows once.${R}`);
       }
       console.log(`${ELECTRIC}⚡${R} New message detected, interrupting...`);
-      console.log(`${ELECTRIC}⚡${R} Sending after interrupt: '${input}'`);
+      console.log(`${ELECTRIC}⚡${R} Sending after interrupt: '${shownInput}'`);
       termState.queue.push(input);
       abortActiveRun('Interrupted by a new message.');
       return;
     }
     processOne(input).then(() => drainQueue()).catch(() => drainQueue());
+  };
+  rl.on('line', (line) => {
+    // Join a pasted multi-line paragraph so the whole long paragraph folds as one clip.
+    if (!process.stdin.isTTY) {
+      acceptTerminalLine(line);
+      return;
+    }
+    pendingLines.push(String(line ?? ''));
+    if (pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(flushPendingLines, 90);
   });
 
   // Tab queues the typed line while busy (instead of sending); Ctrl+R

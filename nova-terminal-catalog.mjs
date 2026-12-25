@@ -88,6 +88,7 @@ const SHORTCUTS = [
   ['banner', 'Show terminal banner'],
   ['logo', 'Show Nova logo'],
   ['clear', 'Clear terminal output'],
+  ['clip', 'List or open a folded folder, zip, or paragraph clip'],
   ['tools', 'Show the full capability map'],
   ['debugnote', 'Write a debugging note'],
   ['deepaudit', 'Run a deeper code audit'],
