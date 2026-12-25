@@ -8,7 +8,7 @@ const quote = s => JSON.stringify(s);
 
 // Candidate tests run with an empty environment and an OS sandbox on macOS.
 // The test may import ./candidate.mjs. No project files are copied implicitly.
-export function previewSource(candidate, testSource = '') {
+export function previewSource(candidate, testSource = '', opts = {}) {
   if (typeof candidate !== 'string' || Buffer.byteLength(candidate) > LIMIT ||
       typeof testSource !== 'string' || Buffer.byteLength(testSource) > LIMIT)
     return { ok: false, error: 'Candidate and test must be text under 1 MiB each.' };
@@ -27,10 +27,16 @@ export function previewSource(candidate, testSource = '') {
       return { ok: false, stage: 'test', error: 'An OS sandbox is unavailable for functional tests.' };
     fs.writeFileSync(path.join(dir, 'test.mjs'), testSource, { mode: 0o600 });
     const realDir = fs.realpathSync(dir);
+    const relaxed = opts.relax === true;
     const profile = [
       '(version 1)', '(allow default)',
-      '(deny network*)', '(deny process-fork)',
+      // Relaxed mode (evolve_tool, approval-gated): allow network + subprocess so
+      // functional tests can exercise tools that talk to the real world.
+      // Strict mode (default everywhere else): unchanged hard denies.
+      relaxed ? '(allow network*)' : '(deny network*)',
+      relaxed ? '(allow process-fork)' : '(deny process-fork)',
       '(deny process-exec (require-not (literal ' + quote(process.execPath) + ')))',
+      // Write containment holds in BOTH modes — never relaxed.
       '(deny file-write* (require-not (subpath ' + quote(realDir) + ')))',
       '(deny file-read* (require-all (subpath ' + quote(os.homedir()) + ') (require-not (literal ' + quote(process.execPath) + '))))',
       '(deny file-read* (subpath "/Volumes"))'
@@ -39,8 +45,11 @@ export function previewSource(candidate, testSource = '') {
       ['-p', profile, process.execPath, path.join(realDir, 'test.mjs')], {
         cwd: realDir, env, timeout: 30000, encoding: 'utf8', maxBuffer: 65536
       });
-    if (result.error || result.status !== 0)
-      return { ok: false, stage: 'test', error: 'Isolated functional test failed or could not run.', status: result.status };
+    if (result.error || result.status !== 0) {
+      const detail = [result.error?.message, result.stderr, result.stdout]
+        .filter(Boolean).join('\n').slice(0, 2000);
+      return { ok: false, stage: 'test', error: 'Isolated functional test failed or could not run.', detail: detail || undefined, status: result.status };
+    }
     return { ok: true, verified: true, checks: ['syntax', 'isolated functional test'] };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

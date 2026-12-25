@@ -2963,7 +2963,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   if (act.tool === 'evolve_tool') {
     if (act.approved !== true && act.confirm !== true) return upgradeHold('evolve_tool', { name: act.name || '', description: act.description || '', note: 'Evolving adds a new callable tool to her runtime.' });
     if (typeof act.testSource !== 'string' || !/['"]\.\/candidate\.mjs['"]/.test(act.testSource)) return { ok: false, error: 'Supply a functional test importing ./candidate.mjs before registration.' };
-    const trial = previewSource(act.code, act.testSource);
+    // Relaxed sandbox by default for evolve_tool (approval-gated, owner-visible code):
+    // allows network + fork/exec so tools that talk to the real world can pass their
+    // registered functional test. act.relax === false forces the strict profile.
+    const trial = previewSource(act.code, act.testSource, { relax: act.relax !== false });
     if (!trial.ok) return trial;
     const evolved = await evolveTool(act.name, act.code, act.description || '');
     if (evolved?.ok && act.name) TOOL_ICONS[String(act.name)] = '🧬';
