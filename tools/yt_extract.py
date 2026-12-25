@@ -135,12 +135,26 @@ def extract(page):
     return out
 
 
+def get_transcript(vid, langs=("en",)):
+    """Fetch transcript via youtube-transcript-api (handles YouTube's gating)."""
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+    except ImportError:
+        return None, "youtube-transcript-api not installed (pip install youtube-transcript-api)"
+    try:
+        t = YouTubeTranscriptApi().fetch(vid, languages=list(langs))
+        return " ".join(s.text for s in t.snippets), None
+    except Exception as e:
+        return None, f"{type(e).__name__}: {e}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("url", nargs="?", help="YouTube video URL or ID")
     ap.add_argument("--file", help="parse a saved HTML file instead of fetching")
     ap.add_argument("--json", action="store_true", help="output JSON")
     ap.add_argument("--max", type=int, default=2000, help="max description chars (text mode)")
+    ap.add_argument("--transcript", action="store_true", help="also fetch the video transcript")
     args = ap.parse_args()
 
     if args.file:
@@ -161,6 +175,15 @@ def main():
     info = extract(page)
     info["ok"] = bool(info.get("title") or info.get("description"))
 
+    if args.transcript and args.url:
+        ttext, terr = get_transcript(vid)
+        if ttext is not None:
+            info["transcript"] = ttext
+            info["transcript_segments"] = ttext.count(" ") + 1
+        else:
+            info["transcript"] = None
+            info["transcript_error"] = terr
+
     if args.json:
         print(json.dumps(info, ensure_ascii=False, indent=2))
     else:
@@ -174,6 +197,11 @@ def main():
             print("--- CHAPTERS ---")
             for c in info["chapters"]:
                 print(f"{c['time']}  {c['title']}")
+        if info.get("transcript"):
+            print(f"--- TRANSCRIPT ({info.get('transcript_segments')} segments) ---")
+            print(info["transcript"][:args.max])
+        elif info.get("transcript_error"):
+            print(f"Transcript unavailable: {info['transcript_error']}")
 
 
 if __name__ == "__main__":
