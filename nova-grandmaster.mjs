@@ -12,7 +12,7 @@ export const GrandmasterEngine = {
     return new Promise((resolve) => {
       let cmd = '';
       if (ext === '.mjs' || ext === '.js') cmd = `node --check "${filePath}"`;
-      else if (ext === '.py') cmd = `python -m py_compile "${filePath}"`;
+      else if (ext === '.py') cmd = `(python3 -m py_compile "${filePath}" 2>/dev/null || python -m py_compile "${filePath}")`;
       else if (ext === '.json') {
         try {
           JSON.parse(fs.readFileSync(filePath, 'utf8'));
