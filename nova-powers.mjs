@@ -2,6 +2,8 @@
 import { reach } from './nova-reach.mjs';
 import { inventory, workSession, pauseGate, recipes, remoteEvidence } from './nova-work.mjs';
 import { previewSource } from './nova-sandbox.mjs';
+// First-class tool (owner pick 2026-12-25): YouTube transcript extractor. Canonical engine: tools/yt_extract.py; this wrapper is the single evolved-tool copy.
+import { yt_transcript } from '/Users/aironthompson/.nova-cli/evolved_tools/yt_transcript.mjs';
 import { skillFactoryTool, factoryPromptBlock, factoryCanHandle, runSkillFactory } from './nova-skill-factory.mjs';
 import { interactionTool, interactionPromptBlock, interactionCanHandle } from './nova-interaction.mjs';
 import { siteAwakenPromptBlock } from './nova-site-awaken.mjs';
@@ -1733,6 +1735,11 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     sessionDebug.last = { kind: 'run_command', command, cwd: act.cwd || '', timeout: act.timeout || cmdTimeout(command), shell: act.shell || defaultShell(), envKeys: Object.keys(sessionDebug.lastEnv || {}), at: new Date().toISOString(), ok: r.ok, status: r.status, exitCode: r.exitCode, timedOut: r.timedOut, cancelled: r.cancelled, executionId: r.executionId, logPath: r.logPath };
     return { ...r, output: SisterTools._redact(r.output || ''), stdout: SisterTools._redact(r.stdout || ''), stderr: SisterTools._redact(r.stderr || '') };
   }
+  if (act.tool === 'yt_transcript') {
+    // First-class YouTube transcript tool (owner pick 2026-12-25). Accepts url/video/id.
+    const r = await yt_transcript({ url: act.url || act.video || act.id || '', max: act.max });
+    return r;
+  }
   if (act.tool === 'find_app' || act.tool === 'locate_app' || act.tool === 'locate_program' || act.tool === 'find_program') {
     return await SisterTools.find_app(act.app || act.name || act.program || act.query || '');
   }
@@ -2816,7 +2823,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return { ok: true, msg: 'Plan updated.', plan: sessionPlan };
   }
   if (act.tool === 'list_tools') {
-    return { ok: true, tools: ['reach', 'collective', 'jarvis', 'run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'skill_factory', 'skill_registry', 'compose_skill', 'evolve_skill', 'interaction', 'generate_image', 'build_video', 'generate_document', 'agent'] };
+    return { ok: true, tools: ['reach', 'collective', 'jarvis', 'run_command', 'find_app', 'launch_terminal_app', 'shoulder_watch', 'vault', 'set_model', 'gather_phone_source', 'compile_all', 'auto_learn', 'install_repo', 'watch_repo', 'repo_events', 'debug_run/repro', 'verify', 'rerun_last', 'last_run', 'debug_note', 'read_file', 'read_window', 'list_dir', 'glob', 'grep', 'parse_errors', 'doctor/env_info', 'git', 'write_file', 'edit_file', 'web_fetch', 'search_web', 'search_resources', 'research_workaround', 'open_browser', 'browser', 'computer', 'app_forge', 'phone_debug', 'phone_link', 'phone_workshop', 'droid_phone', 'github', 'memory', 'go_live', 'capabilities', 'transaction', 'speak', 'elevenlabs', 'engine', 'plan/todo', 'delegate', 'delegate_parallel', 'background_run/background_jobs/background_result (detached background subagents)', 'self_heal(status/inspect/repair/rollback/rebuild)', 'verify_syntax', 'surgical_edit', 'diagnose_error', 'audit_code', 'adversarial_swarm', 'evolve_tool', 'list_skills', 'load_skill', 'absorb_skill', 'harvest_session_skill', 'search_skills', 'remote_discover', 'remote_connect', 'deep_audit', 'disk_status', 'transcribe_audio', 'project_init', 'project_state', 'project_checkpoint', 'project_learn', 'project_resume', 'harvest_to_skill', 'skill_factory', 'skill_registry', 'compose_skill', 'evolve_skill', 'interaction', 'generate_image', 'build_video', 'generate_document', 'agent', 'yt_transcript(url|id — full transcript + title/channel/views)'] };
   }
   if (act.tool === 'collective') {
     const action = String(act.action || 'status').toLowerCase();
