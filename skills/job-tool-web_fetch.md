@@ -28,7 +28,7 @@ Created automatically when Nova Powers handled this job.
     "repaired": false,
     "stale": false,
     "broken": [],
-    "inspected": 94,
+    "inspected": 95,
     "note": "Awareness only. Repair, rollback, and rebuild still require approval."
   },
   "evolve": {
@@ -43,6 +43,6 @@ Created automatically when Nova Powers handled this job.
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "my2z53nx-awareness-tool"
+    "noteId": "my319wjn-awareness-tool"
   }
 }

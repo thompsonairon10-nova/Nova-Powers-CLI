@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my2zaehq-coding-job-learning"
+        "noteId": "my36c7a9-coding-job-learning"
       }
     ]
   },
@@ -63,7 +63,7 @@ Created automatically when Nova Powers handled this job.
     "repaired": false,
     "stale": false,
     "broken": [],
-    "inspected": 94,
+    "inspected": 95,
     "note": "Awareness only. Repair, rollback, and rebuild still require approval."
   },
   "evolve": {
