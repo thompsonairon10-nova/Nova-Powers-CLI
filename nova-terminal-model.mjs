@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 const filename = 'terminal-model-selection.json';
 
 export function validateTerminalModel(provider, model) {
-  if (!['openrouter', 'local', 'experiential'].includes(provider)) return null;
+  if (!['openrouter', 'local', 'experiential', 'nvidia'].includes(provider)) return null;
   const id = String(model || '').trim();
   if (id && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(id)) return null;
   if (provider === 'openrouter' && !id) return null;
@@ -71,6 +71,8 @@ export function planStepText(step, index = 0) {
 export function parseSharedModelCommand(line) {
   const input = String(line || '').trim();
   if (/^\/local$/i.test(input)) return validateTerminalModel('local', '');
+  const nv = input.match(/^\/(?:nvidia|nv)(?:\s+(.+))?$/i);
+  if (nv) return validateTerminalModel('nvidia', (nv[1] || '').trim());
   const match = input.match(/^\/(?:openrouter|or|cloud)\s+([^\s]+)$/i);
   if (!match) return null;
   const model = /^(auto|easy|recommended|default|free|pick)$/i.test(match[1]) ? 'openrouter/free' : match[1];

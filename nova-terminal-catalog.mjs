@@ -72,6 +72,8 @@ const SHORTCUTS = [
   ['models', 'Search and select a model'],
   ['pick', 'Select a model by number'],
   ['openrouter', 'Use OpenRouter and optionally select a model'],
+  ['nvidia', 'Use NVIDIA Integrate and optionally select a model'],
+  ['nv', 'Switch to an NVIDIA Integrate model'],
   ['model', 'Choose a model by id or number'],
   ['local', 'Use the Mac local model'],
   ['experiential', 'Use Experiential Labs models'],
@@ -208,4 +210,19 @@ export function terminalCommandCatalog() {
     byCommand.set(command, { command, description, kind });
   }
   return [...byCommand.values()].sort((a, b) => a.command.localeCompare(b.command));
+}
+
+/** Filter the slash catalog the same way the interactive picker does. */
+export function filterTerminalCommandCatalog(catalog, filter = '') {
+  const f = String(filter || '').trim().toLowerCase().replace(/^\//, '');
+  if (!f) return catalog;
+  const prefix = [];
+  const rest = [];
+  for (const item of catalog) {
+    const name = String(item.command || '').slice(1).toLowerCase();
+    const desc = String(item.description || '').toLowerCase();
+    if (name.startsWith(f)) prefix.push(item);
+    else if (name.includes(f) || desc.includes(f)) rest.push(item);
+  }
+  return prefix.length ? prefix : rest;
 }

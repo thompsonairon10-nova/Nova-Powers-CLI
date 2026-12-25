@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,6 +38,11 @@ const fake = {
 test('file, website, and coding jobs select the required engines without naming them', () => {
   const file = job.classifyJob('open file ./nova-job-awaken.mjs');
   assert.deepEqual(file.kinds.includes('file'), true);
+  const zipPath = join(HOME, 'drop folder', 'sample pack.zip');
+  mkdirSync(join(HOME, 'drop folder'), { recursive: true });
+  writeFileSync(zipPath, 'PK');
+  const zipped = job.extractFiles(zipPath);
+  assert.equal(zipped.includes(zipPath), true);
   for (const name of job.FILE_ENGINES) assert.equal(file.engines.includes(name), true);
 
   const site = job.classifyJob('go to https://example.com/docs');

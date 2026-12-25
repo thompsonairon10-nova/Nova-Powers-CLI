@@ -10,7 +10,7 @@ process.env.NOVA_LINK_HOME = STORE;
 process.env.NOVA_STORE = STORE;
 
 const cli = await import('../nova-powers.mjs');
-const { terminalCommandCatalog } = await import('../nova-terminal-catalog.mjs');
+const { terminalCommandCatalog, filterTerminalCommandCatalog } = await import('../nova-terminal-catalog.mjs');
 const { TOOL_CATALOG } = await import('../nova-tool-catalog.mjs');
 
 const SRC = readFileSync(new URL('../nova-powers.mjs', import.meta.url), 'utf8');
@@ -21,6 +21,17 @@ function explicitCmds() {
   for (const m of SRC.matchAll(/cmd === "([a-z0-9_-]+)"/g)) found.add(m[1]);
   return found;
 }
+
+test('slash picker filter matches command prefix first', () => {
+  const catalog = terminalCommandCatalog();
+  const adb = filterTerminalCommandCatalog(catalog, 'adb');
+  assert.ok(adb.some(item => item.command === '/adb'));
+  assert.ok(adb.every(item => item.command.slice(1).toLowerCase().startsWith('adb')));
+  const a = filterTerminalCommandCatalog(catalog, 'a');
+  assert.ok(a.length > adb.length);
+  assert.ok(a.every(item => item.command.slice(1).toLowerCase().startsWith('a')));
+  assert.ok(!a.some(item => item.command === '/151-strategies-bot-handoff'));
+});
 
 test('every catalogued slash command has a dispatch path', () => {
   const explicit = explicitCmds();

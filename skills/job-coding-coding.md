@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my36c7a9-coding-job-learning"
+        "noteId": "my3fj52k-coding-job-learning"
       }
     ]
   },
@@ -40,7 +40,7 @@ Created automatically when Nova Powers handled this job.
     "ok": true,
     "engine": "adversarial_swarm",
     "verdict": "APPROVED",
-    "plan": "Builder-1: Solution slice for \"PC task via Nova Powers link: FIX REQUEST from Sister (Harlem approved): the phone rebooted and adbd TCP listening on port 5555 is down. Please run, in the Nova Linux shell on the phone: (1) getprop service.adb.tcp.port — report value; (2) if it is not 5555, run: setprop service.adb.tcp.port 5555 (use su if needed); (3) restart adbd: stop adbd && start adbd (or: kill $(pidof adbd) then it auto-restarts with the new prop); (4) verify: netstat -tln | grep 5555 — it m"
+    "plan": "Builder-1: Solution slice for \"PC task via Nova Powers link: Read-only check, do not change any setting: report whether USB debugging (adb_enabled) and Wireless debugging (adb_wifi_enabled) are on, whether Nova holds WRITE_SECURE_SETTINGS, getprop service.adb.tcp.port, and whether anything is listening on 5555. Do not toggle debugging, pairing, Tailscale, or NovaLink.\"\n\nBuilder-2: Solution slice for \"PC task via Nova Powers link: Read-only check, do not change any setting: report whether USB deb"
   },
   "grandmaster": {
     "ok": true,
@@ -63,7 +63,7 @@ Created automatically when Nova Powers handled this job.
     "repaired": false,
     "stale": false,
     "broken": [],
-    "inspected": 95,
+    "inspected": 96,
     "note": "Awareness only. Repair, rollback, and rebuild still require approval."
   },
   "evolve": {

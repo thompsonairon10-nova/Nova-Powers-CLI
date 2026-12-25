@@ -26,9 +26,9 @@ Created automatically when Nova Powers handled this job.
     "engine": "self_heal",
     "awareness": true,
     "repaired": false,
-    "stale": true,
+    "stale": false,
     "broken": [],
-    "inspected": 95,
+    "inspected": 97,
     "note": "Awareness only. Repair, rollback, and rebuild still require approval."
   },
   "evolve": {
@@ -37,19 +37,12 @@ Created automatically when Nova Powers handled this job.
     "awareness": true,
     "evolved": false,
     "issues": [],
-    "tools": [
-      {
-        "name": "yt_transcript",
-        "calls": 0,
-        "passes": 0,
-        "disabled": false
-      }
-    ],
+    "tools": [],
     "note": "Awareness only. Creating or registering an evolved tool still requires approval."
   },
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "my372q8k-awareness-failure"
+    "noteId": "my3kj0k4-awareness-failure"
   }
 }

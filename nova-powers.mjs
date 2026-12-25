@@ -15,12 +15,16 @@ import {
   salvageActionJson as salvageParsedActionJson,
 } from './nova-action-parse.mjs';
 import { TOOL_CATALOG } from './nova-tool-catalog.mjs';
-import { terminalCommandCatalog } from './nova-terminal-catalog.mjs';
+import { terminalCommandCatalog, filterTerminalCommandCatalog } from './nova-terminal-catalog.mjs';
 import { readTerminalModelSelection, writeTerminalModelSelection, planStepText, isPlanStepPlaceholder } from './nova-terminal-model.mjs';
 import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nova-terminal-step.mjs';
 import {
-  classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, handleClipCommand,
+  classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, handleClipCommand, looksLikePath,
 } from './nova-terminal-clip.mjs';
+import {
+  NVIDIA_API_BASE, DEFAULT_NVIDIA_MODEL, fetchNvidiaModels, nvidiaChatPayload,
+  normalizeNvidiaModel, resolveNvidiaApiKey, nvidiaApiKeyFromEnvAndConfig, isNvidiaProvider,
+} from './nova-nvidia-provider.mjs';
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
 import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
 import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
@@ -601,6 +605,15 @@ if (!globalThis.__NOVA_THINK_SAFE_CONSOLE__) {
       if (redrawPrompt) {
         try { process.stdout.write('\r\x1b[2K'); } catch { }
       }
+      if (globalThis.__novaSlashPickerOpen) {
+        // Keep async logs from landing inside the slash menu. Repaint
+        // after the log so the one menu stays anchored under the prompt.
+        try { return orig(...args); }
+        finally {
+          try { globalThis.__novaSlashPickerRepaint?.(); } catch { }
+          if (paused) globalThis.__novaResumeThink?.(paused);
+        }
+      }
       try { return orig(...args); }
       finally {
         if (paused) globalThis.__novaResumeThink?.(paused);
@@ -701,12 +714,12 @@ function printNovaAnswer(reply) {
   // Computer terminal chat folds a long paragraph into a clip.
   // The mirror frame above keeps the full reply for the phone.
   const shown = clipAnswer(text, STORE);
-  const visible = shown.clipped ? shown.text : text;
+  const visible = shown.clipped ? clipCard(shown.clip, termCols()) : text;
   if (!isThemeFancy()) { console.log(`\nNova > ${visible}\n`); if (termState.autoSpeak) SisterTools.speak(text).catch(() => { }); return; }
   // Gold Powers label and message body.
   // "⬢ Nova" text kept so mirror parsers (phone/web) still find the turn.
   console.log(`\n${STY_NOVA}${B}⬢ Nova${R}`);
-  for (const line of visible.split('\n')) console.log(line ? `${STY_BODY}${line}${R}` : '');
+  for (const line of visible.split('\n')) console.log(line ? `${shown.clipped ? STY_NOVA : STY_BODY}${line}${R}` : '');
   if (termState.autoSpeak) SisterTools.speak(text).catch(() => { });
   console.log('');
 }
@@ -888,6 +901,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--openrouter' || a === '--or' || a === '--cloud') { session.localOnly = false; session.provider = 'openrouter'; }
+    else if (a === '--nvidia' || a === '--nv') { session.localOnly = false; session.provider = 'nvidia'; }
     else if (a === '--local') { session.localOnly = true; session.provider = 'local'; }
     else if (a === '--model' || a === '-m') {
       const t = takeArg(argv, i, a); i = t.next;
@@ -921,23 +935,47 @@ function parseArgs(argv) {
   return out;
 }
 
-export function providerStatus() {
+function resolvedProvider() {
   const local = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly;
-  const provider = local ? 'local' : 'openrouter';
+  if (local) return 'local';
+  const p = String(session.provider || cfg.Provider || 'openrouter').toLowerCase();
+  if (p === 'nvidia' || p === 'experiential') return p;
+  return 'openrouter';
+}
+
+export function providerStatus() {
+  const provider = resolvedProvider();
+  const local = provider === 'local';
   const model = local
     ? (session.localModel || session.model || process.env.NOVA_LOCAL_MODEL || cfg.LocalModel || 'qwen3.5:4b')
-    : (session.orModel || session.model || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL);
+    : provider === 'nvidia'
+      ? normalizeNvidiaModel(session.orModel || session.model || cfg.NvidiaModel)
+      : (session.orModel || session.model || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL);
   const base = local
     ? (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1')
-    : (session.apiBaseOverride || cfg.ApiBase || 'https://openrouter.ai/api/v1');
-  const hasApiKey = !!(session.apiKeyOverride || cfg.ApiKey);
-  return { provider, model, base, local, hasApiKey, keySource: session.apiKeyOverride ? 'runtime' : (cfg.ApiKey ? 'config' : 'none'), godMode: isGodMode() };
+    : provider === 'nvidia'
+      ? NVIDIA_API_BASE
+      : provider === 'experiential'
+        ? 'https://api.experientiallabs.ai/v1'
+        : (session.apiBaseOverride || cfg.ApiBase || 'https://openrouter.ai/api/v1');
+  const hasApiKey = local
+    ? true
+    : provider === 'nvidia'
+      ? !!nvidiaApiKeyFromEnvAndConfig(cfg, session)
+      : provider === 'experiential'
+        ? !!(process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
+        : !!(session.apiKeyOverride || cfg.ApiKey);
+  const keySource = session.apiKeyOverride ? 'runtime'
+    : provider === 'nvidia' && cfg.NvidiaApiKey ? 'config'
+      : provider === 'experiential' && cfg.ExperientialApiKey ? 'config'
+        : cfg.ApiKey ? 'config' : 'none';
+  return { provider, model, base, local, hasApiKey, keySource, godMode: isGodMode() };
 }
 
 function printProviderStatus(prefix = 'Provider') {
   const s = providerStatus();
-  const keyNote = s.provider === 'openrouter' ? `  ${D}|${R} apiKey=${s.hasApiKey ? `set (${s.keySource})` : 'missing'}` : '';
-  const levelNote = s.provider === 'openrouter' ? `  ${D}|${R} level=${session.level || 'low'}` : '';
+  const keyNote = !s.local ? `  ${D}|${R} apiKey=${s.hasApiKey ? `set (${s.keySource})` : 'missing'}` : '';
+  const levelNote = !s.local ? `  ${D}|${R} level=${session.level || 'low'}` : '';
   const godNote = s.godMode ? `  ${D}|${R} GOD_MODE=on` : '';
   const modeNote = `  ${D}|${R} approval=${approvalMode === 'auto' ? 'auto (full access)' : 'review'}`;
   console.log(`${CY}${prefix}:${R} ${s.provider}  ${D}|${R} model=${s.model}  ${D}|${R} base=${s.base}${keyNote}${levelNote}${godNote}${modeNote}`);
@@ -1196,6 +1234,54 @@ async function printOpenRouterModels(filter = '', opts = {}) {
   return models;
 }
 
+async function nvidiaVaultGet() {
+  try {
+    const hit = SisterMind.vaultRecall('nvidia_api_key');
+    return hit?.ok === false ? '' : (hit?.value || '');
+  } catch {
+    return '';
+  }
+}
+
+async function printNvidiaModels(filter = '', opts = {}) {
+  const key = await resolveNvidiaApiKey({ cfg, session, vaultGet: async () => nvidiaVaultGet() });
+  const models = await fetchNvidiaModels(key, { filter });
+  const s = providerStatus();
+  const selected = s.provider === 'nvidia' ? s.model : normalizeNvidiaModel(cfg.NvidiaModel);
+  const limit = models.length;
+  if (opts.rl) {
+    try {
+      const ordered = models.slice(0, limit);
+      session.lastModelList = ordered.map(m => m.id);
+      const picked = await interactiveModelPick(ordered.map(m => ({ ...m, context: 0, isFree: false })), opts.rl, selected);
+      if (picked) {
+        saveSessionSelection({ provider: 'nvidia', model: picked.id, persist: false });
+        printProviderStatus('Model set');
+        console.log(`${D}Tip: /save to keep this model. Store the key as vault nvidia_api_key (never paste it in chat).${R}\n`);
+        return models;
+      }
+      if (picked === null) {
+        console.log(`${D}Model picker closed — nothing changed.${R}\n`);
+        return models;
+      }
+    } catch (e) {
+      console.log(`${D}Interactive picker unavailable (${e.message}) — printed list below.${R}`);
+    }
+  }
+  console.log(`\n${CY}${B}NVIDIA Integrate models${R}${filter ? ` ${D}(filter: ${filter})${R}` : ''} ${D}- ${models.length} found${R}`);
+  let n = 0;
+  for (const m of models.slice(0, limit)) {
+    n += 1;
+    const mark = m.id === selected ? `${GR}*${R}` : ' ';
+    console.log(` ${mark} ${String(n).padStart(2, ' ')}. ${m.id}  ${D}${m.name}${R}`);
+  }
+  if (models.length > n) console.log(` ${D}… ${models.length - n} more. Narrow with /models <filter>${R}`);
+  session.lastModelList = models.slice(0, limit).map(m => m.id);
+  console.log(`\n${D}Use:${R} /pick <number>  ${D}or${R} /model <id>  ${D}(then /save to keep it)${R}`);
+  console.log(`${D}API key:${R} vault action=set name=nvidia_api_key  ${D}or${R} NVIDIA_API_KEY env  ${D}(never paste the key in chat)${R}\n`);
+  return models;
+}
+
 // Context ceiling (~1M tokens): the full conversation stays in memory/on
 // disk; only what is SENT is windowed — oldest turns drop first, aligned
 // to a user-turn boundary so tool-call/result pairs are never split.
@@ -1432,7 +1518,36 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
     return text.trim();
   }
 
-  const useExp = (session.provider || cfg.Provider) === 'experiential';
+  const cloud = resolvedProvider();
+  if (cloud === 'nvidia') {
+    const apiKey = await resolveNvidiaApiKey({
+      cfg, session, vaultGet: async (name) => {
+        const hit = SisterMind.vaultRecall(name);
+        return hit?.ok === false ? '' : (hit?.value || hit || '');
+      },
+    });
+    if (!apiKey) {
+      throw new Error('No NVIDIA API key configured. Revoke any exposed key, create a new one at build.nvidia.com, then store it with vault action=set name=nvidia_api_key (never paste the key in chat).');
+    }
+    const model = modelOverride || normalizeNvidiaModel(session.orModel || session.model || cfg.NvidiaModel);
+    const payload = nvidiaChatPayload({ model, messages, maxTokens, level: session.level || level, tools });
+    const res = await fetch(`${NVIDIA_API_BASE.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(payload),
+      signal: requestSignal(120000),
+    });
+    if (!res.ok) throw new Error(`NVIDIA request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
+    if (Array.isArray(tools) && tools.length) {
+      const full = await readChatCompletionFull(res, onToken);
+      return { text: String(full.text || '').trim(), toolCalls: full.toolCalls || [] };
+    }
+    const text = await readChatCompletion(res, onToken);
+    if (!text) throw new Error(`Model ${model} returned no message.`);
+    return text.trim();
+  }
+
+  const useExp = cloud === 'experiential';
   const apiKey = useExp
     ? (process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
     : (session.apiKeyOverride || process.env.OPENROUTER_API_KEY || process.env.NOVA_OPENROUTER_API_KEY || cfg.ApiKey);
@@ -1440,7 +1555,7 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
   const base = useExp
     ? 'https://api.experientiallabs.ai/v1'
     : (session.apiBaseOverride || process.env.OPENROUTER_API_BASE || cfg.ApiBase || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
-  const model = modelOverride || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL;
+  const model = modelOverride || (useExp ? (session.orModel || session.model) : null) || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL;
   const effort = ['low', 'medium', 'high'].includes(String(level || '').toLowerCase()) ? String(level).toLowerCase() : '';
   const payload = { model, messages, max_tokens: maxTokens, stream: true };
   if (effort) payload.reasoning = { effort };
@@ -1448,18 +1563,21 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
   // tool_calls the loop executes directly — no fence-parsing, no
   // narration-only stops. Callers passing `tools` get {text, toolCalls}.
   if (Array.isArray(tools) && tools.length) { payload.tools = tools; payload.tool_choice = 'auto'; }
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${apiKey}`,
+  };
+  if (!useExp) {
+    headers['HTTP-Referer'] = 'https://nova-powers.local';
+    headers['X-Title'] = 'Nova Powers CLI';
+  }
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://nova-powers.local',
-      'X-Title': 'Nova Powers CLI',
-    },
+    headers,
     body: JSON.stringify(payload),
     signal: requestSignal(120000),
   });
-  if (!res.ok) throw new Error(`OpenRouter request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
+  if (!res.ok) throw new Error(`${useExp ? 'Experiential' : 'OpenRouter'} request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
   if (Array.isArray(tools) && tools.length) {
     const full = await readChatCompletionFull(res, onToken);
     return { text: String(full.text || '').trim(), toolCalls: full.toolCalls || [] };
@@ -2799,7 +2917,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (!model) return { ok: false, error: 'set_model needs a model id.' };
     const provider = String(act.provider || '').toLowerCase();
     saveSessionSelection({
-      provider: provider === 'local' ? 'local' : provider === 'openrouter' ? 'openrouter' : undefined,
+      provider: ['local', 'openrouter', 'nvidia', 'experiential'].includes(provider) ? provider : undefined,
       model,
       persist: act.persist === true || act.save === true,
     });
@@ -4148,6 +4266,8 @@ function saveSessionSelection({ provider, model, persist = false, fromSharedSele
   const activeProvider = provider || providerStatus().provider;
   if (provider === 'local') { session.localOnly = true; session.provider = 'local'; }
   if (provider === 'openrouter') { session.localOnly = false; session.provider = 'openrouter'; }
+  if (provider === 'nvidia') { session.localOnly = false; session.provider = 'nvidia'; }
+  if (provider === 'experiential') { session.localOnly = false; session.provider = 'experiential'; }
   if (model !== undefined) {
     const m = String(model || '').trim();
     session.model = m;
@@ -4179,9 +4299,13 @@ function saveSessionSelection({ provider, model, persist = false, fromSharedSele
       next.UseLocalModel = true;
       next.Provider = 'local';
       if (session.localModel || session.model) next.LocalModel = session.localModel || session.model;
+    } else if (activeProvider === 'nvidia') {
+      next.UseLocalModel = false;
+      next.Provider = 'nvidia';
+      if (session.orModel || session.model) next.NvidiaModel = normalizeNvidiaModel(session.orModel || session.model);
     } else {
       next.UseLocalModel = false;
-      next.Provider = 'openrouter';
+      next.Provider = activeProvider === 'experiential' ? 'experiential' : 'openrouter';
       if (session.orModel || session.model) next.ModelOR = session.orModel || session.model;
     }
     // Never persist runtime-only secrets/base overrides.
@@ -4196,8 +4320,23 @@ async function handleProviderCommand(input, rl = null) {
   if (cmd === 'status' || cmd === 'show') { printProviderStatus('Provider'); return; }
   if (cmd === 'models' || cmd === 'list' || cmd === 'list-models') {
     const filter = parts.slice(2).join(' ').trim();
-    try { await printOpenRouterModels(filter, { rl }); }
+    try {
+      if (resolvedProvider() === 'nvidia') await printNvidiaModels(filter, { rl });
+      else await printOpenRouterModels(filter, { rl });
+    }
     catch (e) { console.log(`${RD}Could not list models: ${e.message}${R}`); }
+    return;
+  }
+  if (cmd === 'nvidia' || cmd === 'nv') {
+    const model = parts.slice(2).join(' ').trim();
+    if (!model || /^list$/i.test(model)) {
+      try { await printNvidiaModels(model === 'list' ? '' : model, { rl }); }
+      catch (e) { console.log(`${RD}Could not list NVIDIA models: ${e.message}${R}`); }
+      return;
+    }
+    saveSessionSelection({ provider: 'nvidia', model, persist: false });
+    printProviderStatus('Switched');
+    console.log(`${D}Tip: /save to keep this model. Store the key as vault nvidia_api_key (never paste it in chat).${R}`);
     return;
   }
   if (cmd === 'glimmer') {
@@ -4249,7 +4388,7 @@ async function handleProviderCommand(input, rl = null) {
       model = picked;
     }
     if (/^(glimmer|muse-glimmer-30b)$/i.test(model)) { await glimmerOn(); return; }
-    saveSessionSelection({ provider: 'openrouter', model, persist: false });
+    saveSessionSelection({ provider: resolvedProvider(), model, persist: false });
     printProviderStatus('Model set');
     console.log(`${D}Tip: /save to keep this model${R}`);
     return;
@@ -4271,7 +4410,7 @@ async function handleProviderCommand(input, rl = null) {
     printProviderStatus('Saved');
     return;
   }
-  console.log(`${YL}Usage:${R} provider status | provider models [filter] | provider pick <n> | provider openrouter [model] | provider local [model] | provider model <id|n> | provider level <low|medium|high> | provider save`);
+  console.log(`${YL}Usage:${R} provider status | provider models [filter] | provider pick <n> | provider openrouter [model] | provider nvidia [model|list] | provider local [model] | provider model <id|n> | provider level <low|medium|high> | provider save`);
 }
 
 // Slash-tool dispatch: every tool she has is also a typed /command.
@@ -4369,6 +4508,19 @@ async function runSlashTool(act, opts = {}) {
 
 export async function handleInput(input, rl = null, opts = {}) {
   syncTerminalModelSelection();
+  const droppedPath = looksLikePath(input);
+  // A dropped Mac path starts with /. Clone it into Powers before any other file work.
+  if (!String(input || '').startsWith('Terminal clip ')) {
+    const draft = classifyTerminalClip(input, { cwd: process.cwd() });
+    if (draft && draft.kind !== 'paragraph') {
+      const clip = saveTerminalClip(draft, STORE);
+      console.log(clipCard(clip, termCols()));
+      input = clipPrompt(clip, input);
+    } else if (droppedPath) {
+      console.log(`${YL}Could not read that copied path as a clip. Try dragging the file into the Powers terminal again.${R}`);
+      return;
+    }
+  }
   const lower = input.toLowerCase().trim();
 
   // "live" pulls up the Gemini-Live-style voice loop — deterministic, no LLM round-trip.
@@ -4380,7 +4532,7 @@ export async function handleInput(input, rl = null, opts = {}) {
   }
 
   // Slash commands for quick provider/model switching.
-  if (lower.startsWith('/')) {
+  if (!droppedPath && lower.startsWith('/')) {
     const raw = input.trim().slice(1).trim();
     const parts = raw.split(/\s+/).filter(Boolean);
     const cmd = (parts.shift() || '').toLowerCase();
@@ -4649,6 +4801,7 @@ export async function handleInput(input, rl = null, opts = {}) {
     if (cmd === 'model' || cmd === 'use') { await handleProviderCommand('provider model ' + rest); return; }
     if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') { await handleProviderCommand('provider openrouter ' + rest); return; }
     if (cmd === 'local') { await handleProviderCommand('provider local ' + rest); return; }
+    if (cmd === 'nvidia' || cmd === 'nv') { await handleProviderCommand('provider nvidia ' + rest, rl); return; }
 async function pickModelInteractive(items, rl, title = 'Select model') {
   if (!rl || !process.stdin.isTTY || !items.length) return null;
   return new Promise((resolve) => {
@@ -4767,8 +4920,9 @@ async function pickModelInteractive(items, rl, title = 'Select model') {
   /openrouter free         easiest option (recommended if unsure)
   /model <id|number>       set model by id or number
   /openrouter [model]      switch to OpenRouter
+  /nvidia [model|list]     switch to NVIDIA Integrate (vault nvidia_api_key)
   /local [model]           switch to local model
-  /level <low|medium|high> reasoning hint (OpenRouter)
+  /level <low|medium|high> reasoning hint (cloud models)
   /status                  show current provider/model
   /save                    save selection to config
   /busy [mode]             while Nova works: interrupt (default) | queue | steer
@@ -5287,25 +5441,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (args.help) {
     console.log(`Nova Powers CLI
 Usage:
-  nova-powers [--openrouter|--local] [--model <id>] [--level low|medium|high] [prompt...]
+  nova-powers [--openrouter|--nvidia|--local] [--model <id>] [--level low|medium|high] [prompt...]
 
 Options:
   --openrouter, --or, --cloud   Use OpenRouter (ApiBase/ApiKey/ModelOR from ~/.nova-cli/config.json)
+  --nvidia, --nv                Use NVIDIA Integrate (vault nvidia_api_key or NVIDIA_API_KEY)
   --local                       Use local /v1 chat-completions endpoint (LocalBase/LocalModel)
   --model, -m <id>              Override model for this run/session
   --level <low|medium|high>     Reasoning effort hint (OpenRouter)
   --api-base <url>              Override API base for this run (not saved)
   --api-key <key>               Override API key for this run (not saved; prefer OPENROUTER_API_KEY env var)
-  --models [filter]             List OpenRouter models and exit
+  --models [filter]             List models for the active provider and exit
   --status                      Print provider/model status and exit
   --ui                          Start local UI (disabled by default)
   --classic                     Plain terminal theme (no banner/logo colours)
   --help, -h                    Show this help
 
 In-chat commands:
-  /models [filter]          list OpenRouter models
+  /models [filter]          list models for the active provider
   /model <id>               set model (session)
   /openrouter [model]       use OpenRouter
+  /nvidia [model|list]      use NVIDIA Integrate
   /local [model]            use local model
   /level <low|medium|high>  reasoning hint
   /status                   show provider/model
@@ -5316,7 +5472,12 @@ In-chat commands:
   if (args.status) { printProviderStatus('Provider'); process.exit(0); }
   if (args.models !== undefined) {
     printProviderStatus('Provider');
-    try { await printOpenRouterModels(args.models === true ? '' : String(args.models)); process.exit(0); }
+    const modelFilter = args.models === true ? '' : String(args.models);
+    try {
+      if (resolvedProvider() === 'nvidia') await printNvidiaModels(modelFilter);
+      else await printOpenRouterModels(modelFilter);
+      process.exit(0);
+    }
     catch (e) { console.error(`Could not list models: ${e.message}`); process.exit(1); }
   }
   if (args.chat) {
@@ -5399,49 +5560,26 @@ In-chat commands:
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: normalPromptStr() });
   globalThis.__novaPromptRL = rl;
   let slashPickerOpen = false;
+  let slashPickerInjecting = false;
   globalThis.__novaSlashPickerOpen = false;
   if (process.stdin.isTTY && process.env.NOVA_POWERS_TERMINAL_ECHO !== 'off') {
-    const openSlashPicker = () => {
+    const openSlashPicker = (initialFilter = '') => {
       if (slashPickerOpen) return;
       slashPickerOpen = true;
       globalThis.__novaSlashPickerOpen = true;
       const all = terminalCommandCatalog();
-      let filter = '';
+      let filter = String(initialFilter || '');
       let idx = 0;
       const maxRows = 12;
-      // Cursor save/restore (DECSC/DECRC) anchors the popup below the
-      // prompt row. Line-counting repaints break whenever an async log
-      // line prints between frames (cursor shifts an extra row, the
-      // move-up lands short, and ghost headers accumulate — the
-      // stacked-headers bug). Restore jumps back to the saved row
-      // regardless of what printed in between.
+      // DECSC/DECRC + per-line EL clears (same repaint shape as the model
+      // picker) so async log lines cannot leave stacked "Slash commands" headers.
       let menuSaved = false;
-      const getMatches = () => {
-        const f = filter.toLowerCase();
-        return f ? all.filter(c => c.command.toLowerCase().includes(f) || c.description.toLowerCase().includes(f)) : all;
-      };
-      const clearMenu = () => {
-        if (menuSaved) {
-          process.stdout.write('\x1b8\x1b[0J');
-        }
-      };
+      const getMatches = () => filterTerminalCommandCatalog(all, filter);
       const renderMenu = () => {
-        if (!menuSaved) {
-          // First frame: step below the prompt row and save there.
-          process.stdout.write('\r\n\x1b7');
-          menuSaved = true;
-        } else {
-          clearMenu();
-        }
         const matches = getMatches();
         if (idx >= matches.length) idx = Math.max(0, matches.length - 1);
         const start = Math.max(0, Math.min(idx - Math.floor(maxRows / 2), Math.max(0, matches.length - maxRows)));
         const slice = matches.slice(start, start + maxRows);
-        // Every line is fitted to the terminal width BEFORE writing:
-        // a wrapped line occupies two physical rows while the repaint
-        // math counts logical lines, which is exactly how ghost copies
-        // of previous frames survived (stacked headers). \r\n (not
-        // bare \n) keeps the cursor at column 0 in raw mode.
         const cols = terminalCols();
         const lines = [fitLine(`${CY}${B}Slash commands${R} ${D}(↑/↓ move · Enter select · Esc cancel)${R} /${filter}`, cols)];
         if (!slice.length) lines.push(`  ${D}(no matching commands)${R}`);
@@ -5450,53 +5588,94 @@ In-chat commands:
           const active = start + i === idx;
           lines.push(fitLine(active ? ` ${CY}${B}▸ ${item.command.padEnd(22)}${R} ${item.description}` : `   ${ICE}${item.command.padEnd(22)}${R} ${D}${item.description}${R}`, cols));
         }
-        process.stdout.write(lines.join('\r\n') + '\r\n');
+        // Keep the prompt row, draw one menu under it, and replace that
+        // same block on every later frame. Starting at the current cursor
+        // column (the old first-frame bug) left the previous copy visible.
+        let out = '';
+        if (!menuSaved) {
+          out += '\r\n\x1b7';
+          menuSaved = true;
+        } else {
+          out += '\x1b8\x1b[0J';
+        }
+        out += lines.map(l => '\x1b[2K' + l).join('\r\n') + '\r\n';
+        process.stdout.write(out);
       };
       rl.pause();
+      try { rl.write(null, { ctrl: true, name: 'u' }); } catch { }
+      try { rl.line = ''; rl.cursor = 0; } catch { }
+      try { process.stdout.write(`\r\x1b[2K${typeof rl.getPrompt === 'function' ? rl.getPrompt() : '> '}/${filter}`); } catch { }
       try { process.stdin.setRawMode?.(true); } catch { }
       process.stdin.resume();
+      globalThis.__novaSlashPickerRepaint = renderMenu;
+      globalThis.__novaSlashPickerClose = () => cleanup('');
       renderMenu();
       const onData = (buf) => {
         if (!slashPickerOpen) return;
         const s = buf.toString('utf8');
         if (s === '\x1b' || s === '\x03') {
           cleanup('');
-        } else if (s === '\r' || s === '\n') {
-          const matches = getMatches();
-          const chosen = matches[idx]?.command || (filter ? `/${filter}` : '');
-          cleanup(chosen);
-        } else if (s === '\x1b[A' || s === '\x1bOA') {
+          return;
+        }
+        if (s.includes('\x1b[A') || s.includes('\x1bOA')) {
           const matches = getMatches();
           if (matches.length) idx = (idx - 1 + matches.length) % matches.length;
           renderMenu();
-        } else if (s === '\x1b[B' || s === '\x1bOB') {
+          return;
+        }
+        if (s.includes('\x1b[B') || s.includes('\x1bOB')) {
           const matches = getMatches();
           if (matches.length) idx = (idx + 1) % matches.length;
           renderMenu();
-        } else if (s === '\x7f' || s === '\b') {
-          if (filter.length > 0) { filter = filter.slice(0, -1); idx = 0; renderMenu(); }
-          else cleanup('');
-        } else if (s.length === 1 && s >= ' ') {
-          filter += s;
-          idx = 0;
-          renderMenu();
+          return;
+        }
+        for (const ch of s) {
+          if (ch === '\r' || ch === '\n') {
+            const matches = getMatches();
+            const chosen = matches[idx]?.command || (filter ? `/${filter}` : '');
+            cleanup(chosen);
+            return;
+          }
+          if (ch === '\x7f' || ch === '\b') {
+            if (filter.length > 0) {
+              filter = filter.slice(0, -1); idx = 0;
+              try { process.stdout.write(`\x1b8\x1b[1A\r\x1b[2K${typeof rl.getPrompt === 'function' ? rl.getPrompt() : '> '}/${filter}`); } catch { }
+              renderMenu();
+            }
+            else { cleanup(''); return; }
+            continue;
+          }
+          if (ch >= ' ' && ch <= '~') {
+            filter += ch;
+            idx = 0;
+            try { process.stdout.write(`\x1b8\x1b[1A\r\x1b[2K${typeof rl.getPrompt === 'function' ? rl.getPrompt() : '> '}/${filter}`); } catch { }
+            renderMenu();
+          }
         }
       };
       const cleanup = (chosen) => {
         process.stdin.removeListener('data', onData);
         if (menuSaved) {
-          // Restore to just below the prompt row, step up onto the
-          // prompt row itself, and clear everything the menu drew.
-          process.stdout.write('\x1b8\x1b[1A\x1b[0J');
+          process.stdout.write('\x1b8\x1b[1A\r\x1b[0J');
           menuSaved = false;
         }
         try { process.stdin.setRawMode?.(false); } catch { }
         slashPickerOpen = false;
         globalThis.__novaSlashPickerOpen = false;
+        delete globalThis.__novaSlashPickerRepaint;
+        delete globalThis.__novaSlashPickerClose;
+        try { rl.line = ''; rl.cursor = 0; } catch { }
         rl.resume();
-        rl.write(null, { ctrl: true, name: 'u' });
+        try { rl.write(null, { ctrl: true, name: 'u' }); } catch { }
+        try { rl.line = ''; rl.cursor = 0; } catch { }
         if (chosen) {
-          rl.write(chosen + '\n');
+          // Run the chosen command directly. Writing it back into readline
+          // leaked the typed filter ("agent") as its own line and turned
+          // "/agent" into a fake file path.
+          slashPickerInjecting = true;
+          Promise.resolve()
+            .then(() => acceptTerminalLine(chosen))
+            .finally(() => { setTimeout(() => { slashPickerInjecting = false; }, 160); });
         } else {
           rl.prompt(true);
         }
@@ -5504,13 +5683,23 @@ In-chat commands:
       process.stdin.on('data', onData);
     };
     process.stdin.on('keypress', (str, key) => {
-      if (!slashPickerOpen && key?.name === 'escape' && (activeJob || termState.busy)) {
+      if (slashPickerOpen || slashPickerInjecting) return;
+      if (key?.name === 'escape' && (activeJob || termState.busy)) {
         abortActiveRun('Stopped by the user (Esc).');
         console.log(`\n${YL}Stopping this turn now…${R}`);
         return;
       }
-      if (!slashPickerOpen && str === '/' && rl.line === '/') {
-        openSlashPicker();
+      {
+        const line = String(rl.line || '');
+        // Wait a tick so a pasted "/agent" line can finish before the menu
+        // steals stdin. A lone "/" still opens the picker immediately after.
+        if (str === '/' && line.startsWith('/')) {
+          setImmediate(() => {
+            if (slashPickerOpen || slashPickerInjecting) return;
+            const now = String(rl.line || '');
+            if (/^\/[a-z0-9_-]*$/i.test(now)) openSlashPicker(now.slice(1));
+          });
+        }
       }
     });
     process.stdin.on('data', (buf) => {
@@ -5615,7 +5804,7 @@ In-chat commands:
     const draft = classifyTerminalClip(input, { cwd: process.cwd() });
     if (draft) {
       const clip = saveTerminalClip(draft, STORE);
-      console.log(clipCard(clip));
+      console.log(clipCard(clip, termCols()));
       shownInput = draft.kind === 'paragraph' ? `folded paragraph ${clip.id}` : `clip ${clip.kind} ${clip.id}`;
       input = clipPrompt(clip, input);
     }
@@ -5677,6 +5866,10 @@ In-chat commands:
   };
   rl.on('line', (line) => {
     // Join a pasted multi-line paragraph so the whole long paragraph folds as one clip.
+    // While the slash menu is open it owns Enter. A leaked readline line
+    // such as "agent" must not close the menu or start a chat turn.
+    if (slashPickerOpen) return;
+    if (slashPickerInjecting && !String(line || '').trim().startsWith('/')) return;
     if (!process.stdin.isTTY) {
       acceptTerminalLine(line);
       return;

@@ -21,7 +21,7 @@ const STORE = process.env.NOVA_LINK_HOME || join(homedir(), '.nova-cli');
 const SEEN = new Map();
 const DEDUPE_MS = 10 * 60 * 1000;
 const SECRET = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|sk-or-v1-[0-9a-f]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|\b(?:api[_-]?key|access[_-]?token|password|client[_-]?secret)\s*[:=]\s*\S+/i;
-const FILE_EXT = /\.(?:m?js|cjs|ts|tsx|jsx|json|md|txt|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|zsh|yml|yaml|toml|xml|html|css|scss|sql|apk|bin|wasm|so|dylib|exe)$/i;
+const FILE_EXT = /\.(?:m?js|cjs|ts|tsx|jsx|json|md|txt|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|zsh|yml|yaml|toml|xml|html|css|scss|sql|apk|bin|wasm|so|dylib|exe|zip)$/i;
 
 export const FILE_ENGINES = Object.freeze(['clone', 'reverse', 'cli_anything', 'mika', 'learning', 'skill']);
 export const SITE_ENGINES = FILE_ENGINES;
@@ -42,10 +42,12 @@ export function extractFiles(objective = '') {
   const text = String(objective || '');
   const found = [];
   const push = (value) => {
-    const path = resolvePath(value);
-    if (path && FILE_EXT.test(path) && !found.includes(path)) found.push(path);
+    const path = resolvePath(String(value || '').replace(/\\(.)/g, '$1'));
+    if (!path || found.includes(path)) return;
+    if (existsSync(path) || FILE_EXT.test(path)) found.push(path);
   };
-  for (const match of text.matchAll(/(?:^|[\s"'`(])((?:~\/|\/|\.\/)?[\w./-]+\.[A-Za-z0-9]{1,8})\b/g)) push(match[1]);
+  for (const match of text.matchAll(/(?:^|[\s"'`(])((?:~\/|\/|\.\/)?[\w./ -]+\.[A-Za-z0-9]{1,8})\b/g)) push(match[1]);
+  for (const match of text.matchAll(/(?:^|[\s"'`(])((?:~\/|\/)(?:\\.|[^\s"'`])+)/g)) push(match[1]);
   return found;
 }
 
@@ -98,8 +100,28 @@ async function wakeClone(classified) {
   for (const url of classified.urls) {
     results.push(await SisterEngines.cloning({ what: 'site', target: url, maxAssets: 40 }));
   }
-  for (const file of classified.files.filter(path => existsSync(path) && statSync(path).isFile())) {
-    results.push(await SisterEngines.cloning({ what: 'file', target: file }));
+  for (const file of classified.files.filter(path => existsSync(path))) {
+    if (file.includes(`${join('.nova-cli', 'clones')}`) || /\/clones\//.test(file)) {
+      results.push({ ok: true, engine: 'cloning', reused: true, path: file, output: `Already cloned in Powers: ${file}` });
+      continue;
+    }
+    const directory = statSync(file).isDirectory();
+    results.push(await SisterEngines.cloning({ what: directory ? 'dir' : 'file', target: file }));
+    if (!directory && /\.zip$/i.test(file)) {
+      const cloned = results.at(-1);
+      const dest = join(STORE, 'clones', `${basename(file).replace(/\.zip$/i, '')}-extracted`);
+      if (cloned?.ok) {
+        try {
+          mkdirSync(dest, { recursive: true });
+          const { execFileSync } = await import('node:child_process');
+          execFileSync('unzip', ['-q', '-o', file, '-d', dest], { timeout: 180000 });
+          cloned.extracted = dest;
+          cloned.output = `${cloned.output || ''}\nExtracted every folder and file to ${dest}`.trim();
+        } catch (error) {
+          cloned.extractError = String(error?.message || error);
+        }
+      }
+    }
   }
   if (!results.length) {
     return {
@@ -117,7 +139,7 @@ async function wakeLearning(classified, objective) {
     return SisterEngines.learning({ topic: classified.urls[0], urls: classified.urls, maxUrls: 3 });
   }
   const notes = [];
-  for (const file of classified.files.filter(path => existsSync(path) && statSync(path).isFile()).slice(0, 4)) {
+  for (const file of classified.files.filter(path => existsSync(path) && statSync(path).isFile() && statSync(path).size <= 2_000_000 && !/\.(?:zip|apk|bin|png|jpe?g|gif|webp|dylib|so|exe|wasm)$/i.test(path)).slice(0, 4)) {
     const body = readFileSync(file, 'utf8').slice(0, 20_000);
     if (SECRET.test(body)) continue;
     const saved = SisterMind.note(`${basename(file)} — file learning`, `Path: ${file}\n\n${body}`, {

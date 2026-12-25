@@ -48,6 +48,8 @@ test('explicit phone tab model switches resolve to the shared selection', () => 
   assert.deepEqual(parseSharedModelCommand('/openrouter z-ai/glm-5.3-flash'), { provider: 'openrouter', model: 'z-ai/glm-5.3-flash' });
   assert.deepEqual(parseSharedModelCommand('/local'), { provider: 'local', model: '' });
   assert.deepEqual(parseSharedModelCommand('/or free'), { provider: 'openrouter', model: 'openrouter/free' });
+  assert.deepEqual(parseSharedModelCommand('/nvidia moonshotai/kimi-k3.1-pro'), { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' });
+  assert.deepEqual(parseSharedModelCommand('/nv'), { provider: 'nvidia', model: '' });
   for (const line of ['/models', '/openrouter', 'hello', '/openrouter bad;command']) assert.equal(parseSharedModelCommand(line), null);
 });
 
