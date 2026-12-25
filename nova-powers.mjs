@@ -46,6 +46,7 @@ import { SisterTools, defaultShell, isGodMode } from './nova-tools.mjs';
 import { slaySamsungPhoneProblems } from './nova-level5.mjs';
 import { SisterForge } from './nova-forge.mjs';
 import { evolvedStats, adversarialSwarm, evolveTool, callEvolvedTool, startOmegaDaemon } from './nova-omega.mjs';
+import { ytExtract, ytExtractMany } from './nova-yt-extract.mjs';
 import { SisterPhoneDebug } from './nova-phone-debug.mjs';
 import { SisterComputer } from './nova-computer.mjs';
 import { macDesktop } from './nova-macos-desktop.mjs';
@@ -2944,6 +2945,21 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return { ok: true, id: j.id, status: j.status, task: j.task, startedAt: j.startedAt, result: j.result, error: j.error };
   }
   if (act.tool === 'adversarial_swarm') return await adversarialSwarm(act.task, requestLLM);
+  if (act.tool === 'yt_extract') {
+    try {
+      const r = await ytExtract({ url: act.url, videoId: act.videoId || act.id });
+      return r;
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) };
+    }
+  }
+  if (act.tool === 'yt_extract_many') {
+    try {
+      return await ytExtractMany({ videoIds: act.videoIds || act.ids || [] });
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) };
+    }
+  }
   if (act.tool === 'evolve_tool') {
     if (act.approved !== true && act.confirm !== true) return upgradeHold('evolve_tool', { name: act.name || '', description: act.description || '', note: 'Evolving adds a new callable tool to her runtime.' });
     if (typeof act.testSource !== 'string' || !/['"]\.\/candidate\.mjs['"]/.test(act.testSource)) return { ok: false, error: 'Supply a functional test importing ./candidate.mjs before registration.' };
