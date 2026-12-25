@@ -32,6 +32,12 @@ Browser evaluate dies on YouTube pages; the old fallback was a throwaway /tmp/yt
 - Quote URLs in zsh — bare `?` triggers 'no matches found'.
 - Missing ytInitial blobs → exits 1 with ok:false JSON (consent page or fetch fail).
 
+## Transcripts (added 2026-12-25, verified)
+- `python3 tools/yt_extract.py <url> --transcript` (or `--json` → `transcript` + `transcript_segments` fields).
+- Engine: `youtube-transcript-api` (pip-installed 2026-12-25) — it handles YouTube's bot-gating internally.
+- Do NOT hand-roll timedtext fetches or innertube `get_transcript` protobuf params: direct timedtext returns HTTP 200 but 0 bytes; hand-built params and even the page's own INNERTUBE_CONTEXT get 400 FAILED_PRECONDITION unauthenticated. Real params live in ytInitialData but the endpoint is gated for curl clients.
+- Verified: aircAruvnKk (3Blue1Brown, 3355 segments) + dQw4w9WgXcQ (Rick Astley, lyric transcript). Commit d8f4642.
+
 ## Verified 2026-12-25
 - dQw4w9WgXcQ text mode: full description + views 1,849,742,661
 - 8jPQjjsBbIc JSON mode: 7 chapters with timestamps
