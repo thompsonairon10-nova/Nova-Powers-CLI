@@ -50,6 +50,6 @@ Created automatically when Nova Powers handled this job.
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "my365zc8-awareness-failure"
+    "noteId": "my372q8k-awareness-failure"
   }
 }
