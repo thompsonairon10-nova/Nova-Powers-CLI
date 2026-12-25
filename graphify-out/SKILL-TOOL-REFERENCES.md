@@ -82,5 +82,6 @@ Explicit code-formatted or function-call mentions in skill documents, matched to
 - [skills/system-atlas.md](../skills/system-atlas.md) — `search_files`, `write_file`
 - [skills/systematic-debugging.md](../skills/systematic-debugging.md) — `read_file`, `search_files`
 - [skills/testing.md](../skills/testing.md) — `capabilities`, `git`, `memory`
+- [skills/watch.md](../skills/watch.md) — `engine`
 - [skills/watchers.md](../skills/watchers.md) — `read_file`
 - [skills/wiki-lint.md](../skills/wiki-lint.md) — `git`
