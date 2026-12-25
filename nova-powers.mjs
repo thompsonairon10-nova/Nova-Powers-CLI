@@ -3,7 +3,7 @@ import { reach } from './nova-reach.mjs';
 import { inventory, workSession, pauseGate, recipes, remoteEvidence } from './nova-work.mjs';
 import { previewSource } from './nova-sandbox.mjs';
 // First-class tool (owner pick 2026-12-25): YouTube transcript extractor. Canonical engine: tools/yt_extract.py; this wrapper is the single evolved-tool copy.
-import { yt_transcript } from '/Users/aironthompson/.nova-cli/evolved_tools/yt_transcript.mjs';
+import { yt_transcript } from './tools/yt_transcript.mjs';
 import { skillFactoryTool, factoryPromptBlock, factoryCanHandle, runSkillFactory } from './nova-skill-factory.mjs';
 import { interactionTool, interactionPromptBlock, interactionCanHandle } from './nova-interaction.mjs';
 import { siteAwakenPromptBlock } from './nova-site-awaken.mjs';
