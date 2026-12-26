@@ -3567,8 +3567,13 @@ export function approvalHold(kind, detail = {}) {
 export function isCompletionClaim(text) {
   return /\b(done|completed|complete|finished|fixed|deleted|removed|created|written|updated|installed|built|succeeded|successfully)\b/i.test(String(text || ''));
 }
-function professionalUnverified() {
-  return 'That work ran, but it has not been verified yet, so I am not marking it finished. No completion is being claimed. Please send the request again and I will verify it directly before reporting completion.';
+function pendingChecks(checks) {
+  return Array.from(checks, ([key, step]) => key.split('|')[0] + ' at step ' + step).join(', ');
+}
+
+function professionalUnverified(checks, lastChange) {
+  if (checks.size) return 'The result has not been verified yet. Unresolved checks: ' + pendingChecks(checks) + '. Each needs a passing rerun with the original tool, command and working directory.';
+  return 'The result has not been verified yet. No passing check was recorded after step ' + lastChange + '.';
 }
 
 export async function runConversation(input, opts = {}) {
@@ -4189,7 +4194,7 @@ async function runSisterRequestInner(input, opts = {}) {
         conversation.push({ role: 'assistant', content: reply });
         conversation.push({
           role: 'system', content: failedChecks.size > 0
-            ? 'A verification you ran FAILED and is still unresolved. Run that exact command again after the fix until it passes — a read, a listing, a syntax check or a different successful command does not clear it. Then report only what that verification showed. If you cannot fix it, name the concrete blocker professionally instead of claiming completion.'
+            ? 'Unresolved checks: ' + pendingChecks(failedChecks) + '. Use the ORIGINAL tool and working directory for each failed step. A verification you ran FAILED and is still unresolved. Run that exact command again after the fix until it passes — a read, a listing, a syntax check or a different successful command does not clear it. Then report only what that verification showed. If you cannot fix it, name the concrete blocker professionally instead of claiming completion.'
             : 'For edits or delegated changes, run verify on the relevant regression suite. Repeat any failed debug_run command exactly. File listings and syntax alone cannot close a repair. For other work verify the actual requested outcome. Then report only what that verification showed. If verification fails, take another route (workaround) and verify again; if a tool you ran proves a concrete blocker, report it professionally and end with the single best route you recommend and why.'
         });
         conversation.push({ role: 'user', content: input });
@@ -4197,8 +4202,8 @@ async function runSisterRequestInner(input, opts = {}) {
       }
       if (actionsRun === 0 && isHardRefusal(reply)) reply = professionalBlocker();
       else if (recoveryBlocker && isCompletionClaim(reply)) reply = `${recoveryBlocker} No completion is claimed.`;
-      else if (completionState({ actionsRun, lastMutatingAction, lastVerifiedAction, plan: sessionPlan }) === 'IMPLEMENTED' && isCompletionClaim(reply)) reply = professionalUnverified();
-      if (failedChecks.size > 0 && isCompletionClaim(reply)) reply = professionalUnverified();
+      else if (completionState({ actionsRun, lastMutatingAction, lastVerifiedAction, plan: sessionPlan }) === 'IMPLEMENTED' && isCompletionClaim(reply)) reply = professionalUnverified(failedChecks, lastMutatingAction);
+      else if (failedChecks.size > 0 && isCompletionClaim(reply)) reply = professionalUnverified(failedChecks, lastMutatingAction);
       if (autoCollective) {
         try {
           const led = autoCollective.ledger;
