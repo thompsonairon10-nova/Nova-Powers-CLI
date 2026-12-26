@@ -16,9 +16,23 @@ for (const provider of SLASH_PROVIDERS) {
 }
 
 const MENU_WORDS = new Set([
-  'providers', 'provider', 'models', 'model', 'mode', 'auto', 'review',
+  'commands', 'providers', 'provider', 'models', 'model', 'mode', 'auto', 'review',
   'skill', 'skills', 'save', 'status', 'help',
   ...PROVIDER_BY_TOKEN.keys(),
+]);
+
+export const SLASH_COMMANDS = Object.freeze([
+  { id: '/providers', label: '/providers   choose a provider' },
+  { id: '/models', label: '/models      choose a model' },
+  { id: '/openrouter', label: '/openrouter  use OpenRouter' },
+  { id: '/nvidia', label: '/nvidia      use NVIDIA' },
+  { id: '/omniroute', label: '/omniroute   use OmniRoute' },
+  { id: '/experiential', label: '/experiential  use Experiential Labs' },
+  { id: '/local', label: '/local       use the local Mac model' },
+  { id: '/mode', label: '/mode        choose auto or review' },
+  { id: '/skill', label: '/skill       choose a skill' },
+  { id: '/save', label: '/save        keep the current provider and model' },
+  { id: '/status', label: '/status      show the current provider and model' },
 ]);
 
 export function isFilesystemSlash(text) {
@@ -33,6 +47,7 @@ export function parseSlashMenu(text) {
   const raw = String(text || '').trim();
   if (!raw.startsWith('/') || raw.includes('\n')) return null;
   if (isFilesystemSlash(raw)) return null;
+  if (raw === '/') return { kind: 'commands' };
   const match = raw.match(/^\/([A-Za-z][A-Za-z0-9_-]*)(?:\s+([\s\S]+))?$/);
   if (!match) return null;
   const word = match[1].toLowerCase();
@@ -41,6 +56,7 @@ export function parseSlashMenu(text) {
   if (PROVIDER_BY_TOKEN.has(word)) {
     return { kind: 'provider', provider: PROVIDER_BY_TOKEN.get(word), rest };
   }
+  if (word === 'commands') return { kind: 'commands' };
   if (word === 'providers' || word === 'help') return { kind: 'providers', rest };
   if (word === 'provider') {
     const [id, ...tail] = rest.split(/\s+/).filter(Boolean);
@@ -77,6 +93,7 @@ export function parseSlashMenu(text) {
 export function slashMenuHelp() {
   return [
     'Powers slash menu',
+    '  /commands                          choose a slash command',
     '  /providers                         list providers',
     '  /openrouter [model]                use OpenRouter',
     '  /nvidia                            use NVIDIA (moonshotai/kimi-k3.1-pro)',

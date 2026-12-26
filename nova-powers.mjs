@@ -22,7 +22,7 @@ import {
   classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, looksLikePath,
 } from './nova-terminal-clip.mjs';
 import {
-  parseSlashMenu, slashMenuHelp, listProviderModels, SLASH_PROVIDERS,
+  parseSlashMenu, slashMenuHelp, listProviderModels, SLASH_PROVIDERS, SLASH_COMMANDS,
 } from './nova-slash-menu.mjs';
 import { runSlashClickChild } from './nova-slash-click.mjs';
 import {
@@ -1396,6 +1396,16 @@ async function pickSlashClick(items, { title, selectedId = '', rl = null } = {})
 async function runSlashMenu(parsed, rl = null) {
   if (parsed.kind === 'unknown') {
     console.log(`${YL}No slash command /${parsed.word}.${R}\n${slashMenuHelp()}`);
+    return { done: true };
+  }
+  if (parsed.kind === 'commands') {
+    const picked = await pickSlashClick(SLASH_COMMANDS, { title: 'Choose a command', selectedId: '/providers', rl });
+    if (picked?.id) {
+      const next = parseSlashMenu(picked.id);
+      if (next) return runSlashMenu(next, rl);
+    }
+    if (picked === null) return { done: true };
+    console.log(`\n${slashMenuHelp()}\n`);
     return { done: true };
   }
   if (parsed.kind === 'providers') {

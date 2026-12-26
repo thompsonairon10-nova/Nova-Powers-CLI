@@ -40,9 +40,13 @@ test('clickable slash rows have no numbers', () => {
   });
   assert.equal(lines.some(line => /^\s*\d+\./.test(line)), false);
   assert.match(lines[1], /nvidia  moonshotai\/kimi-k3.1-pro/);
+  assert.match(lines.at(-1), /Up\/Down choose/);
+  assert.match(lines.at(-1), /Enter confirm/);
 });
 
 test('slash menu parses providers, models, mode, and skill', () => {
+  assert.deepEqual(parseSlashMenu('/'), { kind: 'commands' });
+  assert.deepEqual(parseSlashMenu('/commands'), { kind: 'commands' });
   assert.deepEqual(parseSlashMenu('/providers'), { kind: 'providers', rest: '' });
   assert.deepEqual(parseSlashMenu('/nvidia'), { kind: 'provider', provider: 'nvidia', rest: '' });
   assert.deepEqual(parseSlashMenu('/openrouter z-ai/glm-5.3-flash'), { kind: 'provider', provider: 'openrouter', rest: 'z-ai/glm-5.3-flash' });

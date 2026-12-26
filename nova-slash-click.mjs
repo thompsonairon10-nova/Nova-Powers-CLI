@@ -12,7 +12,7 @@ export function slashClickLines({ title, items, selected = 0, offset = 0, page =
     const mark = idx === selected ? '› ' : '  ';
     lines.push(fitLine(`${mark}${label}`, width));
   });
-  lines.push(fitLine('Click a row to choose  ·  arrows move  ·  Esc cancel', width));
+  lines.push(fitLine('Up/Down choose  ·  Enter confirm  ·  click a row  ·  Esc cancel', width));
   return lines;
 }
 
@@ -88,8 +88,8 @@ export async function runSlashClickChild(itemsFile, resultFile, { readFileSync, 
       }
     }
     const rest = text.replace(/\x1b\[<\d+;\d+;\d+[Mm]/g, '');
-    if (rest.includes('\x1b[A')) return move(-1);
-    if (rest.includes('\x1b[B')) return move(1);
+    if (rest.includes('\x1b[A') || rest.includes('\x1bOA')) return move(-1);
+    if (rest.includes('\x1b[B') || rest.includes('\x1bOB')) return move(1);
     if (rest.includes('\x1b[5~')) return move(-PAGE);
     if (rest.includes('\x1b[6~')) return move(PAGE);
     if (rest.includes('\r') || rest.includes('\n')) return finish(items[sel]);
