@@ -99,7 +99,7 @@ function npmCmd() {
 export const NovaSelfHeal = {
   async startup() {
     const findings=[];
-    for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;const check=syntax(file);if(!check.ok)findings.push({file:name,error:check.error});}
+    for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;const check=syntax(file);if(!check.ok)findings.push({file:name,error:check.error});await new Promise(resolve=>setImmediate(resolve));}
     if(findings.some(f=>f.error?.startsWith('Syntax checker unavailable:'))){journal({event:'startup-check-unavailable',findings});return {ok:false,unavailable:true,findings};}
     if(findings.length){journal({event:'startup-check-failed',findings});return {ok:false,findings};}
     for(const name of listSourceFiles()){const file=path.join(ROOT,name);if(!fs.existsSync(file))continue;if(latestSnapshotHash(name)!==hash(fs.readFileSync(file)))snapshot(file);}

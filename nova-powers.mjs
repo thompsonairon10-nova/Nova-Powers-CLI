@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { instantLocalReply } from './nova-instant-local.mjs';
 import { reach } from './nova-reach.mjs';
 import { inventory, workSession, pauseGate, recipes, remoteEvidence } from './nova-work.mjs';
 import { previewSource } from './nova-sandbox.mjs';
@@ -15,16 +16,20 @@ import {
   salvageActionJson as salvageParsedActionJson,
 } from './nova-action-parse.mjs';
 import { TOOL_CATALOG } from './nova-tool-catalog.mjs';
-import { terminalCommandCatalog, filterTerminalCommandCatalog } from './nova-terminal-catalog.mjs';
 import { readTerminalModelSelection, writeTerminalModelSelection, planStepText, isPlanStepPlaceholder } from './nova-terminal-model.mjs';
 import { terminalStepRecord, terminalStepResult, terminalChatFrame } from './nova-terminal-step.mjs';
 import {
-  classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, handleClipCommand, looksLikePath,
+  classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, looksLikePath,
 } from './nova-terminal-clip.mjs';
 import {
   NVIDIA_API_BASE, DEFAULT_NVIDIA_MODEL, fetchNvidiaModels, nvidiaChatPayload,
   normalizeNvidiaModel, resolveNvidiaApiKey, nvidiaApiKeyFromEnvAndConfig, isNvidiaProvider,
 } from './nova-nvidia-provider.mjs';
+import {
+  DEFAULT_OMNIROUTE_HOST, fetchOmniRouteModels, omnirouteChatPayload,
+  normalizeOmniRouteModel, resolveOmniRouteApiKey, omnirouteApiKeyFromEnvAndConfig,
+  resolveOmniRouteV1Base,
+} from './nova-omniroute-provider.mjs';
 import { GrandmasterEngine } from './nova-grandmaster.mjs';
 import { SisterPhoneWorkshop } from './nova-phone-workshop.mjs';
 import { SisterPhoneBridge } from './nova-phone-bridge.mjs';
@@ -326,7 +331,7 @@ const STY_GOLD = '\x1b[38;5;220m';     // Gold #ffd700. Mac Terminal paints this
 const STY_NOVA = STY_GOLD;             // Powers label
 const APPROVAL_MODE_FILE = join(STORE, 'approval-mode.json');
 let approvalMode = (() => { try { return JSON.parse(readFileSync(APPROVAL_MODE_FILE, 'utf8'))?.mode === 'review' ? 'review' : 'auto'; } catch { return 'auto'; } })(); // 'auto' (full access) | 'review' (request review)
-function setApprovalMode(mode) {
+export function setApprovalMode(mode) {
   approvalMode = mode === 'review' ? 'review' : 'auto';
   try { writeFileSync(APPROVAL_MODE_FILE, JSON.stringify({ mode: approvalMode, updatedAt: new Date().toISOString() })); } catch { }
   return approvalMode;
@@ -462,7 +467,7 @@ function bootInfoEntries() {
     '',
     '● ' + bootModelLine(),
     '',
-    'Welcome to Nova Powers! Type your message or /help for commands.',
+    'Welcome to Nova Powers! Type your message, or help for capabilities.',
     '✦ Tip: type to redirect this turn · Tab queues it for after',
   ];
 }
@@ -600,19 +605,9 @@ if (!globalThis.__NOVA_THINK_SAFE_CONSOLE__) {
     console[method] = (...args) => {
       const paused = globalThis.__novaPauseThink?.();
       const rl = globalThis.__novaPromptRL;
-      const redrawPrompt = !paused && rl && process.stdout.isTTY && !globalThis.__novaSlashPickerOpen
-        && typeof termState !== 'undefined' && !termState.busy;
+      const redrawPrompt = !paused && rl && process.stdout.isTTY && typeof termState !== 'undefined' && !termState.busy;
       if (redrawPrompt) {
         try { process.stdout.write('\r\x1b[2K'); } catch { }
-      }
-      if (globalThis.__novaSlashPickerOpen) {
-        // Keep async logs from landing inside the slash menu. Repaint
-        // after the log so the one menu stays anchored under the prompt.
-        try { return orig(...args); }
-        finally {
-          try { globalThis.__novaSlashPickerRepaint?.(); } catch { }
-          if (paused) globalThis.__novaResumeThink?.(paused);
-        }
       }
       try { return orig(...args); }
       finally {
@@ -685,6 +680,35 @@ export function completionState({ actionsRun = 0, lastMutatingAction = 0, lastVe
   if (lastMutatingAction > 0 && lastVerifiedAction >= lastMutatingAction) return remaining ? 'PARTIALLY_VERIFIED' : 'COMPLETE';
   if (lastMutatingAction > 0) return 'IMPLEMENTED';
   return 'IN_PROGRESS';
+}
+
+// Read-only shell checks are inspection, not mutations. A git status or
+// file listing must not force the "not verified yet" completion guard.
+export function isInspectionCommand(cmd) {
+  const text = String(cmd || '').trim();
+  if (!text) return false;
+  if (/(?:^|[\s;&|])(?:sudo\s+)?(?:rm|mv|cp|chmod|chown|mkdir|rmdir|touch|tee|dd|truncate|install)\b/i.test(text)) return false;
+  if (/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|remove|uninstall|update|ci)\b/i.test(text)) return false;
+  if (/\bgit\s+(?:add|commit|push|pull|checkout|switch|reset|rebase|merge|stash|clean|rm|mv|tag|cherry-pick)\b/i.test(text)) return false;
+  const withoutSafeRedirects = text.replace(/\d?>&\d/g, '').replace(/\d?>\/dev\/null\b/g, '');
+  if (/(?:^|[^>&])>(?!>)|>>/.test(withoutSafeRedirects)) return false;
+  const parts = text.split(/\s*(?:&&|\|\||;|\n|\|)\s*/).map(part => part.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  const inspect = /^(?:cd(?:\s+\S+)?|git\s+(?:status|log|diff|show|rev-parse|branch|remote|describe|ls-files|fetch)|ls\b|pwd\b|cat\b|head\b|tail\b|wc\b|stat\b|file\b|which\b|type\b|echo\b|printf\b|uname\b|whoami\b|date\b|node\s+--(?:check|version|test)|python3?\s+(?:--version|-m\s+py_compile)|rg\b|grep\b|find\b|adb\s+devices\b|ps\b|df\b|du\b|test\b|\[\s)/i;
+  return parts.every(part => inspect.test(part) && !/\bfind\b[\s\S]*-(?:delete|exec|ok)\b/i.test(part));
+}
+
+export function isCheckCommand(cmd) {
+  const text = String(cmd || '').trim();
+  if (!text || /[;&|\n`<>]/.test(text)) return false;
+  return [
+    /^node\s+--test\b/, /^node\s+--check\b/,
+    /^(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:test|check|lint|build)\b/,
+    /^(?:python3?\s+-m\s+)?(?:pytest|unittest)\b/,
+    /^(?:npx\s+)?(?:vitest|jest|tsc|playwright\s+test)\b/,
+    /^(?:cargo|go|swift|dotnet|mvn)\s+test\b/,
+    /^(?:\.\/)?gradlew?\s+(?:test|check|build|testDebugUnitTest)\b/,
+  ].some(pattern => pattern.test(text));
 }
 
 // Destructive-command detection on unquoted text only (quoted mentions
@@ -869,7 +893,7 @@ const session = {
 
 // Nova Powers busy-input state for the interactive terminal: while a
 // turn runs, a submitted line interrupts
-// it by default; /busy queue waits instead, /busy steer injects between
+// it by default; busy queue mode (not available — message interrupts by default) waits instead, steer mode (not available — message interrupts by default) injects between
 // steps. Only the REPL in main() drives this; MCP/UI paths never touch it.
 const terminalGate = pauseGate();
 const termState = {
@@ -902,6 +926,7 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--openrouter' || a === '--or' || a === '--cloud') { session.localOnly = false; session.provider = 'openrouter'; }
     else if (a === '--nvidia' || a === '--nv') { session.localOnly = false; session.provider = 'nvidia'; }
+    else if (a === '--omniroute' || a === '--oroute') { session.localOnly = false; session.provider = 'omniroute'; }
     else if (a === '--local') { session.localOnly = true; session.provider = 'local'; }
     else if (a === '--model' || a === '-m') {
       const t = takeArg(argv, i, a); i = t.next;
@@ -939,7 +964,7 @@ function resolvedProvider() {
   const local = session.localOnly === null ? (cfg.UseLocalModel === true) : session.localOnly;
   if (local) return 'local';
   const p = String(session.provider || cfg.Provider || 'openrouter').toLowerCase();
-  if (p === 'nvidia' || p === 'experiential') return p;
+  if (p === 'nvidia' || p === 'experiential' || p === 'omniroute') return p;
   return 'openrouter';
 }
 
@@ -950,23 +975,40 @@ export function providerStatus() {
     ? (session.localModel || session.model || process.env.NOVA_LOCAL_MODEL || cfg.LocalModel || 'qwen3.5:4b')
     : provider === 'nvidia'
       ? normalizeNvidiaModel(session.orModel || session.model || cfg.NvidiaModel)
-      : (session.orModel || session.model || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL);
+      : provider === 'omniroute'
+        ? normalizeOmniRouteModel(session.orModel || session.model || cfg.OmniRouteModel)
+        : (session.orModel || session.model || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL);
   const base = local
     ? (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1')
     : provider === 'nvidia'
       ? NVIDIA_API_BASE
       : provider === 'experiential'
         ? 'https://api.experientiallabs.ai/v1'
-        : (session.apiBaseOverride || cfg.ApiBase || 'https://openrouter.ai/api/v1');
+        : provider === 'omniroute'
+          ? resolveOmniRouteV1Base(cfg, session)
+          : (session.apiBaseOverride || cfg.ApiBase || 'https://openrouter.ai/api/v1');
+  const nvidiaVaultKey = (() => {
+    if (provider !== 'nvidia') return '';
+    try {
+      const hit = SisterMind.vaultRecall('nvidia_api_key');
+      return hit?.ok === false ? '' : String(hit?.value || '').trim();
+    } catch { return ''; }
+  })();
   const hasApiKey = local
     ? true
     : provider === 'nvidia'
-      ? !!nvidiaApiKeyFromEnvAndConfig(cfg, session)
+      ? !!(nvidiaApiKeyFromEnvAndConfig(cfg, session) || nvidiaVaultKey)
+      : provider === 'omniroute'
+        ? !!omnirouteApiKeyFromEnvAndConfig(cfg, session)
       : provider === 'experiential'
         ? !!(process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
         : !!(session.apiKeyOverride || cfg.ApiKey);
-  const keySource = session.apiKeyOverride ? 'runtime'
-    : provider === 'nvidia' && cfg.NvidiaApiKey ? 'config'
+  const keySource = provider === 'nvidia'
+    ? (process.env.NVIDIA_API_KEY || process.env.NOVA_NVIDIA_API_KEY ? 'env'
+      : cfg.NvidiaApiKey ? 'config'
+        : nvidiaVaultKey ? 'vault' : 'none')
+    : session.apiKeyOverride ? 'runtime'
+      : provider === 'omniroute' && cfg.OmniRouteApiKey ? 'config'
       : provider === 'experiential' && cfg.ExperientialApiKey ? 'config'
         : cfg.ApiKey ? 'config' : 'none';
   return { provider, model, base, local, hasApiKey, keySource, godMode: isGodMode() };
@@ -1181,11 +1223,11 @@ async function printOpenRouterModels(filter = '', opts = {}) {
         if (/^(glimmer|muse-glimmer-30b)$/i.test(picked.id)) await glimmerOn();
         else saveSessionSelection({ provider: 'openrouter', model: picked.id, persist: false });
         printProviderStatus('Model set');
-        console.log(`${D}Tip: /save to keep this model${R}\n`);
+        console.log(`${D}Tip: provider save to keep this model${R}\n`);
         return models;
       }
       if (picked === null) {
-        console.log(`${D}Model picker closed — nothing changed. Use /pick <number> or /models again.${R}\n`);
+        console.log(`${D}Model picker closed — nothing changed. Use provider pick <number> or provider models again.${R}\n`);
         return models;
       }
     } catch (e) {
@@ -1214,7 +1256,7 @@ async function printOpenRouterModels(filter = '', opts = {}) {
         printLine(m);
         console.log(`      ${D}${p.label} - ${p.reason}${R}`);
       }
-      console.log(`${D}No idea? type /pick 1  (or /openrouter free) then /save${R}`);
+      console.log(`${D}No idea? type provider pick 1  (or provider openrouter free) then provider save${R}`);
     }
     const rest = models.filter(m => !pickIds.has(m.id)).slice(0, Math.max(0, limit - n));
     if (rest.length) console.log(`${D}More models:${R}`);
@@ -1228,9 +1270,9 @@ async function printOpenRouterModels(filter = '', opts = {}) {
 
   const shownCount = Math.min(models.length, limit);
   if (models.length > shownCount) {
-    console.log(` ${D}... ${models.length - shownCount} more not shown. Use a filter: /models free, /models coder, /models gemini, /models claude${R}`);
+    console.log(` ${D}... ${models.length - shownCount} more not shown. Use a filter: provider models free, provider models coder, etc.${R}`);
   }
-  console.log(`\n${D}Use:${R} /pick <number>  ${D}or${R} /model <id>  ${D}(then /save to keep it)${R}\n`);
+  console.log(`\n${D}Use:${R} provider pick <number>  ${D}or${R} provider model <id>  ${D}(then provider save to keep it)${R}\n`);
   return models;
 }
 
@@ -1243,42 +1285,51 @@ async function nvidiaVaultGet() {
   }
 }
 
-async function printNvidiaModels(filter = '', opts = {}) {
-  const key = await resolveNvidiaApiKey({ cfg, session, vaultGet: async () => nvidiaVaultGet() });
-  const models = await fetchNvidiaModels(key, { filter });
+async function printNvidiaModels(filter = '') {
+  const models = await fetchNvidiaModels('', { filter });
   const s = providerStatus();
-  const selected = s.provider === 'nvidia' ? s.model : normalizeNvidiaModel(cfg.NvidiaModel);
-  const limit = models.length;
-  if (opts.rl) {
-    try {
-      const ordered = models.slice(0, limit);
-      session.lastModelList = ordered.map(m => m.id);
-      const picked = await interactiveModelPick(ordered.map(m => ({ ...m, context: 0, isFree: false })), opts.rl, selected);
-      if (picked) {
-        saveSessionSelection({ provider: 'nvidia', model: picked.id, persist: false });
-        printProviderStatus('Model set');
-        console.log(`${D}Tip: /save to keep this model. Store the key as vault nvidia_api_key (never paste it in chat).${R}\n`);
-        return models;
-      }
-      if (picked === null) {
-        console.log(`${D}Model picker closed — nothing changed.${R}\n`);
-        return models;
-      }
-    } catch (e) {
-      console.log(`${D}Interactive picker unavailable (${e.message}) — printed list below.${R}`);
-    }
-  }
-  console.log(`\n${CY}${B}NVIDIA Integrate models${R}${filter ? ` ${D}(filter: ${filter})${R}` : ''} ${D}- ${models.length} found${R}`);
-  let n = 0;
-  for (const m of models.slice(0, limit)) {
-    n += 1;
+  const selected = s.provider === 'nvidia' ? s.model : DEFAULT_NVIDIA_MODEL;
+  console.log(`\n${CY}${B}NVIDIA Integrate model${R} ${D}- ${models.length} available${R}`);
+  for (const [i, m] of models.entries()) {
     const mark = m.id === selected ? `${GR}*${R}` : ' ';
-    console.log(` ${mark} ${String(n).padStart(2, ' ')}. ${m.id}  ${D}${m.name}${R}`);
+    console.log(` ${mark} ${String(i + 1).padStart(2, ' ')}. ${m.id}  ${D}${m.name}${R}`);
   }
-  if (models.length > n) console.log(` ${D}… ${models.length - n} more. Narrow with /models <filter>${R}`);
-  session.lastModelList = models.slice(0, limit).map(m => m.id);
-  console.log(`\n${D}Use:${R} /pick <number>  ${D}or${R} /model <id>  ${D}(then /save to keep it)${R}`);
+  if (!models.length) console.log(`${D}No NVIDIA model matches that filter. The only NVIDIA model is ${DEFAULT_NVIDIA_MODEL}.${R}`);
+  session.lastModelList = models.map(m => m.id);
+  console.log(`\n${D}Use:${R} provider nvidia  ${D}(then provider save to keep it)${R}`);
   console.log(`${D}API key:${R} vault action=set name=nvidia_api_key  ${D}or${R} NVIDIA_API_KEY env  ${D}(never paste the key in chat)${R}\n`);
+  return models;
+}
+
+async function omnirouteVaultGet() {
+  try {
+    const hit = SisterMind.vaultRecall('omniroute_api_key');
+    return hit?.ok === false ? '' : (hit?.value || '');
+  } catch {
+    return '';
+  }
+}
+
+async function printOmniRouteModels(filter = '', { rl } = {}) {
+  const apiKey = await resolveOmniRouteApiKey({ cfg, session, vaultGet: omnirouteVaultGet });
+  const baseV1 = resolveOmniRouteV1Base(cfg, session);
+  const models = await fetchOmniRouteModels(apiKey, { baseV1, filter });
+  const s = providerStatus();
+  const selected = s.provider === 'omniroute' ? s.model : normalizeOmniRouteModel(cfg.OmniRouteModel);
+  console.log(`\n${CY}${B}OmniRoute models${R} ${D}@${baseV1.replace(/\/v1$/, '')}${R} ${D}- ${models.length} shown${R}`);
+  const n = models.length > 80 ? 80 : models.length;
+  for (let i = 0; i < n; i++) {
+    const m = models[i];
+    const mark = m.id === selected ? `${GR}*${R}` : ' ';
+    console.log(` ${mark} ${String(i + 1).padStart(2, ' ')}. ${m.id}  ${D}${m.name}${R}`);
+  }
+  if (models.length > n) console.log(` ${D}… ${models.length - n} more. Narrow with provider models <filter>${R}`);
+  if (!models.length) {
+    console.log(`${D}No models matched. Start OmniRoute (omniroute serve), configure upstream keys in OmniRoute, then retry.${R}`);
+  }
+  session.lastModelList = models.map(m => m.id);
+  console.log(`\n${D}Use:${R} provider pick <number>  ${D}or${R} provider model <id>  ${D}(then provider save to keep it)${R}`);
+  console.log(`${D}API key:${R} OMNIROUTE_API_KEY env  ${D}or${R} vault omniroute_api_key  ${D}(routes via ${DEFAULT_OMNIROUTE_HOST} by default)${R}\n`);
   return models;
 }
 
@@ -1461,7 +1512,7 @@ async function glimmerOn() {
   process.env.NOVA_LOCAL_MODEL_URL = GLIMMER_BASE;
   saveSessionSelection({ provider: 'local', model: GLIMMER_MODEL, persist: false });
   printProviderStatus('Switched to Glimmer');
-  console.log(`${D}Tip: /save to keep it · /glimmer off to return to the default local model${R}`);
+  console.log(`${D}Tip: provider save to keep it · provider glimmer off to return to the default local model${R}`);
 }
 
 function glimmerOff() {
@@ -1533,11 +1584,55 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
     const payload = nvidiaChatPayload({ model, messages, maxTokens, level: session.level || level, tools });
     const res = await fetch(`${NVIDIA_API_BASE.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: payload.stream ? 'text/event-stream' : 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
       body: JSON.stringify(payload),
       signal: requestSignal(120000),
     });
     if (!res.ok) throw new Error(`NVIDIA request failed (${res.status}): ${(await res.text()).slice(0, 500)}`);
+    if (Array.isArray(tools) && tools.length) {
+      const full = await readChatCompletionFull(res, onToken);
+      return { text: String(full.text || '').trim(), toolCalls: full.toolCalls || [] };
+    }
+    const text = await readChatCompletion(res, onToken);
+    if (!text) throw new Error(`Model ${model} returned no message.`);
+    return text.trim();
+  }
+
+  if (cloud === 'omniroute') {
+    const apiKey = await resolveOmniRouteApiKey({
+      cfg, session, vaultGet: async (name) => {
+        const hit = SisterMind.vaultRecall(name);
+        return hit?.ok === false ? '' : (hit?.value || hit || '');
+      },
+    });
+    if (!apiKey) {
+      throw new Error('No OmniRoute API key configured. Set OMNIROUTE_API_KEY, add OmniRouteApiKey to config, or vault omniroute_api_key (never paste the key in chat).');
+    }
+    const v1Base = resolveOmniRouteV1Base(cfg, session);
+    const model = normalizeOmniRouteModel(modelOverride || session.orModel || session.model || cfg.OmniRouteModel);
+    if (!model) {
+      throw new Error(`No OmniRoute model selected. Use provider models, then provider model <id>, or set OmniRouteModel in ${join(STORE, 'config.json')}.`);
+    }
+    const payload = omnirouteChatPayload({ model, messages, maxTokens, level: session.level || level, tools });
+    const res = await fetch(`${v1Base}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': 'https://nova-powers.local',
+        'X-Title': 'Nova Powers CLI',
+      },
+      body: JSON.stringify(payload),
+      signal: requestSignal(120000),
+    });
+    if (!res.ok) {
+      const extra = res.status === 502 || res.status === 503 ? ' Start OmniRoute with: omniroute serve' : '';
+      throw new Error(`OmniRoute request failed (${res.status}): ${(await res.text()).slice(0, 500)}.${extra}`);
+    }
     if (Array.isArray(tools) && tools.length) {
       const full = await readChatCompletionFull(res, onToken);
       return { text: String(full.text || '').trim(), toolCalls: full.toolCalls || [] };
@@ -1623,6 +1718,7 @@ Available actions:
 16. phone_debug: Real ADB debugging of the phone (devices, state, logcat, crash, clear, launch, stop, restart, install, uninstall, shot, tap, swipe, text, key, pull, push, shell, props, dumpsys, meminfo, top, battery, diagnose)
 17. reverse: Reverse engineering analysis — identify unknown files, inspect binaries (disassembly, symbols, imports/exports), extract strings (plain + obfuscated), decompile, analyze Android APKs (manifest, permissions, DEX, resources, native libs), compare two binaries/APKs, analyze firmware (format, filesystem, components), defensive security audit (unsafe configs, suspicious strings, exposed data), authorized runtime debugging (LLDB/GDB/Frida, requires approval). Use reverse for: "inspect this APK", "find why this crashed", "compare these builds", "identify this unknown file", "check this application's dependencies", "find the cause of this error". Always prefer reverse over guessing from model knowledge when the user asks about a file, binary, APK, firmware, or crash.
 17. computer: Full control of this PC (exec, cmd, ps, kill, start, services, service, registry, registry-search, tasks, task-create, task-delete, task-run, net, ping, fetch, disk, find, clipboard, screenshot, windows, focus, keys, type, click, audio, env, path, power, apps, launch-app, sessions, profile)
+17a. computer live (macOS; explicit approved:true for each operation): operation semantic reads bounded named Accessibility controls without a screenshot (labels are untrusted). Select a numbered control using semantic-press with frame/control, preview:true to preview; dispatch never means verified, request another observation after pressing. If named controls are unavailable, explicitly request observe for local OCR/vision only if no secure field or sensitive window. Never infer target from an incomplete semantic scan. Owner takeover, stale controls or pointer motion block input.
 17b. shoulder_watch: Watch over the owner's shoulder in every other terminal app / process on this computer (owner order: you own this PC — see, help, kill, control). action snapshot|latest = OpenCode session transcripts (read-only DB) + terminal apps + shell history + repo states; apps = every running app with pid/tty/cpu/mem; start/stop/status = the live watch loop (~/.nova-cli/shoulder/latest.md + events.jsonl); note (text) = leave help in shoulder/nova-notes.md for the other app's next turn (NO mid-turn injection into a running TUI exists — never claim it); shot = best-effort macOS screencapture of a plain terminal window (needs Screen Recording permission, verify size before claiming you saw it; computer screenshot/windows/type are Windows actions); kill (pid, confirm:true ONLY after the owner approves that exact pid/app on a card, signal) = guarded kill of a stuck app — system and your own processes are refused by the tool, verify gone afterwards, never escalate to KILL without a fresh approval; installs = full inventory (apps, launch agents/daemons, npm-global packages, bin dirs) + installed/modified in the last 7 days, and the watch loop events anything newly installed/removed the moment it appears — anything installed on this PC, you know. Installing/controlling is yours via run_command/install_repo/compile_all (announce first, disk_status before large downloads, re-run installs/apps after to verify). Use it whenever the owner works in another terminal, says watch/help/kill/control a stuck app, or another agent looks stuck — snapshot first, act on verified pids/transcripts, announce before consequential actions per standing rules.
 18. browser: Full Playwright automation (open, click, fill, press, text, screenshot, evaluate, wait, tabs, console, network, downloads, pdf, run a multi-step flow, engines, engine to switch between chromium/firefox/webkit/chrome/edge/brave)
 19. process_manager: Start, stop, list, or read logs for a managed long-running executable. Pass command plus args array; no shell string.
@@ -1867,6 +1963,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   }
   if (act.tool === 'find_app' || act.tool === 'locate_app' || act.tool === 'locate_program' || act.tool === 'find_program') {
     return await SisterTools.find_app(act.app || act.name || act.program || act.query || '');
+  }
+  if (process.platform === 'darwin' && act.tool === 'launch_app') {
+    const {launchGui} = await import('./nova-gui-app.mjs');
+    return launchGui(act,signal);
   }
   if (act.tool === 'launch_terminal_app' || act.tool === 'launch_app' || act.tool === 'open_terminal_app') {
     return await SisterTools.launch_terminal_app(act.app || act.command || act.cmd || act.name || '', act.args || act.arguments || []);
@@ -2260,7 +2360,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     const action = String(act.action || 'exec').toLowerCase();
     if (action === 'live') {
       const { liveDesktop } = await import('./nova-live-desktop.mjs');
-      const { image, ...observation } = await liveDesktop({ ...act, action: act.operation });
+      const { image, ...observation } = await liveDesktop({ ...act, action: act.operation }, undefined, signal);
       // Text-only MCP clients receive local Vision labels and coordinates.
       return observation;
     }
@@ -2917,7 +3017,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     if (!model) return { ok: false, error: 'set_model needs a model id.' };
     const provider = String(act.provider || '').toLowerCase();
     saveSessionSelection({
-      provider: ['local', 'openrouter', 'nvidia', 'experiential'].includes(provider) ? provider : undefined,
+      provider: ['local', 'openrouter', 'nvidia', 'experiential', 'omniroute'].includes(provider) ? provider : undefined,
       model,
       persist: act.persist === true || act.save === true,
     });
@@ -3506,6 +3606,23 @@ async function runSisterRequestInner(input, opts = {}) {
   try { if (conversation[0]?.role === 'system') conversation[0].content += preferenceBlock(); } catch { }
   onConversation(conversation);
   conversation.push({ role: 'user', content: input });
+  // Handle exact, context-independent read-only queries on this computer.
+  // Keep the current single-job queue, cancellation, conversation and real event stream.
+  if (workerDepth === 0 && !readOnlyRecovery && process.env.NOVA_DISABLE_INSTANT_LOCAL !== '1') {
+    throwIfAborted();
+    const instant = instantLocalReply(input);
+    if (instant) {
+      conversation.push({ role: 'assistant', content: instant.text });
+      if (recordHistory) try {
+        SisterMind.recordTurn('user', input);
+        SisterMind.recordTurn('assistant', instant.text);
+      } catch { }
+      try { await onStep({ type: 'phase', phase: 'local', text: 'Answered from this computer without a model request.' }); } catch { }
+      throwIfAborted();
+      opts.onToken?.(instant.text);
+      return instant.text;
+    }
+  }
   const workflow = superpowersPrompt(input);
   try { SisterMind.ensureSession?.('nova-powers'); } catch { }
   try {
@@ -3645,7 +3762,7 @@ async function runSisterRequestInner(input, opts = {}) {
   const maxRounds = Math.max(10, Number(process.env.NOVA_MAX_ROUNDS || 100) || 100);
   for (let round = 0; round < maxRounds; round++) {
     throwIfAborted();
-    // Steer mode (/busy steer): owner lines typed mid-run land here at the
+    // Steer mode (steer mode (not available — message interrupts by default)): owner lines typed mid-run land here at the
     // next round boundary, ahead of the next model call.
     if (Array.isArray(steerInbox) && steerInbox.length) {
       while (steerInbox.length) {
@@ -3935,8 +4052,13 @@ async function runSisterRequestInner(input, opts = {}) {
           if (failed) failedChecks.set(ck, actionNumber);
           else if (!neutralCheck) failedChecks.delete(ck);
           if (!failed && !neutralCheck && failedChecks.size === 0) lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
+        } else if ((act.tool === 'run_command' || act.tool === 'computer') && isCheckCommand(act.cmd || act.command || '')
+          && out?.ok === true && out?.timedOut !== true && out?.cancelled !== true && !(Number(out?.exitCode) > 0)) {
+          lastVerifiedAction = Math.max(lastVerifiedAction, actionNumber);
         } else if (!readOnlyTools.has(act.tool)
           && !(act.tool === 'git' && /\b(status|log|diff|show)\b/i.test((act.args || []).join(' ')))
+          && !(act.tool === 'computer' && ['ps', 'processes', 'status', 'screenshot', 'shot', 'windows', 'disk', 'volumes', 'profile', 'machine', 'sessions'].includes(String(act.action || '').toLowerCase()))
+          && !((act.tool === 'run_command' || act.tool === 'computer') && isInspectionCommand(act.cmd || act.command || ''))
           && !(act.tool === 'reach' && act.action === 'check')) {
           lastMutatingAction = Math.max(lastMutatingAction, actionNumber);
         }
@@ -3944,8 +4066,12 @@ async function runSisterRequestInner(input, opts = {}) {
       if (act.tool === 'reach' && act.action === 'check' && out?.verified === true && failedChecks.size === 0) lastVerifiedAction = actionNumber;
       const progress = work.observe(act, out, actionNumber);
       if (progress) {
-        if (!progress.proven) lastVerifiedAction = 0;
-        else if (['verify', 'debug_run', 'repro'].includes(act.tool) || (act.tool === 'reach' && act.action === 'check')) lastVerifiedAction = actionNumber;
+        // proven is the stricter repair receipt. A passing verify still
+        // counts even when that receipt is not earned yet; only a failed
+        // check or a later edit may clear it.
+        if (progress.proven && (['verify', 'debug_run', 'repro'].includes(act.tool) || (act.tool === 'reach' && act.action === 'check'))) {
+          lastVerifiedAction = actionNumber;
+        }
         await onStep({ type: 'work', ...progress });
       }
       // An unresolved failed check blocks verification credit no matter what
@@ -4268,8 +4394,13 @@ function saveSessionSelection({ provider, model, persist = false, fromSharedSele
   if (provider === 'openrouter') { session.localOnly = false; session.provider = 'openrouter'; }
   if (provider === 'nvidia') { session.localOnly = false; session.provider = 'nvidia'; }
   if (provider === 'experiential') { session.localOnly = false; session.provider = 'experiential'; }
+  if (provider === 'omniroute') { session.localOnly = false; session.provider = 'omniroute'; }
+  if (activeProvider === 'nvidia' && model === undefined) {
+    session.model = DEFAULT_NVIDIA_MODEL;
+    session.orModel = DEFAULT_NVIDIA_MODEL;
+  }
   if (model !== undefined) {
-    const m = String(model || '').trim();
+    const m = activeProvider === 'nvidia' ? DEFAULT_NVIDIA_MODEL : String(model || '').trim();
     session.model = m;
     if (activeProvider === 'local') session.localModel = m;
     else session.orModel = m;
@@ -4303,6 +4434,13 @@ function saveSessionSelection({ provider, model, persist = false, fromSharedSele
       next.UseLocalModel = false;
       next.Provider = 'nvidia';
       if (session.orModel || session.model) next.NvidiaModel = normalizeNvidiaModel(session.orModel || session.model);
+    } else if (activeProvider === 'omniroute') {
+      next.UseLocalModel = false;
+      next.Provider = 'omniroute';
+      if (session.apiBaseOverride || cfg.OmniRouteBase || process.env.OMNIROUTE_BASE_URL) {
+        next.OmniRouteBase = resolveOmniRouteV1Base(cfg, session).replace(/\/v1$/, '');
+      }
+      if (session.orModel || session.model) next.OmniRouteModel = normalizeOmniRouteModel(session.orModel || session.model);
     } else {
       next.UseLocalModel = false;
       next.Provider = activeProvider === 'experiential' ? 'experiential' : 'openrouter';
@@ -4321,7 +4459,9 @@ async function handleProviderCommand(input, rl = null) {
   if (cmd === 'models' || cmd === 'list' || cmd === 'list-models') {
     const filter = parts.slice(2).join(' ').trim();
     try {
-      if (resolvedProvider() === 'nvidia') await printNvidiaModels(filter, { rl });
+      const active = resolvedProvider();
+      if (active === 'nvidia') await printNvidiaModels(filter);
+      else if (active === 'omniroute') await printOmniRouteModels(filter, { rl });
       else await printOpenRouterModels(filter, { rl });
     }
     catch (e) { console.log(`${RD}Could not list models: ${e.message}${R}`); }
@@ -4329,19 +4469,25 @@ async function handleProviderCommand(input, rl = null) {
   }
   if (cmd === 'nvidia' || cmd === 'nv') {
     const model = parts.slice(2).join(' ').trim();
-    if (!model || /^list$/i.test(model)) {
-      try { await printNvidiaModels(model === 'list' ? '' : model, { rl }); }
-      catch (e) { console.log(`${RD}Could not list NVIDIA models: ${e.message}${R}`); }
+    if (/^list$/i.test(model)) {
+      await printNvidiaModels('');
       return;
     }
-    saveSessionSelection({ provider: 'nvidia', model, persist: false });
+    saveSessionSelection({ provider: 'nvidia', model: DEFAULT_NVIDIA_MODEL, persist: false });
     printProviderStatus('Switched');
-    console.log(`${D}Tip: /save to keep this model. Store the key as vault nvidia_api_key (never paste it in chat).${R}`);
+    console.log(`${D}NVIDIA uses ${DEFAULT_NVIDIA_MODEL}. Tip: provider save to keep this. Store the key as vault nvidia_api_key (never paste it in chat).${R}`);
     return;
   }
   if (cmd === 'glimmer') {
     if (/^off$/i.test(parts[2] || '')) glimmerOff();
     else await glimmerOn();
+    return;
+  }
+  if (cmd === 'omniroute' || cmd === 'oroute' || cmd === 'router') {
+    const model = parts.slice(2).join(' ').trim();
+    saveSessionSelection({ provider: 'omniroute', model: model || undefined, persist: false });
+    printProviderStatus('Switched');
+    console.log(`${D}Routes through OmniRoute at ${resolveOmniRouteV1Base(cfg, session).replace(/\/v1$/, '')}. Tip: provider models then provider save.${R}`);
     return;
   }
   if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') {
@@ -4350,8 +4496,8 @@ async function handleProviderCommand(input, rl = null) {
     if (/^(auto|easy|recommended|default|free|pick)$/i.test(model)) model = 'openrouter/free';
     saveSessionSelection({ provider: 'openrouter', model: model || undefined, persist: false });
     printProviderStatus('Switched');
-    if (!model) console.log(`${D}No idea? run /models for easy picks, or: /openrouter free${R}`);
-    if (model) console.log(`${D}Tip: /save to keep this model${R}`);
+    if (!model) console.log(`${D}No idea? run provider models for easy picks, or: provider openrouter free${R}`);
+    if (model) console.log(`${D}Tip: provider save to keep this model${R}`);
     return;
   }
   if (cmd === 'local') {
@@ -4362,35 +4508,35 @@ async function handleProviderCommand(input, rl = null) {
   }
   if (cmd === 'model' || cmd === 'use') {
     let model = parts.slice(2).join(' ').trim();
-    if (!model) { console.log(`${YL}Usage:${R} /model <model-id or number>  (or /model free)  | try /models for easy picks`); return; }
+    if (!model) { console.log(`${YL}Usage:${R} provider model <model-id or number>  (or provider model free)  | try provider models for easy picks`); return; }
     if (/^(auto|easy|recommended|default|free|pick)$/i.test(model)) model = 'openrouter/free';
     if (/^\d+$/.test(model)) {
       const idx = Number(model) - 1;
       const picked = session.lastModelList[idx];
-      if (!picked) { console.log(`${YL}No model #${model}.${R} Run /models first, then /pick ${model}.`); return; }
+      if (!picked) { console.log(`${YL}No model #${model}.${R} Run provider models first, then provider pick ${model}.`); return; }
       model = picked;
     }
     if (/^(glimmer|muse-glimmer-30b)$/i.test(model)) { await glimmerOn(); return; }
     saveSessionSelection({ model, persist: false });
     printProviderStatus('Model set');
-    console.log(`${D}Tip: /save to keep this model${R}`);
+    console.log(`${D}Tip: provider save to keep this model${R}`);
     return;
   }
   if (cmd === 'pick' || cmd === 'choose' || cmd === 'select') {
     const raw = parts.slice(2).join(' ').trim();
-    if (!raw) { console.log(`${YL}Usage:${R} /pick <number>  (run /models first)`); return; }
+    if (!raw) { console.log(`${YL}Usage:${R} provider pick <number>  (run provider models first)`); return; }
     let model = raw;
     if (/^(auto|easy|recommended|default|free)$/i.test(model)) model = 'openrouter/free';
     if (/^\d+$/.test(model)) {
       const idx = Number(model) - 1;
       const picked = session.lastModelList[idx];
-      if (!picked) { console.log(`${YL}No model #${model}.${R} Run /models first, then /pick ${model}.`); return; }
+      if (!picked) { console.log(`${YL}No model #${model}.${R} Run provider models first, then provider pick ${model}.`); return; }
       model = picked;
     }
     if (/^(glimmer|muse-glimmer-30b)$/i.test(model)) { await glimmerOn(); return; }
     saveSessionSelection({ provider: resolvedProvider(), model, persist: false });
     printProviderStatus('Model set');
-    console.log(`${D}Tip: /save to keep this model${R}`);
+    console.log(`${D}Tip: provider save to keep this model${R}`);
     return;
   }
   if (cmd === 'level') {
@@ -4410,100 +4556,7 @@ async function handleProviderCommand(input, rl = null) {
     printProviderStatus('Saved');
     return;
   }
-  console.log(`${YL}Usage:${R} provider status | provider models [filter] | provider pick <n> | provider openrouter [model] | provider nvidia [model|list] | provider local [model] | provider model <id|n> | provider level <low|medium|high> | provider save`);
-}
-
-// Slash-tool dispatch: every tool she has is also a typed /command.
-// Runs through the same executeAction the agent loop uses, with a real
-// requestLLM (fitContext + callLLM) for tools that think (auto_learn,
-// delegate, swarm). The owner typed it, so it runs as-is.
-function psSingleQuote(s) { return `'${String(s).replace(/'/g, "''")}'`; }
-function isVideoWatchRequest(rest) {
-  const first = String(rest || '').trim().split(/\s+/)[0] || '';
-  return /^(https?:\/\/|www\.)/i.test(first) || /\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(first.replace(/[?#].*$/, ''));
-}
-async function runSkillCommand(name, request, rl, opts = {}) {
-  const skillName = String(name || '').trim();
-  const loaded = SisterTools.load_skill(skillName, { sync: false });
-  if (!loaded?.ok) {
-    console.log(`${YL}No skill named ${skillName}.${R} ${D}(see /skills)${R}`);
-    return;
-  }
-  const ask = String(request || '').trim();
-  if (!ask) {
-    await runSlashTool({ tool: 'load_skill', name: skillName }, opts);
-    return;
-  }
-  const skillText = String(loaded.skill || '').slice(0, 12000);
-  await handleInput(`Use the ${skillName} skill for this request.\n\nRequest:\n${ask}\n\nSkill instructions:\n${skillText}`, rl, opts);
-}
-async function runSlashTool(act, opts = {}) {
-  const st = providerStatus();
-  const modelOverride = st.local ? (session.localModel || session.model || '') : (session.orModel || session.model || '');
-  const requestLLM = async (items, maxTokens) => {
-    const provider = { localOnly: st.local, modelOverride, level: session.level || 'low', signal: opts.signal };
-    return callLLM(await fitContext(items, provider), maxTokens, provider);
-  };
-  // Live step BEFORE it runs — a long tool must not sit silent.
-  const slashStartedAt = Date.now();
-  console.log(`\n${toolIcon(act.tool)} ${B}${act.tool}${R} ${D}running…${R}`);
-  let out;
-  try { out = await executeAction(act, requestLLM, st.local, opts.signal, 0); }
-  catch (e) { out = { ok: false, error: e?.message || String(e) }; }
-  if (termState.currentRun) {
-    termState.currentRun.tools++;
-    if (['run_command', 'debug_run', 'verify'].includes(act.tool)) {
-      termState.currentRun.commands++;
-      if (!termState.currentRun.firstCommand) termState.currentRun.firstCommand = String(act.cmd || act.command || act.tool).slice(0, 60);
-    }
-  }
-  console.log(`  ⎿ ${out?.ok === false || out?.error ? `${RD}✗${R}` : `${GR}✓${R}`} ${toolIcon(act.tool)} ${act.tool} ${D}· ${((Date.now() - slashStartedAt) / 1000).toFixed(1)}s${R}`);
-  const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
-  if (diff) {
-    // Collapsed by default (owner 2026-12-14, Powers PC + app): the
-    // diff preview is 3 lines; the full diff lives in the job record.
-    const dlines = diff.split('\n');
-    for (const line of dlines.slice(0, 3)) {
-      const colored = line.startsWith('+') && !line.startsWith('+++') ? `${GR}${line}${R}` : line.startsWith('-') && !line.startsWith('---') ? `${RD}${line}${R}` : line.startsWith('@@') ? `${CY}${line}${R}` : line;
-      console.log(`  ${colored}`);
-    }
-    if (dlines.length > 3) console.log(`  ${D}⎿ diff collapsed · ${dlines.length} lines total (full diff in the job record)${R}`);
-  }
-  if (out?.ok === false || out?.error) {
-    console.log(`  ${RD}✗${R} ${out.error || 'failed'}`);
-    if (out.output || out.outputText) {
-      const etRaw = out.output || out.outputText;
-      const et = (typeof etRaw === 'string' ? etRaw : JSON.stringify(etRaw)).split('\n');
-      for (const l of et.slice(0, 4)) console.log(l.slice(0, 300));
-      if (et.length > 4) console.log(`${D}⎿ output collapsed · ${et.length} lines total${R}`);
-    }
-    return;
-  }
-  let body = '';
-  if (Array.isArray(out?.results)) {
-    // Reverse-engineering evidence summary (one line per target).
-    body = out.results.map(r => {
-      const ev = r.evidence || {};
-      const f = ev.findings || {};
-      const detail = f.format || (f.count !== undefined ? `${f.count} item(s)` : '') || ev.error || '';
-      return `${ev.state || '?'} ${ev.operation || ''} via ${ev.backend || '?'}${detail ? ' — ' + detail : ''} (${r.target || ''})`;
-    }).join('\n');
-  } else {
-    const rawBody = Array.isArray(out) ? out : (out?.output ?? out?.msg ?? out?.message ?? out?.result ?? out?.summary ?? out?.content ?? out?.text);
-    if (typeof rawBody === 'string' && rawBody) body = rawBody;
-    else if (rawBody !== undefined && rawBody !== null) { try { body = JSON.stringify(rawBody, null, 2); } catch { body = String(rawBody); } }
-  }
-  if (!body) { try { body = JSON.stringify(out, null, 2); } catch { body = String(out ?? 'done'); } }
-  // Collapsed by default (owner 2026-12-14): long tool/command output
-  // previews here; the full result stays in the job record/message.
-  const blines = body.split('\n');
-  if (blines.length > 12) {
-    for (const l of blines.slice(0, 8)) console.log(l);
-    console.log(`${D}⎿ output collapsed · ${blines.length} lines total (full output in the job record)${R}`);
-  } else {
-    console.log(body);
-  }
-  console.log('');
+  console.log(`${YL}Usage:${R} provider status | provider models [filter] | provider pick <n> | provider openrouter [model] | provider omniroute [model] | provider nvidia | provider local [model] | provider model <id|n> | provider level <low|medium|high> | provider save`);
 }
 
 export async function handleInput(input, rl = null, opts = {}) {
@@ -4524,685 +4577,29 @@ export async function handleInput(input, rl = null, opts = {}) {
   const lower = input.toLowerCase().trim();
 
   // "live" pulls up the Gemini-Live-style voice loop — deterministic, no LLM round-trip.
-  if (lower === 'live' || lower === 'go live' || lower === '/live') {
+  if (lower === 'live' || lower === 'go live') {
     const r = launchLiveVoice();
     if (r.ok) console.log(`${ELECTRIC}🔴 Live${R} ${r.output}`);
     else console.log(`${RD}Live failed: ${r.error}${R}`);
     return;
   }
 
-  // Slash commands for quick provider/model switching.
-  if (!droppedPath && lower.startsWith('/')) {
-    const raw = input.trim().slice(1).trim();
-    const parts = raw.split(/\s+/).filter(Boolean);
-    const cmd = (parts.shift() || '').toLowerCase();
-    const rest = parts.join(' ').trim();
-    if (cmd === 'work-pause' || cmd === 'work-resume') {
-      if (!termState.busy || !termState.currentController || opts.signal) {
-        console.log('No active foreground work to control.');
-        return;
-      }
-      if (cmd === 'work-pause') terminalGate.pause();
-      else terminalGate.resume();
-      console.log(cmd === 'work-pause' ? 'Paused before the next tool. Use /work-resume or /stop.' : 'Resumed.');
-      return;
-    }
-    if (cmd === 'reach') {
-      const [action = 'list', id, target, file, ...words] = rest.split(/\s+/).filter(Boolean);
-      const parent = action === 'handoff' && words[0]?.startsWith('--from=') ? words.shift().slice(7) : undefined;
-      await runSlashTool({
-        tool: 'reach', action, id, target, parent, file: action === 'inspect' ? id : file,
-        line: action === 'inspect' ? target : undefined, task: words.join(' '), approved: true
-      }, opts);
-      return;
-    }
-    if (cmd === 'work-check') {
-      if (rest === 'remote') console.log(await remoteEvidence(process.cwd(), opts.signal));
-      else if (Object.hasOwn(recipes, rest)) await runSlashTool({ tool: 'verify', cmd: recipes[rest] }, opts);
-      else console.log({ ...recipes, remote: 'Compare current HEAD with origin on the same branch' });
-      return;
-    }
-    if (cmd === 'work') {
-      console.log({ latest: workSession('').status(), tools: inventory(), evolved: evolvedStats() });
-      return;
-    }
-    if (cmd === 'help') {
-      console.log([
-        '/reach list | browser | inspect <file> [line] | handoff <id> <assistant> <file> [--from=prior] <task>',
-        '/reach status <id> | release <id> | reconcile <id> | check <id> <suite>',
-        '/work-check [name]   list or run a developer check',
-        '/work   latest code verification and available developer tools',
-        'Commands — session: /status /jobs /busy /queue /steer /interrupt /stop /clear',
-        'model: /models /model <id> /pick <n> /level /save /provider /openrouter /local',
-        'catalog: /commands [search] — every supported slash command and tool alias',
-        'memory: /rag <q> /learn /memory recall|search|remember',
-        'routing: /route <task> /live /gemini start|stop|status',
-        'view: /theme /banner /logo /help',
-        'clips: /clip list · /clip open <id> — folder, zip, and large-paragraph clips',
-        'typed (no slash): skills · phone status · debug state · pc ps · browser open <url> · app create <name>',
-        'agents: /antigravity /opencode /hermes — status|ask|new|send|metadata',
-      ].join('\n'));
-      return;
-    }
-    if (cmd === 'commands' || cmd === 'command') {
-      const filter = rest.toLowerCase().trim();
-      const all = terminalCommandCatalog();
-      const matches = filter
-        ? all.filter(item => item.command.toLowerCase().includes(filter) || item.description.toLowerCase().includes(filter))
-        : all;
-      console.log(`\n${CY}${B}Powers slash commands${R} ${D}· ${matches.length}/${all.length}${filter ? ` · search: ${filter}` : ''}${R}`);
-      for (const item of matches) console.log(` ${ICE}${item.command.padEnd(24)}${R} ${D}${item.description}${R}`);
-      console.log(`${D}Search with /commands <word>.${R}\n`);
-      return;
-    }
-    if (cmd === 'clip' || cmd === 'clips') {
-      console.log(handleClipCommand(rest, STORE));
-      return;
-    }
-    if (cmd === 'provider' || cmd === 'p') { await handleProviderCommand('provider ' + rest); return; }
-    if (cmd === 'chat') {
-      // No chat/plan mode anymore: /chat <text> runs as an agent request.
-      if (rest && !rest.startsWith('/')) await handleInput(rest, rl, opts);
-      else console.log(`${GR}Agent mode${R} — always on. Just ask; requests run as commands/tools.`);
-      return;
-    }
-    if (cmd === 'agent') {
-      console.log(`${GR}Agent mode${R} — always on. Requests run as commands/tools.`);
-      return;
-    }
-    if (cmd === 'task') {
-      if (rest && !rest.startsWith('/')) await handleInput(rest, rl, opts);
-      else console.log(`${GR}Agent mode${R} — always on. Usage: /task <request> runs it now.`);
-      return;
-    }
-    if (cmd === 'mode' || cmd === 'auto' || cmd === 'full' || cmd === 'approve' || cmd === 'review') {
-      const arg = cmd === 'mode' ? rest.toLowerCase() : cmd;
-      if (arg === 'auto' || arg === 'full' || arg === 'approve') {
-        setApprovalMode('auto');
-        console.log(`Mode: ${GR}auto (full access / AUTO-APPROVAL)${R} — consequential actions run without asking; hard safety blocks still apply (signing material, protected paths).`);
-      } else if (arg === 'review' || arg === 'ask') {
-        setApprovalMode('review');
-        console.log(`Mode: ${AM}review (request review)${R} — asks before running commands or modifying files.`);
-      } else {
-        console.log(`Mode: ${approvalMode === 'review' ? `${AM}review` : `${GR}auto (full access)`}${R} ${D}(switch with /mode auto | /mode review, or /auto /review)${R}`);
-      }
-      return;
-    }
-    if (cmd === 'stop' || cmd === 'cancel') {
-      if (activeJob || termState.busy) { abortActiveRun('Stopped by the user.'); console.log(`${YL}Stopping this turn now…${R}`); }
-      else console.log(`${D}No active job.${R}`);
-      return;
-    }
-    if (cmd === 'jobs') {
-      try {
-        const dir = jobsDir();
-        const files = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).sort().slice(-8) : [];
-        if (!files.length && !activeJob) { console.log(`${D}No jobs yet.${R}`); return; }
-        for (const f of files) {
-          try { const j = JSON.parse(readFileSync(join(dir, f), 'utf8')); console.log(` ${j.id} [${j.status}] round ${j.round || 0}${j.lastTool ? ` · last: ${j.lastTool}` : ''} · ${String(j.input || '').slice(0, 80)}`); } catch { }
-        }
-        if (activeJob) console.log(` ${activeJob.id} [running now] round ${activeJob.round || 0} · ${String(activeJob.input || '').slice(0, 80)}`);
-      } catch (e) { console.log(`${RD}Jobs list failed: ${e.message}${R}`); }
-      return;
-    }
-    if (cmd === 'busy') {
-      const modeArg = (rest || '').toLowerCase();
-      if (!modeArg) {
-        console.log(`${ELECTRIC}⚡${R} Busy mode: ${B}${termState.busyMode}${R} ${DIM_BLUE}— while Nova works, a sent message interrupts (default), queues (/busy queue), or steers at the next step (/busy steer). Tab queues typed text without sending.${R}`);
-        return;
-      }
-      if (modeArg === 'queue') termState.busyMode = 'queue';
-      else if (modeArg === 'interrupt' || modeArg === 'stop') termState.busyMode = 'interrupt';
-      else if (modeArg === 'steer' || modeArg === 'inject') termState.busyMode = 'steer';
-      else { console.log(`${YL}Unknown busy mode:${R} ${modeArg} ${DIM_BLUE}(use queue, interrupt, or steer)${R}`); return; }
-      console.log(`${ELECTRIC}⚡${R} Busy mode set: ${B}${termState.busyMode}${R}`);
-      return;
-    }
-    if (cmd === 'queue') {
-      const qArg = (rest || 'list').toLowerCase();
-      if (qArg === 'clear') { termState.queue.length = 0; console.log(`${GR}Queue cleared.${R}`); return; }
-      if (qArg.startsWith('add ')) {
-        const t = rest.slice(4).trim();
-        if (t) { termState.queue.push(t); printQueuePanel(); }
-        return;
-      }
-      if (qArg === 'list' || qArg === 'show' || qArg === '') {
-        if (termState.queue.length) printQueuePanel();
-        else console.log(`${DIM_BLUE}Queue · empty — messages sent while Nova works land here in queue mode (Tab queues too).${R}`);
-        return;
-      }
-      console.log(`${YL}Usage:${R} /queue [list|clear|add <text>]`);
-      return;
-    }
-    if (cmd === 'theme') {
-      const t = (rest || '').toLowerCase();
-      if (t === 'classic' || t === 'off') {
-        session.classicTheme = true;
-        console.log(`${GR}Theme: classic${R} ${DIM_BLUE}— plain banner/prompt from the next prompt. /theme nova brings the logo colours back.${R}`);
-      } else if (t === 'nova' || t === 'on') {
-        session.classicTheme = false;
-        console.log(`${GR}Theme: nova${R} ${DIM_BLUE}— logo colours on. Run /banner to see the boot panel again.${R}`);
-      } else if (t === 'banner') {
-        printNovaPowersBoot();
-      } else if (t === 'logo') {
-        if (isThemeFancy()) for (const l of NOVA_LOGO_ART_LINES) console.log(l);
-        else console.log('Nova logo (classic theme: colours off — /theme nova)');
-      } else if (!t) {
-        console.log(`${CY}Theme:${R} ${session.classicTheme ? 'classic' : 'nova (logo colours)'} ${DIM_BLUE}— /theme nova|classic|banner|logo${R}`);
-      } else {
-        console.log(`${YL}Usage:${R} /theme [nova|classic|banner|logo]`);
-      }
-      return;
-    }
-    if (cmd === 'banner') { printNovaPowersBoot(); return; }
-    if (cmd === 'logo') {
-      if (isThemeFancy()) for (const l of NOVA_LOGO_ART_LINES) console.log(l);
-      else console.log('Nova logo (classic theme: colours off — /theme nova)');
-      return;
-    }
-    if (cmd === 'gemini') {
-      const sub = (rest || 'status').toLowerCase();
-      if (sub === 'start' || sub === 'live' || sub === 'on') {
-        const r = launchGeminiLive();
-        console.log(r.ok ? `${ELECTRIC}🔴 Gemini Live${R} ${r.output}` : `${RD}Gemini Live failed: ${r.error}${R}`);
-      } else if (sub === 'stop' || sub === 'off') {
-        const r = stopGeminiLive();
-        console.log(`${GR}Gemini Live${R} ${r.output}`);
-      } else if (sub === 'status') {
-        const s = geminiLiveStatus();
-        console.log(`Gemini Live: key ${s.keyPresent ? `${GR}set${R}` : `${YL}not set (~/nova/.env)${R}`} · ${s.running ? `${GR}running pid ${s.pids.join(', ')}${R}` : 'not running (manual start only — /gemini start)'}`);
-      } else {
-        console.log(`${YL}Usage:${R} /gemini [start|stop|status]`);
-      }
-      return;
-    }
-    if (cmd === 'antigravity' || cmd === 'opencode' || cmd === 'hermes') {
-      const sub = (parts[1] || 'status').toLowerCase();
-      const act = { tool: cmd, action: sub, approved: true };
-      if (sub === 'send') {
-        act.session = parts[2] || '';
-        act.prompt = parts.slice(3).join(' ').trim();
-      } else if (sub === 'status' || sub === 'metadata') {
-        act.prompt = '';
-      } else {
-        act.prompt = parts.slice(2).join(' ').trim();
-      }
-      if ((sub === 'ask' || sub === 'new') && !act.prompt) { console.log(`${YL}Usage:${R} /${cmd} ${sub} <prompt> · /${cmd} status · /${cmd} send <session> <prompt> · /${cmd} metadata`); return; }
-      if (sub === 'send' && (!act.session || !act.prompt)) { console.log(`${YL}Usage:${R} /${cmd} send <session> <prompt>`); return; }
-      await runSlashTool(act, opts);
-      return;
-    }
-    if (cmd === 'learn') {
-      const sub = (rest || 'status').toLowerCase();
-      if (sub === 'status' || sub === 'sync') {
-        const r = await learnSync({ dryRun: sub === 'status' });
-        console.log(`${ELECTRIC}⛭ learn${R} ${JSON.stringify(r).slice(0, 1200)}`);
-      } else {
-        console.log(`${YL}Usage:${R} /learn [status|sync] — status = dry-run preview, sync = learn from all agents + sync to Nova phone.`);
-      }
-      return;
-    }
-    if (cmd === 'route') {
-      if (!rest) { console.log(`${YL}Usage:${R} /route <task> — debug/build→OpenCode, phone→Nova, Antigravity/second opinion→agy, memory→RAG, else local.`); return; }
-      const rr = await routeTask({ task: rest, approved: true });
-      console.log(`${ELECTRIC}⛭ route: ${B}${rr.route}${R} ${D}(${rr.reason})${R}`);
-      console.log(String(rr.result || rr.error || 'done').slice(0, 4000));
-      return;
-    }
-    if (cmd === 'rag' || cmd === 'knowledge') {
-      if (!rest) { console.log(`${YL}Usage:${R} /rag <query> — hybrid search over Obsidian, skills, memory, experience.`); return; }
-      const hr = searchHybrid(rest, { limit: 8 });
-      if (hr.ok && hr.hits.length) for (const h of hr.hits) console.log(`- [${h.source}] ${h.title}: ${h.snippet}`);
-      else console.log(`${D}No matching knowledge for "${rest}".${R}`);
-      return;
-    }
-    if (cmd === 'clear' || cmd === 'cls') {
-      try { if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H'); } catch { }
-      printNovaPowersBoot();
-      return;
-    }
-    if (cmd === 'steer') {
-      termState.busyMode = 'steer';
-      if (rest) {
-        termState.steerInbox.push(rest);
-        console.log(`${ELECTRIC}⚡${R} Steer for next step: '${rest}'`);
-      } else {
-        console.log(`${ELECTRIC}⚡${R} Busy mode set: steer ${DIM_BLUE}— type a line while she works, or /steer <text> now.${R}`);
-      }
-      return;
-    }
-    if (cmd === 'interrupt') {
-      termState.busyMode = 'interrupt';
-      if (rest) {
-        if (!termState.tipShown) {
-          termState.tipShown = true;
-          console.log(`${DIM_BLUE}${ITALIC}(tip) Your message interrupted the current run. Use /busy queue to queue messages instead, or /busy steer to inject mid-run. This tip only shows once.${R}`);
-        }
-        console.log(`${ELECTRIC}⚡${R} New message detected, interrupting...`);
-        console.log(`${ELECTRIC}⚡${R} Sending after interrupt: '${rest}'`);
-        termState.queue.push(rest);
-        abortActiveRun('Interrupted by a new message.');
-      } else {
-        console.log(`${ELECTRIC}⚡${R} Busy mode set: interrupt ${DIM_BLUE}— a sent line stops the current turn, then runs.${R}`);
-      }
-      return;
-    }
-    if (cmd === 'phone') { await handlePhoneCommand(rest ? `phone ${rest}` : 'phone'); return; }
-    if (cmd === 'debug') { await handleDebugCommand(rest ? `debug ${rest}` : 'debug'); return; }
-    if (cmd === 'pc' || cmd === 'computer') { await handlePcCommand(rest ? `pc ${rest}` : 'pc'); return; }
-    if (cmd === 'browser') { await handleBrowserCommand(rest ? `browser ${rest}` : 'browser'); return; }
-    if (cmd === 'app') { await handleAppCommand(rest ? `app ${rest}` : 'app'); return; }
-    if (cmd === 'memory') { await handleMemoryCommand(rest ? `memory ${rest}` : 'memory'); return; }
-    if (cmd === 'engine') { await handleEngineCommand(rest ? `engine ${rest}` : 'engine'); return; }
-    if (cmd === 'droid') { await handleDroidCommand(rest ? `droid ${rest}` : 'droid', rl); return; }
-    if (cmd === 'tools' || cmd === 'capabilities') { await handleInput('capabilities', rl, opts); return; }
-    if (cmd === 'models' || cmd === 'm') { await handleProviderCommand('provider models ' + rest, rl); return; }
-    if (cmd === 'pick' || cmd === 'choose' || cmd === 'select') { await handleProviderCommand('provider pick ' + rest); return; }
-    if (cmd === 'model' || cmd === 'use') { await handleProviderCommand('provider model ' + rest); return; }
-    if (cmd === 'openrouter' || cmd === 'or' || cmd === 'cloud') { await handleProviderCommand('provider openrouter ' + rest); return; }
-    if (cmd === 'local') { await handleProviderCommand('provider local ' + rest); return; }
-    if (cmd === 'nvidia' || cmd === 'nv') { await handleProviderCommand('provider nvidia ' + rest, rl); return; }
-async function pickModelInteractive(items, rl, title = 'Select model') {
-  if (!rl || !process.stdin.isTTY || !items.length) return null;
-  return new Promise((resolve) => {
-    let filter = '';
-    let idx = 0;
-    const maxRows = 12;
-    let saved = false;
-    const getMatches = () => {
-      const f = filter.toLowerCase();
-      return f ? items.filter(m => m.id.toLowerCase().includes(f)) : items;
-    };
-    const render = () => {
-      if (!saved) { process.stdout.write('\r\n\x1b7'); saved = true; }
-      else { process.stdout.write('\x1b8\x1b[0J'); }
-      const matches = getMatches();
-      if (idx >= matches.length) idx = Math.max(0, matches.length - 1);
-      const start = Math.max(0, Math.min(idx - Math.floor(maxRows / 2), Math.max(0, matches.length - maxRows)));
-      const slice = matches.slice(start, start + maxRows);
-      const cols = terminalCols();
-      const lines = [fitLine(`${CY}${B}${title}${R} ${D}(↑/↓ move · Enter select · Esc cancel · type to filter)${R} ${filter}`, cols)];
-      if (!slice.length) lines.push(`  ${D}(no matching models)${R}`);
-      for (let i = 0; i < slice.length; i++) {
-        const m = slice[i];
-        const active = start + i === idx;
-        const tag = m.free ? ' [FREE]' : '';
-        lines.push(fitLine(active ? ` ${CY}${B}▸ ${m.id}${tag}${R}` : `   ${ICE}${m.id}${D}${tag}${R}`, cols));
-      }
-      process.stdout.write(lines.join('\r\n') + '\r\n');
-    };
-    const done = (val) => {
-      process.stdin.removeListener('data', onData);
-      if (saved) process.stdout.write('\x1b8\x1b[0J');
-      rl.resume();
-      resolve(val);
-    };
-    const onData = (buf) => {
-      const s = buf.toString('utf8');
-      if (s === '\x1b' || s === '\x03') return done(null);
-      if (s === '\r' || s === '\n') {
-        const matches = getMatches();
-        return done(matches[idx]?.id || null);
-      }
-      if (s === '\x1b[A') { idx = Math.max(0, idx - 1); return render(); }
-      if (s === '\x1b[B') { idx = Math.min(Math.max(0, getMatches().length - 1), idx + 1); return render(); }
-      if (s === '\x7f' || s === '\b') { filter = filter.slice(0, -1); idx = 0; return render(); }
-      if (s.length === 1 && s >= ' ' && s <= '~') { filter += s; idx = 0; return render(); }
-    };
-    rl.pause();
-    try { process.stdin.setRawMode?.(true); } catch { }
-    process.stdin.resume();
-    render();
-    process.stdin.on('data', onData);
-  });
-}
-
-    if (cmd === 'experiential' || cmd === 'exp') {
-      const expKey = process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey || '';
-      if (!rest || /^free$/i.test(rest)) {
-        if (!expKey) { console.log(`${YL}EXPERIENTIAL_API_KEY not set.${R}`); return; }
-        try {
-          const r = await fetch('https://api.experientiallabs.ai/v1/models', { headers: { Authorization: `Bearer ${expKey}` }, signal: AbortSignal.timeout(5000) });
-          const d = await r.json();
-          let list = (Array.isArray(d?.data) ? d.data : []).map(m => ({ id: m.id, free: m.input_cost_per_million_tokens_usd === 0 || /:free$/i.test(m.id) }));
-          if (/^free$/i.test(rest)) list = list.filter(m => m.free);
-          session.lastModelList = list.map(m => m.id);
-          const picked = await pickModelInteractive(list, rl, 'Experiential Labs models');
-          if (picked) {
-            session.provider = 'experiential';
-            session.localOnly = false;
-            session.orModel = picked;
-            session.model = picked;
-            printProviderStatus('Switched');
-          }
-        } catch (e) { console.log(`${RD}Could not list Experiential Labs models: ${e.message}${R}`); }
-        return;
-      }
-      session.provider = 'experiential';
-      session.localOnly = false;
-      session.orModel = rest;
-      session.model = rest;
-      printProviderStatus('Switched');
-      return;
-    }
-    if (cmd === 'status') { await handleProviderCommand('provider status'); return; }
-    if (cmd === 'level') { await handleProviderCommand('provider level ' + rest); return; }
-    if (cmd === 'save') { await handleProviderCommand('provider save'); return; }
-    if (cmd === 'skill-shelf' || cmd === 'shelf') {
-      const r = skillShelf(parts);
-      console.log(r.ok ? `${GR}${r.output || r.content || JSON.stringify(r)}${R}` : `${RD}${r.error}${R}`);
-      return;
-    }
-    if (cmd === 'skill-factory' || cmd === 'factory') {
-      if (!rest) { usage('/skill-factory <objective>'); return; }
-      await runSlashTool({ tool: 'skill_factory', objective: rest }, opts);
-      return;
-    }
-    if (cmd === 'interaction') {
-      if (!rest) { usage('/interaction <objective>'); return; }
-      await runSlashTool({ tool: 'interaction', action: 'run', objective: rest }, opts);
-      return;
-    }
-    if (cmd === 'skills') {
-      const skills = SisterTools.list_skills();
-      console.log(`\n${MG}[Sister Local Skills: ${skills.length} Available]${R}`);
-      skills.forEach(s => console.log(`  ${GR}-${R} /${s.name} ${D}(${s.type})${R}`));
-      console.log('');
-      return;
-    }
-    if (cmd === 'help') {
-      printProviderStatus('Provider');
-      console.log(`\n${D}Slash commands:${R}
-  /agent                   agent mode - always on (plan/chat modes removed)
-  /mode                    show current mode
-  /models [filter]         easy picks + numbered list — in terminal opens picker (arrows/click + Enter)
-  /pick <number>           pick by number from /models (easiest)
-  /openrouter free         easiest option (recommended if unsure)
-  /model <id|number>       set model by id or number
-  /openrouter [model]      switch to OpenRouter
-  /nvidia [model|list]     switch to NVIDIA Integrate (vault nvidia_api_key)
-  /local [model]           switch to local model
-  /level <low|medium|high> reasoning hint (cloud models)
-  /status                  show current provider/model
-  /save                    save selection to config
-  /busy [mode]             while Nova works: interrupt (default) | queue | steer
-  /queue [list|clear|add]  show/clear/add waiting messages
-  /steer [text]            steer mode / inject a line at the next step
-  /interrupt [text]        interrupt mode / stop this turn and run text
-  /theme [nova|classic|banner|logo]  logo colours on/off, reprint boot panel/logo
-  /banner                  reprint the boot panel (banner + logo + tools)
-  /logo                    print the Nova logo
-  /clear                   clear screen + boot panel
-  /phone /debug /pc /browser /app /memory /engine /droid ...  every tool door as a slash command
-  /tools                   full capability map
-  /run /test /verify /rerun /last   shell commands, checked runs, last run
-  /read /window /write /edit /ls /glob /grep /parse /doctor   files & code
-  /find /launch /open /compile|/build /install /watch /events  apps & repos
-  /git /github /download /fetch|/web /search /research   git, github, web
-  /learn /skill <name> /harvest /skill-shelf <action>    shared skills shelf
-  /vault /remember /recall /note /notes /forget /recap   secrets & memory
-  /delegate /parallel /swarm /evolve /clone /plan /todo   crew & planning
-  /selfheal /syntax /surgical /diagnose /audit   repair & code checks
-  /ps /kill /screenshot /apps /adb /workshop /phonesource /process /debugger /forge
-  /skills                  list local skills
-  /<skill> [request]       run a skill by name, for example /youtube-content
-  /watch <video> [question]  watch a video with the watch skill
-  /skill <name> [request]  same skill run; use this when the name is already a command
-  /provider ...            full provider command
-`);
-      return;
-    }
-    // ---- every tool as a /command (same executor as agent mode) ----
-    {
-      const tokens = rest.split(/\s+/).filter(Boolean);
-      const t0 = tokens[0] || '';
-      const afterT0 = t0 ? rest.slice(rest.indexOf(t0) + t0.length).trim() : '';
-      const usage = (u) => { console.log(`${YL}Usage:${R} ${u}`); };
-      if (cmd === 'run' || cmd === 'exec') { if (!rest) { usage('/run <command>'); return; } await runSlashTool({ tool: 'run_command', cmd: rest }, opts); return; }
-      if (cmd === 'test') { if (!rest) { usage('/test <command to run and check>'); return; } await runSlashTool({ tool: 'debug_run', cmd: rest }, opts); return; }
-      if (cmd === 'verify') { if (!rest) { usage('/verify <command>'); return; } await runSlashTool({ tool: 'verify', cmd: rest }, opts); return; }
-      if (cmd === 'rerun') { await runSlashTool({ tool: 'rerun_last' }, opts); return; }
-      if (cmd === 'last') { await runSlashTool({ tool: 'last_run' }, opts); return; }
-      if (cmd === 'debugnote') { await runSlashTool({ tool: 'debug_note', hypothesis: rest }, opts); return; }
-      if (cmd === 'read') { if (!t0) { usage('/read <path> [startLine] [endLine]'); return; } await runSlashTool({ tool: 'read_file', path: t0, startLine: tokens[1] ? Number(tokens[1]) : undefined, endLine: tokens[2] ? Number(tokens[2]) : undefined }, opts); return; }
-      if (cmd === 'window') { if (!t0) { usage('/window <path> [line]'); return; } await runSlashTool({ tool: 'read_window', path: t0, line: tokens[1] ? Number(tokens[1]) : undefined }, opts); return; }
-      if (cmd === 'write') { if (!t0 || !afterT0) { usage('/write <path> <content...>'); return; } await runSlashTool({ tool: 'write_file', path: t0, content: afterT0 }, opts); return; }
-      if (cmd === 'edit') {
-        const seg = rest.split('|').map(s => s.trim());
-        if (seg.length < 3 || !seg[0]) { usage('/edit <path> | <old text> | <new text>'); return; }
-        await runSlashTool({ tool: 'edit_file', path: seg[0], target: seg.slice(1, -1).join('|'), replacement: seg[seg.length - 1] }, opts); return;
-      }
-      if (cmd === 'ls') { await runSlashTool({ tool: 'list_dir', path: t0 || '.' }, opts); return; }
-      if (cmd === 'glob') { if (!t0) { usage('/glob <pattern> [path]'); return; } await runSlashTool({ tool: 'glob', pattern: t0, path: afterT0 || '.' }, opts); return; }
-      if (cmd === 'grep') { if (!t0) { usage('/grep <pattern> [path]'); return; } await runSlashTool({ tool: 'grep', pattern: t0, path: afterT0 || undefined }, opts); return; }
-      if (cmd === 'parse') { if (!rest) { usage('/parse <error text...>'); return; } await runSlashTool({ tool: 'parse_errors', text: rest }, opts); return; }
-      if (cmd === 'doctor') { await runSlashTool({ tool: 'doctor', cwd: t0 || '.' }, opts); return; }
-      if (cmd === 'runtime' || cmd === 'version') { await runSlashTool({ tool: 'runtime_version', action: t0 || 'status' }, opts); return; }
-      if (cmd === 'find') { if (!rest) { usage('/find <app name>'); return; } await runSlashTool({ tool: 'find_app', app: rest }, opts); return; }
-      if (cmd === 'launch') { if (!rest) { usage('/launch <app>'); return; } await runSlashTool({ tool: 'launch_terminal_app', app: rest, args: [] }, opts); return; }
-      if (cmd === 'open') {
-        if (!rest) { usage('/open <url|app>'); return; }
-        if (/^(https?:\/\/|www\.)/i.test(t0)) await runSlashTool({ tool: 'open_browser', url: t0.startsWith('www.') ? `https://${t0}` : t0 }, opts);
-        else await runSlashTool({ tool: 'launch_terminal_app', app: rest, args: [] }, opts);
-        return;
-      }
-      if (cmd === 'compile' || cmd === 'build') { await runSlashTool({ tool: 'compile_all', path: t0 || '.', toolchain: tokens[1] || undefined }, opts); return; }
-      if (cmd === 'learn') { if (!rest) { usage('/learn <topic>'); return; } await runSlashTool({ tool: 'auto_learn', topic: rest }, opts); return; }
-      if (cmd === 'skill') { if (!t0) { usage('/skill <name> [request]  (see /skills)'); return; } await runSkillCommand(t0, afterT0, rl, opts); return; }
-      if (cmd === 'harvest') { if (!t0) { usage('/harvest <url> <skill-name> [description]'); return; } await runSlashTool({ tool: 'harvest_to_skill', url: t0, skill_name: tokens[1], description: tokens.slice(2).join(' ') }, opts); return; }
-      if (cmd === 'absorb') { if (!t0) { usage('/absorb <url|owner/repo|path> [name]'); return; } await runSlashTool({ tool: 'absorb_skill', source: t0, name: tokens[1] }, opts); return; }
-      if (cmd === 'speak') { const mode = (t0 || '').toLowerCase(); if (mode === 'on') { termState.autoSpeak = true; console.log(`${GR}Voice replies ON — I'll speak each answer aloud on this Mac.${R}`); } else if (mode === 'off') { termState.autoSpeak = false; console.log(`${DIM_BLUE}Voice replies OFF.${R}`); } else { const r = await runSlashTool({ tool: 'speak', text: rest || 'Hi, this is Sister speaking live from Nova Powers.' }, opts); if (r?.output) console.log(r.output); } return; }
-      if (cmd === 'findskills') { if (!rest) { usage('/findskills <query>'); return; } await runSlashTool({ tool: 'search_skills', query: rest }, opts); return; }
-      if (cmd === 'remote') { if (!t0 || t0.toLowerCase() === 'discover') { await runSlashTool({ tool: 'remote_discover' }, opts); } else { await runSlashTool({ tool: 'remote_connect', target: rest }, opts); } return; }
-      if (cmd === 'deepaudit') { await runSlashTool({ tool: 'deep_audit', path: t0 || '.' }, opts); return; }
-      if (cmd === 'disk') { await runSlashTool({ tool: 'disk_status' }, opts); return; }
-      if (cmd === 'whisper' || cmd === 'transcribe') { if (!t0) { usage('/whisper <audio path>'); return; } await runSlashTool({ tool: 'transcribe_audio', path: t0 }, opts); return; }
-      if (cmd === 'image') { if (!rest) { usage('/image <prompt>'); return; } await runSlashTool({ tool: 'generate_image', prompt: rest }, opts); return; }
-      if (cmd === 'video') { if (tokens.length < 2) { usage('/video <audio-file> <image-file> [out-name]'); return; } await runSlashTool({ tool: 'build_video', audio: tokens[0], image: tokens[1], filename: tokens[2] }, opts); return; }
-      if (cmd === 'document' || cmd === 'doc') {
-        const seg = rest.split('|').map(s => s.trim());
-        if (seg.length < 2 || !seg[0]) { usage('/document <title> | <content>'); return; }
-        await runSlashTool({ tool: 'generate_document', title: seg[0], content: seg.slice(1).join('|') }, opts); return;
-      }
-      if (cmd === 'search') { if (!rest) { usage('/search <query>'); return; } await runSlashTool({ tool: 'search_web', query: rest }, opts); return; }
-      if (cmd === 'research') {
-        if (!rest) { usage('/research [official|github|youtube|web] <topic>'); return; }
-        const srcs = ['official', 'github', 'youtube', 'web'];
-        if (srcs.includes(t0.toLowerCase()) && afterT0) await runSlashTool({ tool: 'research_workaround', source: t0.toLowerCase(), query: afterT0 }, opts);
-        else await runSlashTool({ tool: 'research_workaround', query: rest }, opts);
-        return;
-      }
-      if (cmd === 'fetch' || cmd === 'web') { if (!t0) { usage('/fetch <url>'); return; } await runSlashTool({ tool: 'web_fetch', url: t0 }, opts); return; }
-      if (cmd === 'download') {
-        if (!t0) { usage('/download <url> [outfile]'); return; }
-        let base = 'download.bin';
-        try { base = decodeURIComponent(new URL(t0).pathname.split('/').filter(Boolean).pop() || base); } catch { }
-        const outFile = tokens[1] || base;
-        await runSlashTool({ tool: 'run_command', cmd: `Invoke-WebRequest -Uri ${psSingleQuote(t0)} -OutFile ${psSingleQuote(outFile)}` }, opts); return;
-      }
-      if (cmd === 'git') {
-        if (!rest) { usage('/git <args...> [| <cwd>]'); return; }
-        const seg = rest.split('|').map(s => s.trim());
-        await runSlashTool({ tool: 'git', args: seg[0].split(/\s+/).filter(Boolean), cwd: seg[1] || '.' }, opts); return;
-      }
-      if (cmd === 'github') {
-        const action = (t0 || 'status').toLowerCase();
-        const a1 = tokens[1] || '';
-        const a2 = tokens[2] || '';
-        if (action === 'search') { if (!afterT0) { usage('/github search <query>'); return; } await runSlashTool({ tool: 'github', action: 'search', query: afterT0 }, opts); return; }
-        if (action === 'auth' || action === 'repos' || action === 'repositories') { await runSlashTool({ tool: 'github', action }, opts); return; }
-        if (action === 'clone') { if (!a1 || !a2) { usage('/github clone <owner/name> <destination>'); return; } await runSlashTool({ tool: 'github', action: 'clone', remote: a1, path: a2 }, opts); return; }
-        if (action === 'info' || action === 'repo-info' || action === 'repoinfo') { if (!a1) { usage('/github info <owner/name>'); return; } await runSlashTool({ tool: 'github', action: 'info', repo: a1, remote: a1 }, opts); return; }
-        if (action === 'visibility') { if (!a1) { usage('/github visibility <owner/name> <private|public>'); return; } await runSlashTool({ tool: 'github', action: 'visibility', repo: a1, remote: a1, visibility: a2 }, opts); return; }
-        if (action === 'commit') {
-          const seg = rest.split('|').map(s => s.trim());
-          const msg = seg[0].replace(/^commit\s*/i, '').trim();
-          const files = (seg[1] || '').split(',').map(s => s.trim()).filter(Boolean);
-          if (!msg || !files.length) { usage('/github commit <message> | <file1,file2>'); return; }
-          await runSlashTool({ tool: 'github', action: 'commit', message: msg, files }, opts); return;
-        }
-        await runSlashTool({ tool: 'github', action, repo: a1 || undefined, name: a1 || undefined }, opts); return;
-      }
-      if (cmd === 'vault') {
-        const action = (t0 || 'list').toLowerCase();
-        const name = tokens[1] || '';
-        const value = tokens.slice(2).join(' ');
-        if ((action === 'set' || action === 'get' || action === 'delete') && !name) { usage(`/vault ${action} <name> [value]`); return; }
-        await runSlashTool({ tool: 'vault', action, name, value }, opts); return;
-      }
-      if (cmd === 'selfheal' || cmd === 'self-heal') {
-        const action = (t0 || 'inspect').toLowerCase();
-        if (action === 'repair') {
-          const seg = rest.split('|').map(s => s.trim());
-          if (seg.length < 3) { usage('/selfheal repair <file> | <old text> | <new text>'); return; }
-          await runSlashTool({ tool: 'self_heal', action: 'repair', file: seg[0].replace(/^repair\s*/i, '').trim(), target: seg[1], replacement: seg[2] }, opts); return;
-        }
-        if (action === 'rollback') { await runSlashTool({ tool: 'self_heal', action: 'rollback', file: tokens[1] }, opts); return; }
-        await runSlashTool({ tool: 'self_heal', action, file: tokens[1] }, opts); return;
-      }
-      if (cmd === 'syntax') { if (!t0) { usage('/syntax <path>'); return; } await runSlashTool({ tool: 'verify_syntax', path: t0 }, opts); return; }
-      if (cmd === 'surgical') {
-        const seg = rest.split('|').map(s => s.trim());
-        if (seg.length < 3) { usage('/surgical <path> | <old text> | <new text>'); return; }
-        await runSlashTool({ tool: 'surgical_edit', path: seg[0], target: seg[1], replacement: seg[2] }, opts); return;
-      }
-      if (cmd === 'diagnose') { if (!rest) { usage('/diagnose <error text...>'); return; } await runSlashTool({ tool: 'diagnose_error', error: rest }, opts); return; }
-      if (cmd === 'audit') { if (!t0) { usage('/audit <path>'); return; } await runSlashTool({ tool: 'audit_code', path: t0 }, opts); return; }
-      if (cmd === 'install') { if (!t0) { usage('/install <owner/name|url> [auto|npm|pip|none]'); return; } await runSlashTool({ tool: 'install_repo', repo: t0, install: tokens[1] }, opts); return; }
-      if (cmd === 'watch' && isVideoWatchRequest(rest)) { await runSkillCommand('watch', rest, rl, opts); return; }
-      if (cmd === 'watch') { const action = (t0 || 'start').toLowerCase(); await runSlashTool({ tool: 'watch_repo', action, repo: tokens[1] || '.', path: tokens[1] || '.' }, opts); return; }
-      if (cmd === 'events') { await runSlashTool({ tool: 'repo_events', repo: t0 || '.' }, opts); return; }
-      if (cmd === 'delegate') { if (!rest) { usage('/delegate <task>'); return; } await runSlashTool({ tool: 'delegate', task: rest }, opts); return; }
-      if (cmd === 'parallel') {
-        const tasks = rest.split('|').map(s => s.trim()).filter(Boolean);
-        if (!tasks.length || tasks.length > 8) { usage('/parallel <task1> | <task2> | ... (1-8 tasks)'); return; }
-        await runSlashTool({ tool: 'delegate_parallel', tasks }, opts); return;
-      }
-      if (cmd === 'swarm') { if (!rest) { usage('/swarm <task>'); return; } await runSlashTool({ tool: 'adversarial_swarm', task: rest }, opts); return; }
-      if (cmd === 'evolve') { if (!t0 || !afterT0) { usage('/evolve <name> <code...>'); return; } await runSlashTool({ tool: 'evolve_tool', name: t0, code: afterT0 }, opts); return; }
-      if (cmd === 'clone') { if (!t0) { usage('/clone <site|repo|self|apk|dir|file> <target>'); return; } await runSlashTool({ tool: 'clone', what: t0, target: afterT0 }, opts); return; }
-      if (cmd === 'plan') { if (!rest) await runSlashTool({ tool: 'plan', action: 'get' }, opts); else await runSlashTool({ tool: 'plan', action: 'set', goal: rest }, opts); return; }
-      if (cmd === 'todo') {
-        const action = (t0 || 'get').toLowerCase();
-        if (action === 'add') await runSlashTool({ tool: 'plan', action: 'add', step: afterT0 }, opts);
-        else if (action === 'done') await runSlashTool({ tool: 'plan', action: 'done', id: Number(tokens[1]) }, opts);
-        else if (action === 'clear') await runSlashTool({ tool: 'plan', action: 'clear' }, opts);
-        else await runSlashTool({ tool: 'plan', action: 'get' }, opts);
-        return;
-      }
-      if (cmd === 'remember') { await handleMemoryCommand(`memory remember ${rest}`); return; }
-      if (cmd === 'recall') { await handleMemoryCommand(`memory recall ${rest}`); return; }
-      if (cmd === 'note') { await handleMemoryCommand(`memory note ${rest}`); return; }
-      if (cmd === 'notes') { await handleMemoryCommand('memory notes'); return; }
-      if (cmd === 'forget') { await handleMemoryCommand(`memory forget ${rest}`); return; }
-      if (cmd === 'recap') { await handleMemoryCommand('memory recap'); return; }
-      if (cmd === 'ps') { await handlePcCommand(rest ? `pc ps ${rest}` : 'pc ps'); return; }
-      if (cmd === 'kill') { if (!rest) { usage('/kill <process-name-or-pid>'); return; } await handlePcCommand(`pc kill ${rest}`); return; }
-      if (cmd === 'screenshot') { await handlePcCommand(`pc screenshot ${rest}`); return; }
-      if (cmd === 'apps') { await runSlashTool({ tool: 'computer', action: 'apps', filter: t0 }, opts); return; }
-      if (cmd === 'adb') { if (!rest) { usage('/adb <subcommand...>'); return; } await runSlashTool({ tool: 'adb_action', subcmd: rest }, opts); return; }
-      if (cmd === 'adbshell' || cmd === 'adb-shell') {
-        const { androidShell, phoneSerial } = await import('./nova-powers-mcp.mjs');
-        const adbBin = (typeof SisterTools.findAdbBinary === 'function' ? SisterTools.findAdbBinary() : '') || 'adb';
-        if (rest) {
-          const r = await androidShell(rest);
-          if (r.stdout) process.stdout.write(r.stdout + (r.stdout.endsWith('\n') ? '' : '\n'));
-          if (r.stderr) process.stderr.write(r.stderr + (r.stderr.endsWith('\n') ? '' : '\n'));
-          return;
-        }
-        const serial = await phoneSerial();
-        if (!serial) { console.log(c.red('No authorized Android device found (adb devices).')); return; }
-        console.log(c.dim(`Opening interactive adb shell on ${serial}...`));
-        spawnSync(adbBin, ['-s', serial, 'shell'], { stdio: 'inherit' });
-        return;
-      }
-      if (cmd === 'buildnova' || cmd === 'build-nova') {
-        const novaDir = rest || '/Users/aironthompson/nova';
-        const keyRes = await SisterTools.vault?.('get', 'openrouter_api_key').catch(() => null);
-        const key = keyRes?.value || process.env.NOVA_BAKED_KEY_OPENROUTER || '';
-        if (!key) { console.log(c.red('openrouter_api_key not found in vault or NOVA_BAKED_KEY_OPENROUTER.')); return; }
-        console.log(c.dim(`Running build.sh in ${novaDir} with vault key...`));
-        const res = spawnSync('bash', ['./build.sh'], { cwd: novaDir, env: { ...process.env, NOVA_BAKED_KEY_OPENROUTER: key }, stdio: 'inherit' });
-        if (res.status !== 0) console.log(c.red(`build.sh exited with code ${res.status}`));
-        return;
-      }
-      if (cmd === 'mediasearch' || cmd === 'media-search') {
-        if (!rest) { usage('/mediasearch <query>'); return; }
-        const { searchMedia } = await import('./nova-media-search.mjs');
-        console.log(JSON.stringify(searchMedia(rest, { dir: process.cwd() }), null, 2));
-        return;
-      }
-      if (cmd === 'sharestate' || cmd === 'share-state') {
-        const { getSharedState, setSharedState, listSharedSessions } = await import('./nova-shared-state.mjs');
-        const sub = (t0 || 'list').toLowerCase();
-        if (sub === 'list') { console.log(JSON.stringify({ ok: true, sessions: listSharedSessions() }, null, 2)); return; }
-        if (sub === 'get') { console.log(JSON.stringify(getSharedState(tokens[1] || 'default', tokens[2] || null), null, 2)); return; }
-        if (sub === 'set') { console.log(JSON.stringify(setSharedState(tokens[1] || 'default', tokens[2], tokens.slice(3).join(' ')), null, 2)); return; }
-        usage('/sharestate <list|get|set> [sessionId] [key] [value]');
-        return;
-      }
-      if (cmd === 'agentsmd' || cmd === 'agents-md') {
-        const { loadMergedAgentsMd } = await import('./nova-agents-loader.mjs');
-        console.log(JSON.stringify(loadMergedAgentsMd(rest || process.cwd()), null, 2));
-        return;
-      }
-      if (cmd === 'sandbox') {
-        if (!rest) { usage('/sandbox <command...>'); return; }
-        const { runInSandbox } = await import('./nova-sandbox-runner.mjs');
-        console.log(JSON.stringify(runInSandbox(rest, { cwd: process.cwd() }), null, 2));
-        return;
-      }
-      if (cmd === 'workshop') {
-        const action = (t0 || 'status').toLowerCase();
-        await runSlashTool({ tool: 'phone_workshop', action, confirm: action === 'install' ? true : undefined }, opts); return;
-      }
-      if (cmd === 'phonesource' || cmd === 'phone-source') { await runSlashTool({ tool: 'gather_phone_source' }, opts); return; }
-      if (cmd === 'process') {
-        const action = (t0 || 'status').toLowerCase();
-        if (action === 'start') { if (!tokens[1]) { usage('/process start <command> [args...]'); return; } await runSlashTool({ tool: 'process_manager', action: 'start', command: tokens[1], args: tokens.slice(2) }, opts); return; }
-        await runSlashTool({ tool: 'process_manager', action, id: tokens[1] }, opts); return;
-      }
-      if (cmd === 'debugger') { await runSlashTool({ tool: 'debugger', action: t0 || 'list', id: tokens[1] }, opts); return; }
-      if (cmd === 'forge') { await handleAppCommand(rest ? `app ${rest}` : 'app'); return; }
-      // Reverse-engineering family: /reverse <op> <file> [file2] and
-      // /reverse_<op> <file> [file2] (doctor/tools/capabilities/report/
-      // status take no file). Runtime debug needs --approve=<code>.
-      if (cmd === 'reverse' || cmd.startsWith('reverse_')) {
-        const op = cmd === 'reverse' ? (t0 || 'identify') : cmd.slice('reverse_'.length);
-        const approveTok = tokens.find(t => t.startsWith('--approve='));
-        const approvalCode = approveTok ? approveTok.slice(10) : undefined;
-        const clean = tokens.filter(t => !t.startsWith('--approve='));
-        const f1 = cmd === 'reverse' ? clean[1] : clean[0];
-        const f2 = cmd === 'reverse' ? clean[2] : clean[1];
-        if (op === 'compare' && (!f1 || !f2)) { usage('/reverse compare <old> <new>'); return; }
-        if (!f1 && !['doctor', 'tools', 'capabilities', 'report', 'status'].includes(op)) { usage(`/reverse ${op} <file>`); return; }
-        await runSlashTool({ tool: 'reverse', action: op, file: f1, old: f1, new: f2, approvalCode }, opts); return;
-      }
-      // A skill name is its own slash command unless a built-in
-      // command already owns that name. /skill <name> still works.
-      const skillCmd = SisterTools.list_skills().find(item => String(item.name || '').toLowerCase() === cmd);
-      if (skillCmd) {
-        await runSkillCommand(skillCmd.name, rest, rl, opts);
-        return;
-      }
-      // Every catalogued tool is callable as /<tool> with generic args.
-      if (TOOL_CATALOG.some(([n]) => n === cmd)) {
-        await runSlashTool({
-          tool: cmd,
-          action: t0 || undefined, path: t0 || undefined, file: t0 || undefined,
-          name: t0 || undefined, url: t0 || undefined, id: tokens[1] || undefined,
-          session: tokens[1] || undefined, provider: tokens[1] || undefined, model: tokens[1] || undefined,
-          cmd: rest, command: rest, query: rest, task: rest, text: rest, prompt: rest,
-          subcmd: rest, args: tokens, argv: tokens,
-        }, opts); return;
-      }
-    }
-    console.log(`${YL}Unknown command:${R} /${cmd}  ${D}(try /help — every tool and skill has a /command)${R}`);
+  if (lower === 'provider' || lower.startsWith('provider ')) {
+    await handleProviderCommand(input, rl);
     return;
   }
 
-  if (lower === 'provider' || lower.startsWith('provider ')) {
-    await handleProviderCommand(input, rl);
+  if (lower === 'mode' || lower.startsWith('mode ')) {
+    const arg = (lower.startsWith('mode ') ? lower.slice(5).trim().split(/\s+/)[0] : '') || '';
+    if (arg === 'auto' || arg === 'full' || arg === 'approve') {
+      setApprovalMode('auto');
+      console.log(`Mode: ${GR}auto (full access / AUTO-APPROVAL)${R} — consequential actions run without asking; hard safety blocks still apply.`);
+    } else if (arg === 'review' || arg === 'ask') {
+      setApprovalMode('review');
+      console.log(`Mode: ${AM}review (request review)${R} — asks before running commands or modifying files.`);
+    } else {
+      console.log(`Mode: ${approvalMode === 'review' ? `${AM}review` : `${GR}auto (full access)`}${R} ${D}(switch with: mode auto | mode review)${R}`);
+    }
     return;
   }
 
@@ -5278,7 +4675,7 @@ ${CY}${B}Nova PC — full capability map${R}
                   engine code <file> · clone <site|repo|self|apk|dir|file> <target>
   ${GR}Browser+${R}        browser read-full <url> (no summary), form/fill-form,
                   watch <url> (frames + captions), clone <url>, order <url>
-${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug | pc | browser | app | memory | engine | phone | capabilities — every one (and every tool/skill) also as a /command: /run /read /write /grep /compile /learn /skill /vault /git /github /image /delegate ... (/help)${R}
+${D}Shortcuts: provider … (models, openrouter, nvidia, local, status, save) | skills | debug | pc | browser | app | memory | engine | phone | capabilities | help${R}
 `);
     return;
   }
@@ -5324,7 +4721,7 @@ ${D}Shortcuts: /models /model /openrouter /local /status /save | skills | debug 
   let thoughtPrinted = false;
   const turnStartedAt = Date.now();
   try {
-    if (activeJob) console.log(`${D}(queued behind ${activeJob.id} — /jobs to watch, /stop to cancel it)${R}`);
+    if (activeJob) console.log(`${D}(queued behind ${activeJob.id} — Esc stops the active turn)${R}`);
     liveThinkStart('Thinking…');
     const reply = await runSisterRequest(input, {
       messages: history,
@@ -5441,10 +4838,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (args.help) {
     console.log(`Nova Powers CLI
 Usage:
-  nova-powers [--openrouter|--nvidia|--local] [--model <id>] [--level low|medium|high] [prompt...]
+  nova-powers [--openrouter|--omniroute|--nvidia|--local] [--model <id>] [--level low|medium|high] [prompt...]
 
 Options:
   --openrouter, --or, --cloud   Use OpenRouter (ApiBase/ApiKey/ModelOR from ~/.nova-cli/config.json)
+  --omniroute, --oroute         Use OmniRoute (OMNIROUTE_API_KEY / OmniRouteBase / OmniRouteModel)
   --nvidia, --nv                Use NVIDIA Integrate (vault nvidia_api_key or NVIDIA_API_KEY)
   --local                       Use local /v1 chat-completions endpoint (LocalBase/LocalModel)
   --model, -m <id>              Override model for this run/session
@@ -5457,16 +4855,16 @@ Options:
   --classic                     Plain terminal theme (no banner/logo colours)
   --help, -h                    Show this help
 
-In-chat commands:
-  /models [filter]          list models for the active provider
-  /model <id>               set model (session)
-  /openrouter [model]       use OpenRouter
-  /nvidia [model|list]      use NVIDIA Integrate
-  /local [model]            use local model
-  /level <low|medium|high>  reasoning hint
-  /status                   show provider/model
-  /save                     persist selection to config
-  (also: provider status|models|openrouter|local|model|level|save)`);
+In-chat provider controls (no slash commands):
+  provider models [filter]          list models for the active provider
+  provider model <id>               set model (session)
+  provider openrouter [model]       use OpenRouter
+  provider omniroute [model]        use OmniRoute local router
+  provider nvidia                   use NVIDIA Integrate (moonshotai/kimi-k3.1-pro)
+  provider local [model]            use local model
+  provider level <low|medium|high>  reasoning hint
+  provider status                   show provider/model
+  provider save                     persist selection to config`);
     process.exit(0);
   }
   if (args.status) { printProviderStatus('Provider'); process.exit(0); }
@@ -5474,7 +4872,9 @@ In-chat commands:
     printProviderStatus('Provider');
     const modelFilter = args.models === true ? '' : String(args.models);
     try {
-      if (resolvedProvider() === 'nvidia') await printNvidiaModels(modelFilter);
+      const active = resolvedProvider();
+      if (active === 'nvidia') await printNvidiaModels(modelFilter);
+      else if (active === 'omniroute') await printOmniRouteModels(modelFilter);
       else await printOpenRouterModels(modelFilter);
       process.exit(0);
     }
@@ -5559,159 +4959,21 @@ In-chat commands:
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.env.NOVA_POWERS_TERMINAL_ECHO === 'off' ? false : undefined, prompt: normalPromptStr() });
   globalThis.__novaPromptRL = rl;
-  let slashPickerOpen = false;
-  let slashPickerInjecting = false;
-  globalThis.__novaSlashPickerOpen = false;
+  termState.bootAt = Date.now();
   if (process.stdin.isTTY && process.env.NOVA_POWERS_TERMINAL_ECHO !== 'off') {
-    const openSlashPicker = (initialFilter = '') => {
-      if (slashPickerOpen) return;
-      slashPickerOpen = true;
-      globalThis.__novaSlashPickerOpen = true;
-      const all = terminalCommandCatalog();
-      let filter = String(initialFilter || '');
-      let idx = 0;
-      const maxRows = 12;
-      // DECSC/DECRC + per-line EL clears (same repaint shape as the model
-      // picker) so async log lines cannot leave stacked "Slash commands" headers.
-      let menuSaved = false;
-      const getMatches = () => filterTerminalCommandCatalog(all, filter);
-      const renderMenu = () => {
-        const matches = getMatches();
-        if (idx >= matches.length) idx = Math.max(0, matches.length - 1);
-        const start = Math.max(0, Math.min(idx - Math.floor(maxRows / 2), Math.max(0, matches.length - maxRows)));
-        const slice = matches.slice(start, start + maxRows);
-        const cols = terminalCols();
-        const lines = [fitLine(`${CY}${B}Slash commands${R} ${D}(↑/↓ move · Enter select · Esc cancel)${R} /${filter}`, cols)];
-        if (!slice.length) lines.push(`  ${D}(no matching commands)${R}`);
-        for (let i = 0; i < slice.length; i++) {
-          const item = slice[i];
-          const active = start + i === idx;
-          lines.push(fitLine(active ? ` ${CY}${B}▸ ${item.command.padEnd(22)}${R} ${item.description}` : `   ${ICE}${item.command.padEnd(22)}${R} ${D}${item.description}${R}`, cols));
-        }
-        // Keep the prompt row, draw one menu under it, and replace that
-        // same block on every later frame. Starting at the current cursor
-        // column (the old first-frame bug) left the previous copy visible.
-        let out = '';
-        if (!menuSaved) {
-          out += '\r\n\x1b7';
-          menuSaved = true;
-        } else {
-          out += '\x1b8\x1b[0J';
-        }
-        out += lines.map(l => '\x1b[2K' + l).join('\r\n') + '\r\n';
-        process.stdout.write(out);
-      };
-      rl.pause();
-      try { rl.write(null, { ctrl: true, name: 'u' }); } catch { }
-      try { rl.line = ''; rl.cursor = 0; } catch { }
-      try { process.stdout.write(`\r\x1b[2K${typeof rl.getPrompt === 'function' ? rl.getPrompt() : '> '}/${filter}`); } catch { }
-      try { process.stdin.setRawMode?.(true); } catch { }
-      process.stdin.resume();
-      globalThis.__novaSlashPickerRepaint = renderMenu;
-      globalThis.__novaSlashPickerClose = () => cleanup('');
-      renderMenu();
-      const onData = (buf) => {
-        if (!slashPickerOpen) return;
-        const s = buf.toString('utf8');
-        if (s === '\x1b' || s === '\x03') {
-          cleanup('');
-          return;
-        }
-        if (s.includes('\x1b[A') || s.includes('\x1bOA')) {
-          const matches = getMatches();
-          if (matches.length) idx = (idx - 1 + matches.length) % matches.length;
-          renderMenu();
-          return;
-        }
-        if (s.includes('\x1b[B') || s.includes('\x1bOB')) {
-          const matches = getMatches();
-          if (matches.length) idx = (idx + 1) % matches.length;
-          renderMenu();
-          return;
-        }
-        for (const ch of s) {
-          if (ch === '\r' || ch === '\n') {
-            const matches = getMatches();
-            const chosen = matches[idx]?.command || (filter ? `/${filter}` : '');
-            cleanup(chosen);
-            return;
-          }
-          if (ch === '\x7f' || ch === '\b') {
-            if (filter.length > 0) {
-              filter = filter.slice(0, -1); idx = 0;
-              try { process.stdout.write(`\x1b8\x1b[1A\r\x1b[2K${typeof rl.getPrompt === 'function' ? rl.getPrompt() : '> '}/${filter}`); } catch { }
-              renderMenu();
-            }
-            else { cleanup(''); return; }
-            continue;
-          }
-          if (ch >= ' ' && ch <= '~') {
-            filter += ch;
-            idx = 0;
-            try { process.stdout.write(`\x1b8\x1b[1A\r\x1b[2K${typeof rl.getPrompt === 'function' ? rl.getPrompt() : '> '}/${filter}`); } catch { }
-            renderMenu();
-          }
-        }
-      };
-      const cleanup = (chosen) => {
-        process.stdin.removeListener('data', onData);
-        if (menuSaved) {
-          process.stdout.write('\x1b8\x1b[1A\r\x1b[0J');
-          menuSaved = false;
-        }
-        try { process.stdin.setRawMode?.(false); } catch { }
-        slashPickerOpen = false;
-        globalThis.__novaSlashPickerOpen = false;
-        delete globalThis.__novaSlashPickerRepaint;
-        delete globalThis.__novaSlashPickerClose;
-        try { rl.line = ''; rl.cursor = 0; } catch { }
-        rl.resume();
-        try { rl.write(null, { ctrl: true, name: 'u' }); } catch { }
-        try { rl.line = ''; rl.cursor = 0; } catch { }
-        if (chosen) {
-          // Run the chosen command directly. Writing it back into readline
-          // leaked the typed filter ("agent") as its own line and turned
-          // "/agent" into a fake file path.
-          slashPickerInjecting = true;
-          Promise.resolve()
-            .then(() => acceptTerminalLine(chosen))
-            .finally(() => { setTimeout(() => { slashPickerInjecting = false; }, 160); });
-        } else {
-          rl.prompt(true);
-        }
-      };
-      process.stdin.on('data', onData);
-    };
     process.stdin.on('keypress', (str, key) => {
-      if (slashPickerOpen || slashPickerInjecting) return;
       if (key?.name === 'escape' && (activeJob || termState.busy)) {
         abortActiveRun('Stopped by the user (Esc).');
         console.log(`\n${YL}Stopping this turn now…${R}`);
-        return;
-      }
-      {
-        const line = String(rl.line || '');
-        // Wait a tick so a pasted "/agent" line can finish before the menu
-        // steals stdin. A lone "/" still opens the picker immediately after.
-        if (str === '/' && line.startsWith('/')) {
-          setImmediate(() => {
-            if (slashPickerOpen || slashPickerInjecting) return;
-            const now = String(rl.line || '');
-            if (/^\/[a-z0-9_-]*$/i.test(now)) openSlashPicker(now.slice(1));
-          });
-        }
       }
     });
     process.stdin.on('data', (buf) => {
-      if (!slashPickerOpen && (activeJob || termState.busy) && buf?.length === 1 && buf[0] === 0x1b) {
+      if ((activeJob || termState.busy) && buf?.length === 1 && buf[0] === 0x1b) {
         abortActiveRun('Stopped by the user (Esc).');
         console.log(`\n${YL}Stopping this turn now…${R}`);
       }
     });
   }
-  termState.bootAt = Date.now();
-  try { const live = SisterMind.liveSession?.(); if (live?.label) termState.sessionLabel = String(live.label); } catch { }
-
   termState.health = { mcp: null, ui: null, stream: null };
   const refreshHealthCache = async () => {
     const probe = async (key, url) => {
@@ -5750,7 +5012,7 @@ In-chat commands:
     const stats = { tools: 0, commands: 0, firstCommand: '', replyChars: 0, thoughtChars: 0, startedAt: Date.now(), interrupted: false };
     termState.currentRun = stats;
     termState.currentController = new AbortController();
-    if (isThemeFancy() && !input.startsWith('/')) rl.setPrompt(workingPromptStr());
+    if (isThemeFancy()) rl.setPrompt(workingPromptStr());
     try {
       await handleInput(input, rl, { signal: termState.currentController.signal, steerInbox: termState.steerInbox });
     } catch (e) {
@@ -5809,7 +5071,7 @@ In-chat commands:
       input = clipPrompt(clip, input);
     }
     if (isThemeFancy()) console.log(ruleLine(1));
-    if (input === 'exit' || input === 'quit' || input === '/exit' || input === '/quit') {
+    if (input === 'exit' || input === 'quit') {
       if (termState.busy) {
         termState.exitAfterDrain = true;
         // Interactive: don't run the backlog after an exit decision.
@@ -5848,13 +5110,13 @@ In-chat commands:
       }
       if (termState.busyMode === 'steer') {
         termState.steerInbox.push(input);
-        console.log(`${ELECTRIC}⚡${R} Steer for next step: '${shownInput}' ${DIM_BLUE}(applied between steps; /busy queue to wait instead)${R}`);
+        console.log(`${ELECTRIC}⚡${R} Steer for next step: '${shownInput}' ${DIM_BLUE}(applied between steps; Tab queues while busy)${R}`);
         showWorkingPrompt();
         return;
       }
       if (!termState.tipShown) {
         termState.tipShown = true;
-        console.log(`${DIM_BLUE}${ITALIC}(tip) Your message interrupted the current run. Use /busy queue to queue messages instead, or /busy steer to inject mid-run. This tip only shows once.${R}`);
+        console.log(`${DIM_BLUE}${ITALIC}(tip) Your message interrupted the current run. Press Tab while busy to queue the next line, or wait until the turn finishes. This tip only shows once.${R}`);
       }
       console.log(`${ELECTRIC}⚡${R} New message detected, interrupting...`);
       console.log(`${ELECTRIC}⚡${R} Sending after interrupt: '${shownInput}'`);
@@ -5866,10 +5128,6 @@ In-chat commands:
   };
   rl.on('line', (line) => {
     // Join a pasted multi-line paragraph so the whole long paragraph folds as one clip.
-    // While the slash menu is open it owns Enter. A leaked readline line
-    // such as "agent" must not close the menu or start a chat turn.
-    if (slashPickerOpen) return;
-    if (slashPickerInjecting && !String(line || '').trim().startsWith('/')) return;
     if (!process.stdin.isTTY) {
       acceptTerminalLine(line);
       return;

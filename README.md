@@ -122,11 +122,11 @@ Switching models — three surfaces, same underlying selection:
 - `/level <low|medium|high>` sets the reasoning hint for the session. `/save` persists
   provider/model to config.
 
-**NVIDIA Integrate (optional cloud provider):** `/nvidia` or `--nvidia` uses
-`https://integrate.api.nvidia.com/v1`. Store your key with
-`/vault action=set name=nvidia_api_key` (never paste the key in chat), or set
-`NVIDIA_API_KEY` / `NvidiaApiKey` in config. Default model id:
-`moonshotai/kimi-k3.1-pro`. Persist with `Provider: nvidia` and `NvidiaModel` via `/save`.
+**NVIDIA Integrate (optional cloud provider):** `provider nvidia` or `--nvidia` uses
+`https://integrate.api.nvidia.com/v1` with the one NVIDIA model
+`moonshotai/kimi-k3.1-pro`. Store your key with
+vault `nvidia_api_key` (never paste the key in chat), or set
+`NVIDIA_API_KEY` / `NvidiaApiKey` in config. Persist with `provider save`.
 
 ## Conversation vs. agent mode
 

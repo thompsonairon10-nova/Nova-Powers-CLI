@@ -76,6 +76,30 @@ test('empty verify command is rejected and cannot serve as a verification receip
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a read-only status command is not treated as unverified mutation', () => {
+  const { result, calls } = runScript([
+    { tool: 'run_command', cmd: 'git status --short' },
+    'Done — the working tree status is shown above.',
+  ], 'Show git status');
+  assert.match(result, /working tree status/i, `inspection reply must stay intact, got: ${result.slice(0, 200)}`);
+  assert.doesNotMatch(result, /has not been verified yet/i);
+  assert.equal(calls, 2);
+});
+
+test('a passing check command after an edit clears verification even when it is not a named suite receipt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nova-verify-cmd-'));
+  try {
+    const sample = join(dir, 'sample.js');
+    const { result, calls } = runScript([
+      { tool: 'write_file', path: sample, content: 'export const x = 1;\n' },
+      { tool: 'verify', cmd: `node --check ${sample}` },
+      'Done — fixed and verified.',
+    ]);
+    assert.match(result, /fixed and verified/i, `passing check should be allowed through, got: ${result.slice(0, 200)}`);
+    assert.equal(calls, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a real passing suite after an edit still clears verification (no regression)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nova-verify-ok-'));
   try {

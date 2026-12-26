@@ -16,9 +16,13 @@ var livePID: Int32?
 if args.first == "live-input" {
     guard args.count == 2, let pid = Int32(args[1]),
           let input = try? JSONDecoder().decode([String].self, from: FileHandle.standardInput.readDataToEndOfFile()),
-          let kind = input.first, ["click","move","button","keys","focus","type","scroll"].contains(kind) else { fail("Invalid input") }
+          let kind = input.first, ["click","move","button","keys","focus","type","scroll","ax-press"].contains(kind) else { fail("Invalid input") }
     livePID = pid
     args = input
+}
+func pointer() -> [String: Double] {
+    guard let p = CGEvent(source: nil)?.location else { return [:] }
+    return ["x": Double(p.x), "y": Double(p.y)]
 }
 func checkFront() {
     if let pid = livePID, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
@@ -56,7 +60,108 @@ func postMouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton, _
     if click > 0 { event.setIntegerValueField(.mouseEventClickState, value: click) }
     event.post(tap: .cghidEventTap)
 }
+// OpenUltron-inspired semantic controls: read explicitly named, actionable
+// AX nodes only, never AXValue contents; no screenshots in this path.
+let semanticRoles: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton", "AXMenuItem",
+    "AXPopUpButton", "AXDisclosureTriangle", "AXLink"]
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var result: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success else { return nil }
+    return result
+}
+func elementAttribute(_ element: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = attribute(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+func stringAttribute(_ element: AXUIElement, _ name: String) -> String {
+    return attribute(element, name) as? String ?? ""
+}
+func elementRect(_ element: AXUIElement) -> CGRect? {
+    guard let pv = attribute(element, "AXPosition"), CFGetTypeID(pv) == AXValueGetTypeID(),
+          let sv = attribute(element, "AXSize"), CFGetTypeID(sv) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(pv as! AXValue, .cgPoint, &point),
+          AXValueGetValue(sv as! AXValue, .cgSize, &size),
+          point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite,
+          size.width > 0, size.height > 0 else { return nil }
+    return CGRect(origin: point, size: size)
+}
+func canPress(_ element: AXUIElement) -> Bool {
+    var actions: CFArray?
+    guard AXUIElementCopyActionNames(element, &actions) == .success,
+          let names = actions as? [String], names.contains("AXPress") else { return false }
+    return (attribute(element, "AXEnabled") as? Bool) == true
+}
+func safeLabel(_ text: String) -> String? {
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty, value.count <= 100, value.range(of: "[\\x00-\\x1f]", options: .regularExpression) == nil,
+          value.range(of: "(?i)\\b(?:nvapi-|sk[-_]|bearer\\s|password|passcode|payment|credit card|PIN)\\b|\\d{6,}", options: .regularExpression) == nil else { return nil }
+    return value
+}
+struct SemanticControl {
+    let path: String
+    let role: String
+    let label: String
+    let element: AXUIElement
+    var output: [String: Any] { ["path": path, "role": role, "label": label] }
+}
+func semanticWindow(_ pid: Int32) -> (controls: [SemanticControl], secure: Bool, bounded: Bool)? {
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    guard let window = elementAttribute(app, "AXFocusedWindow"),
+          let bounds = elementRect(window) else { return nil }
+    var stack: [(AXUIElement, [Int])] = [(window, [])]
+    var controls = [SemanticControl]()
+    var visited = 0
+    var secure = false
+    var bounded = false
+    let deadline = Date().addingTimeInterval(4)
+    while let (node, path) = stack.popLast() {
+        guard visited < 300, controls.count < 60, Date() < deadline else { bounded = true; break }
+        visited += 1
+        let role = stringAttribute(node, "AXRole")
+        let subrole = stringAttribute(node, "AXSubrole")
+        if subrole == "AXSecureTextField" || role == "AXSecureTextField" { secure = true; continue }
+        if semanticRoles.contains(role), canPress(node), let rect = elementRect(node),
+           bounds.contains(CGPoint(x: rect.midX, y: rect.midY)),
+           CGDisplayBounds(CGMainDisplayID()).contains(CGPoint(x: rect.midX, y: rect.midY)),
+           let label = safeLabel(stringAttribute(node, "AXTitle").isEmpty
+               ? stringAttribute(node, "AXDescription") : stringAttribute(node, "AXTitle")) {
+            controls.append(SemanticControl(path: path.map(String.init).joined(separator: "."), role: role, label: label, element: node))
+        }
+        if let children = attribute(node, "AXChildren") as? [AXUIElement], !children.isEmpty {
+            if path.count >= 10 { bounded = true; continue }
+            if children.count > 300 { bounded = true }
+            for i in children.prefix(300).indices.reversed() { stack.append((children[i], path + [i])) }
+        }
+    }
+    return (controls, secure, bounded)
+}
 switch action {
+case "ax-info":
+    trusted()
+    guard let app = NSWorkspace.shared.frontmostApplication,
+          let snapshot = semanticWindow(app.processIdentifier) else { fail("Accessibility controls unavailable for this window.") }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { fail("Foreground application changed") }
+    reply(["ok": true, "pid": Int(app.processIdentifier), "app": app.localizedName ?? "",
+           "controls": snapshot.secure ? [] : snapshot.controls.map { $0.output },
+           "secure": snapshot.secure, "bounded": snapshot.bounded, "pointer": pointer()])
+case "ax-press":
+    trusted()
+    guard let pid = livePID, args.count == 6, let originalX = Double(args[4]), let originalY = Double(args[5]),
+          let snapshot = semanticWindow(pid), !snapshot.secure, !snapshot.bounded,
+          let target = snapshot.controls.first(where: { $0.path == args[1] && $0.role == args[2] && $0.label == args[3] }) else {
+        fail("Control changed or cannot be safely confirmed.")
+    }
+    checkFront()
+    guard let current = CGEvent(source: nil)?.location,
+          originalX.isFinite, originalY.isFinite,
+          hypot(Double(current.x) - originalX, Double(current.y) - originalY) <= 40 else {
+        fail("Owner moved the pointer.")
+    }
+    guard AXUIElementPerformAction(target.element, "AXPress" as CFString) == .success else { fail("Accessibility press failed.") }
+    reply(["ok": true])
 case "live-info":
     guard let app = NSWorkspace.shared.frontmostApplication else { fail("No foreground app") }
     let bounds = CGDisplayBounds(CGMainDisplayID())
@@ -76,7 +181,7 @@ case "live-info":
         } catch { fail("Could not read screen text") }
     }
     reply(["ok": true, "pid": Int(app.processIdentifier), "app": app.localizedName ?? "",
-           "width": bounds.width, "height": bounds.height, "labels": labels])
+           "width": bounds.width, "height": bounds.height, "labels": labels, "pointer": pointer()])
 case "status":
     reply(["ok": true, "platform": "macos", "accessibility": AXIsProcessTrusted()])
 case "prompt":
@@ -156,6 +261,11 @@ case "keys":
 case "type":
     trusted()
     guard args.count == 2, args[1].utf16.count <= 4000 else { fail("Text must be at most 4000 UTF-16 units.") }
+    if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+       let focused = elementAttribute(AXUIElementCreateApplication(pid), "AXFocusedUIElement"),
+       stringAttribute(focused, "AXSubrole") == "AXSecureTextField" {
+        fail("Enter secure credentials yourself.")
+    }
     // Send complete Unicode scalars so surrogate pairs stay together.
     for scalar in args[1].unicodeScalars {
         checkFront()

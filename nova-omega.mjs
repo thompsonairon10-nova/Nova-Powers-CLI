@@ -122,7 +122,18 @@ function probeCoreHealth() {
   });
 }
 
+let coreGuardBusy = false;
 async function proactiveGuardCore() {
+  if (coreGuardBusy) return;
+  coreGuardBusy = true;
+  try {
+    await proactiveGuardCoreOnce();
+  } finally {
+    coreGuardBusy = false;
+  }
+}
+
+async function proactiveGuardCoreOnce() {
   // Runtime version awareness: if this long-lived process loaded code
   // that has since been replaced on disk, say so ONCE per disk revision
   // (never auto-restart — replacement needs owner authorization and a
@@ -160,7 +171,21 @@ async function proactiveGuardCore() {
   }
 }
 
+let phoneGuardBusy = false;
 async function proactiveGuardPhone() {
+  // A slow MCP/self-heal stall can let the first check and the 15s
+  // interval start together. One in-flight check keeps the connect
+  // line from printing twice for the same phone.
+  if (phoneGuardBusy) return;
+  phoneGuardBusy = true;
+  try {
+    await proactiveGuardPhoneOnce();
+  } finally {
+    phoneGuardBusy = false;
+  }
+}
+
+async function proactiveGuardPhoneOnce() {
   // Owner order: announce a phone connection/pairing ONCE, plainly
   // (what it paired to), then stay quiet. No Samsung/locking/throttle
   // narration lines — armor and whitelist fixes run silently.
@@ -170,11 +195,15 @@ async function proactiveGuardPhone() {
   const online = !!serial;
   brain.phoneOnline = online;
 
-  // Same phone can appear twice (IP:port + mDNS alias) — announce
+  // Same phone can appear twice (USB serial + wireless IP:port) — announce
   // once per connection, target the preferred IP serial for shell cmds.
   const serialsNow = devRes.out.split('\n').filter(l => l.includes('\tdevice')).map(l => l.split('\t')[0].trim());
   const preferred = serialsNow.find(s => /^\d+\.\d+\.\d+\.\d+:\d+$/.test(s)) || serial;
   if (online && (brain.lastPhoneState !== 'online' || !brain.phoneSerial)) {
+    // Claim the connection before the model lookup. Otherwise a second
+    // monitor pass can pass the same check and print the line again.
+    brain.lastPhoneState = 'online';
+    brain.phoneSerial = preferred;
     let label = preferred;
     try {
       const [model, ver] = await Promise.all([
@@ -186,7 +215,6 @@ async function proactiveGuardPhone() {
       if (v && !/more than one|error/i.test(v)) label += ` · Android ${v}`;
     } catch {}
     console.log(`${D}[phone] Connected — ADB debugging: ${label}${R}`);
-    brain.phoneSerial = preferred;
     await applyLevel5Armor(preferred);
     await syncBrainToPhone();
   }

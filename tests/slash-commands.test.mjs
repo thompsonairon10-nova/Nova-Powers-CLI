@@ -3,100 +3,73 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { looksLikePath, looksLikeSlashCommand, classifyTerminalClip } from '../nova-terminal-clip.mjs';
 
-// Isolate all Nova state before importing the CLI module.
-const STORE = mkdtempSync(join(tmpdir(), 'nova-slash-audit-'));
+const STORE = mkdtempSync(join(tmpdir(), 'nova-slash-removed-'));
 process.env.NOVA_LINK_HOME = STORE;
 process.env.NOVA_STORE = STORE;
 
 const cli = await import('../nova-powers.mjs');
-const { terminalCommandCatalog, filterTerminalCommandCatalog } = await import('../nova-terminal-catalog.mjs');
-const { TOOL_CATALOG } = await import('../nova-tool-catalog.mjs');
-
 const SRC = readFileSync(new URL('../nova-powers.mjs', import.meta.url), 'utf8');
 
-function explicitCmds() {
-  const found = new Set();
-  for (const m of SRC.matchAll(/cmd === '([a-z0-9_-]+)'/g)) found.add(m[1]);
-  for (const m of SRC.matchAll(/cmd === "([a-z0-9_-]+)"/g)) found.add(m[1]);
-  return found;
-}
-
-test('slash picker filter matches command prefix first', () => {
-  const catalog = terminalCommandCatalog();
-  const adb = filterTerminalCommandCatalog(catalog, 'adb');
-  assert.ok(adb.some(item => item.command === '/adb'));
-  assert.ok(adb.every(item => item.command.slice(1).toLowerCase().startsWith('adb')));
-  const a = filterTerminalCommandCatalog(catalog, 'a');
-  assert.ok(a.length > adb.length);
-  assert.ok(a.every(item => item.command.slice(1).toLowerCase().startsWith('a')));
-  assert.ok(!a.some(item => item.command === '/151-strategies-bot-handoff'));
+test('terminal chat no longer routes lines starting with / as commands', () => {
+  assert.ok(!SRC.includes('Unknown command:'));
+  assert.ok(!/if\s*\(\s*!droppedPath\s*&&\s*lower\.startsWith\('\/'\)/.test(SRC));
+  assert.ok(!SRC.includes('terminalCommandCatalog'));
+  assert.ok(!SRC.includes('openSlashPicker'));
 });
 
-test('every catalogued slash command has a dispatch path', () => {
-  const explicit = explicitCmds();
-  const toolNames = new Set(TOOL_CATALOG.map(([n]) => n));
-  const catalog = terminalCommandCatalog();
-  assert.ok(catalog.length > 100, `catalog too small: ${catalog.length}`);
-  const uncovered = [];
-  for (const item of catalog) {
-    const cmd = item.command.slice(1);
-    if (explicit.has(cmd)) continue;
-    if (cmd.startsWith('reverse_') || cmd === 'reverse') continue; // reverse family handler
-    if (toolNames.has(cmd)) continue; // generic TOOL_CATALOG fallback
-    if (item.kind === 'skill') continue; // skill-name fallback before Unknown command
-    uncovered.push(cmd);
+test('slash-looking text is not confused with Mac paths', () => {
+  assert.equal(looksLikeSlashCommand('/models'), true);
+  assert.equal(looksLikePath('/models'), false);
+  assert.equal(looksLikeSlashCommand('/users/aironthompson'), false);
+  assert.equal(looksLikePath('/users/aironthompson'), true);
+  assert.equal(classifyTerminalClip('/models'), null);
+});
+
+test('/models and /help are ordinary input (no unknown-command path)', async () => {
+  const logs = [];
+  const orig = console.log;
+  console.log = (...args) => {
+    logs.push(args.map(a => String(a)).join(' '));
+    orig(...args);
+  };
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 50);
+  try {
+    await cli.handleInput('/models', null, { signal: ac.signal, steerInbox: [] });
+    await cli.handleInput('/help', null, { signal: ac.signal, steerInbox: [] });
+  } catch {
+    // aborted agent turn is fine
+  } finally {
+    console.log = orig;
   }
-  assert.deepEqual(uncovered, [], `commands with no dispatch path: ${uncovered.join(', ')}`);
+  assert.ok(!logs.some(l => /Unknown command/i.test(l)));
+  assert.ok(!logs.some(l => /Powers slash commands/i.test(l)));
 });
 
-test('key commands dispatch to their named behavior (source anchors)', () => {
-  // /agent must NOT fall through to the model picker.
-  assert.match(SRC, /if \(cmd === 'agent'\) \{\s*\n\s*console\.log\(`\$\{GR\}Agent mode/);
-  // /models family goes to the provider/model handler.
-  assert.match(SRC, /cmd === 'models' \|\| cmd === 'm'/);
-  // /mode family incl. aliases sets approval mode.
-  assert.match(SRC, /cmd === 'mode' \|\| cmd === 'auto'/);
-  // Generic tool fallback exists before Unknown command.
-  assert.ok(SRC.indexOf('TOOL_CATALOG.some') > -1 && SRC.indexOf('TOOL_CATALOG.some') < SRC.indexOf('Unknown command'));
-  // Reverse family dispatched before Unknown command.
-  assert.ok(SRC.indexOf("cmd.startsWith('reverse_')") > -1);
-  // Skill names dispatch before Unknown command.
-  assert.ok(SRC.indexOf('runSkillCommand(skillCmd.name') > -1 && SRC.indexOf('runSkillCommand(skillCmd.name') < SRC.indexOf('Unknown command'));
-});
-
-test('skills are slash commands and a video path uses the watch skill', () => {
-  const catalog = terminalCommandCatalog();
-  assert.ok(catalog.some(item => item.command === '/youtube-content' && item.kind === 'skill'));
-  assert.ok(catalog.some(item => item.command === '/watch' && item.kind === 'shortcut'));
-  assert.match(SRC, /cmd === 'watch' && isVideoWatchRequest\(rest\)/);
-});
-
-test('approvalMode gates consequential actions (review holds, auto runs)', async () => {
+test('approval mode uses typed mode commands', async () => {
   const fakeLLM = async () => { throw new Error('no llm needed'); };
   const vaultGet = { tool: 'vault', action: 'get', name: 'definitely-not-a-real-entry' };
 
-  await cli.handleInput('/mode review');
+  await cli.handleInput('mode review');
   const held = await cli.executeAction(vaultGet, fakeLLM, false);
-  assert.equal(held.needsApproval, true, `review mode must hold vault access, got: ${JSON.stringify(held).slice(0, 200)}`);
+  assert.equal(held.needsApproval, true);
 
-  await cli.handleInput('/mode auto');
+  cli.setApprovalMode('auto');
   const ran = await cli.executeAction(vaultGet, fakeLLM, false);
-  assert.notEqual(ran.needsApproval, true, 'auto mode must not hold vault access');
-  assert.match(String(ran.error || ''), /No vault entry/, `expected clean vault miss, got: ${JSON.stringify(ran).slice(0, 200)}`);
+  assert.notEqual(ran.needsApproval, true);
+  assert.match(String(ran.error || ''), /No vault entry/);
 
-  // Restore a clean default for any later tests in this process.
-  await cli.handleInput('/mode auto');
+  cli.setApprovalMode('auto');
 });
 
 test('approval mode persists to disk and status bar shows it', async () => {
-  await cli.handleInput('/mode review');
-  // nova-powers.mjs STORE honors NOVA_STORE (set to the temp STORE
-  // above), falling back to ~/.nova-cli — read the persisted file there.
-  const persisted = JSON.parse(readFileSync(join(process.env.NOVA_STORE || join(process.env.HOME, '.nova-cli'), 'approval-mode.json'), 'utf8'));
+  await cli.handleInput('mode review');
+  const persisted = JSON.parse(readFileSync(join(process.env.NOVA_STORE, 'approval-mode.json'), 'utf8'));
   assert.equal(persisted.mode, 'review');
   assert.match(cli.statusBarText({ model: 'x', health: {} }), /REVIEW/);
-  await cli.handleInput('/mode auto');
+  cli.setApprovalMode('auto');
   assert.match(cli.statusBarText({ model: 'x', health: {} }), /AUTO-APPROVAL/);
 });
 

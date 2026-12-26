@@ -303,7 +303,7 @@ export function clipCard(clip, cols = 80) {
     : clip.kind === 'zip' ? `${clip.name} · ${clip.clonedFiles ?? clip.count} files`
     : clip.kind === 'file' ? `${clip.name} · ${clip.bytes} bytes`
     : `${clip.count} ${clip.count === 1 ? 'line' : 'lines'} · ${clip.bytes} chars`;
-  const line = `📎 Clip · ${clip.kind} · ${detail} · /clip open ${clip.id}`;
+  const line = `📎 Clip · ${clip.kind} · ${detail} · id ${clip.id}`;
   const width = Math.max(24, Number(cols) || 80);
   return line.length > width ? `${line.slice(0, width - 1)}…` : line;
 }
@@ -359,5 +359,5 @@ export function handleClipCommand(rest, store) {
     return clips.map(clip => clipLabel(clip)).join('\n');
   }
   if (action === 'open') return formatClipOpen(readClip(parts[1], store));
-  return 'Use /clip list or /clip open <id>.';
+  return 'Use clip list or clip open <id> (library helper; not a chat command).';
 }

@@ -52,6 +52,9 @@ try {
     assert.equal(theme.isCompletionClaim("Done — the file was deleted."), true);
     assert.equal(theme.isCompletionClaim("Created the file successfully."), true);
     assert.equal(theme.isCompletionClaim("The test exited with code 1."), false);
+    assert.equal(theme.isInspectionCommand('git status --short | wc -l'), true);
+    assert.equal(theme.isInspectionCommand('git commit -m done'), false);
+    assert.equal(theme.isCheckCommand('node --check sample.js'), true);
     const blocker = theme.professionalBlocker();
     assert.ok(!/sorry|as an ai|can '?t|cannot/i.test(blocker), 'blocker line carries no refusal language');
     assert.match(blocker, /nothing was changed/i);
@@ -251,7 +254,7 @@ try {
   });
   await checkAsync('self-upgrade approval holds (absorb/evolve/install/self-heal)', async () => {
     const pw = await import('./nova-powers.mjs');
-    await pw.handleInput('/mode review'); // holds fire in review mode (auto bypasses)
+    await pw.setApprovalMode('review'); // holds fire in review mode (auto bypasses)
     const noLlm = async () => { throw new Error('no llm needed'); };
     const a1 = await pw.executeAction({ tool: 'absorb_skill', source: 'https://example.com/SKILL.md', name: 'approval-gate-test' }, noLlm);
     assert.equal(a1.needsApproval, true);
@@ -283,7 +286,7 @@ try {
     assert.equal(tr.ok, false);
     // Auto-approval (full access): the same consequential actions run
     // without a hold; hard safety blocks (signing material) still apply.
-    await pw.handleInput('/mode auto');
+    pw.setApprovalMode('auto');
     const autoVault = await pw.executeAction({ tool: 'vault', action: 'get', name: 'definitely-not-a-real-entry' }, noLlm);
     assert.notEqual(autoVault.needsApproval, true);
     assert.match(String(autoVault.error || ''), /No vault entry/);

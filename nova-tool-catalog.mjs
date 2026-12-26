@@ -22,7 +22,7 @@ export const TOOL_CATALOG = [
   ['phone_link', 'Task/action to phone Nova over live link (action: status/pairing/task/tap/swipe/type/shot/shell; text)'],
   ['phone_workshop', 'PC phone workshop (action: status/build/verify/install)'],
   ['droid_phone', 'Droid phone MCP control (action: status/tools/call; name + arguments for call)'],
-  ['computer', 'Full PC control (action: exec/ps/kill/services/registry/net/disk/screenshot/windows/keys/click/audio/env/power/apps...)'],
+  ['computer', 'Full PC control (action: exec/ps/kill/services/registry/net/disk/screenshot/windows/keys/click/audio/env/power/apps; live operation semantic or semantic-press with explicit approval, frame/control; untrusted labels)'],
   ['browser', 'Playwright browser automation (action: open/click/fill/text/shot/evaluate/run flow...)'],
   ['antigravity', 'Google Antigravity agent via agy CLI (action: status|ask|new|send|metadata; prompt, conversation/session, model, mode plan|accept-edits|auto, sandbox default true, timeoutMs). ask/send/new need approval.'],
   ['opencode', 'OpenCode agent CLI (action: status|ask|new|send|metadata; prompt, session, title, model, archived, timeoutMs). ask/send/new need approval.'],

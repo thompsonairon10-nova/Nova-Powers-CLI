@@ -5,10 +5,10 @@ import { randomUUID } from 'node:crypto';
 const filename = 'terminal-model-selection.json';
 
 export function validateTerminalModel(provider, model) {
-  if (!['openrouter', 'local', 'experiential', 'nvidia'].includes(provider)) return null;
+  if (!['openrouter', 'local', 'experiential', 'nvidia', 'omniroute'].includes(provider)) return null;
   const id = String(model || '').trim();
   if (id && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(id)) return null;
-  if (provider === 'openrouter' && !id) return null;
+  if ((provider === 'openrouter' || provider === 'omniroute') && !id) return null;
   return { provider, model: id };
 }
 

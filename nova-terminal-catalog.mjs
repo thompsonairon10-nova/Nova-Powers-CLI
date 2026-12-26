@@ -77,6 +77,8 @@ const SHORTCUTS = [
   ['model', 'Choose a model by id or number'],
   ['local', 'Use the Mac local model'],
   ['experiential', 'Use Experiential Labs models'],
+  ['omniroute', 'Use OmniRoute smart router (omniroute serve)'],
+  ['oroute', 'Alias for provider omniroute'],
   ['level', 'Set reasoning level'],
   ['status', 'Show provider and model status'],
   ['runtime', 'Show loaded runtime revision, staleness, processes and duplicates (/runtime [freshness|processes|duplicates|repair_lookup|restart_safety|verify_restart])'],

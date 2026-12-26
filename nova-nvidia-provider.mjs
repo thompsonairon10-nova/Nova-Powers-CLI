@@ -1,18 +1,19 @@
 export const NVIDIA_API_BASE = 'https://integrate.api.nvidia.com/v1';
 export const DEFAULT_NVIDIA_MODEL = 'moonshotai/kimi-k3.1-pro';
+export const NVIDIA_MODELS = Object.freeze([
+  { id: DEFAULT_NVIDIA_MODEL, name: 'Kimi K3.1 Pro' },
+]);
 
 export function isNvidiaProvider(provider) {
   return String(provider || '').toLowerCase() === 'nvidia';
 }
 
-export function normalizeNvidiaModel(model) {
-  const id = String(model || '').trim();
-  return id || DEFAULT_NVIDIA_MODEL;
+export function normalizeNvidiaModel(_model) {
+  return DEFAULT_NVIDIA_MODEL;
 }
 
-export function nvidiaApiKeyFromEnvAndConfig(cfg = {}, session = {}) {
-  return session.apiKeyOverride
-    || process.env.NVIDIA_API_KEY
+export function nvidiaApiKeyFromEnvAndConfig(cfg = {}, _session = {}) {
+  return process.env.NVIDIA_API_KEY
     || process.env.NOVA_NVIDIA_API_KEY
     || cfg.NvidiaApiKey
     || '';
@@ -31,22 +32,9 @@ export async function resolveNvidiaApiKey({ cfg = {}, session = {}, vaultGet } =
   }
 }
 
-export async function fetchNvidiaModels(apiKey, { filter = '', signal } = {}) {
-  if (!apiKey) throw new Error('No NVIDIA API key configured. Store nvidia_api_key in the vault, set NVIDIA_API_KEY, or add NvidiaApiKey to config (never paste keys in chat).');
-  const base = NVIDIA_API_BASE.replace(/\/+$/, '');
-  const res = await fetch(`${base}/models`, {
-    headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-    signal: signal || AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`NVIDIA model list failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
-  const data = await res.json();
-  const items = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
+export async function fetchNvidiaModels(_apiKey, { filter = '' } = {}) {
   const q = String(filter || '').trim().toLowerCase();
-  return items
-    .filter(m => typeof m?.id === 'string' && m.id)
-    .filter(m => !q || m.id.toLowerCase().includes(q) || String(m.name || '').toLowerCase().includes(q))
-    .map(m => ({ id: m.id, name: String(m.name || m.id) }))
-    .sort((a, b) => a.id.localeCompare(b.id));
+  return NVIDIA_MODELS.filter(m => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
 }
 
 export function nvidiaChatPayload({ model, messages, maxTokens, level, tools }) {
