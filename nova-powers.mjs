@@ -998,12 +998,19 @@ export function providerStatus() {
       return hit?.ok === false ? '' : String(hit?.value || '').trim();
     } catch { return ''; }
   })();
+  const omnirouteVaultKey = (() => {
+    if (provider !== 'omniroute') return '';
+    try {
+      const hit = SisterMind.vaultRecall('omniroute_api_key');
+      return hit?.ok === false ? '' : String(hit?.value || '').trim();
+    } catch { return ''; }
+  })();
   const hasApiKey = local
     ? true
     : provider === 'nvidia'
       ? !!(nvidiaApiKeyFromEnvAndConfig(cfg, session) || nvidiaVaultKey)
       : provider === 'omniroute'
-        ? !!omnirouteApiKeyFromEnvAndConfig(cfg, session)
+        ? !!(omnirouteApiKeyFromEnvAndConfig(cfg, session) || omnirouteVaultKey)
       : provider === 'experiential'
         ? !!(process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey)
         : !!(session.apiKeyOverride || cfg.ApiKey);
@@ -1011,8 +1018,11 @@ export function providerStatus() {
     ? (process.env.NVIDIA_API_KEY || process.env.NOVA_NVIDIA_API_KEY ? 'env'
       : cfg.NvidiaApiKey ? 'config'
         : nvidiaVaultKey ? 'vault' : 'none')
+    : provider === 'omniroute'
+      ? (process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || process.env.NOVA_OMNIROUTE_API_KEY ? 'env'
+        : cfg.OmniRouteApiKey ? 'config'
+          : omnirouteVaultKey ? 'vault' : 'none')
     : session.apiKeyOverride ? 'runtime'
-      : provider === 'omniroute' && cfg.OmniRouteApiKey ? 'config'
       : provider === 'experiential' && cfg.ExperientialApiKey ? 'config'
         : cfg.ApiKey ? 'config' : 'none';
   return { provider, model, base, local, hasApiKey, keySource, godMode: isGodMode() };

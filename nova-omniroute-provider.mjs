@@ -63,24 +63,48 @@ export function omnirouteChatPayload({ model, messages, maxTokens, level, tools 
   return payload;
 }
 
+function omniRouteHost(baseV1) {
+  return String(baseV1 || DEFAULT_OMNIROUTE_HOST)
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/i, '')
+    .replace(/\/v1$/i, '');
+}
+
+function normalizeOmniRouteCatalog(data) {
+  if (Array.isArray(data?.data) && data.data.length) {
+    return data.data
+      .filter(m => typeof m?.id === 'string' && m.id)
+      .map(m => ({ id: m.id, name: String(m.name || m.id) }));
+  }
+  if (Array.isArray(data?.models) && data.models.length) {
+    return data.models
+      .filter(m => m && m.available !== false)
+      .map(m => {
+        const id = String(m.fullModel || m.alias || m.model || m.id || '').trim();
+        return id ? { id, name: String(m.name || id) } : null;
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export async function fetchOmniRouteModels(apiKey, { baseV1, filter = '', signal } = {}) {
   if (!apiKey) throw new Error('No OmniRoute API key configured. Set OMNIROUTE_API_KEY, add OmniRouteApiKey to ~/.nova-cli/config.json, or vault omniroute_api_key.');
   const v1 = String(baseV1 || DEFAULT_OMNIROUTE_HOST + '/v1').replace(/\/+$/, '');
-  const res = await fetch(`${v1}/models`, {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal: signal || AbortSignal.timeout(20000),
-  });
+  const headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
+  const timeout = signal || AbortSignal.timeout(20000);
+  const res = await fetch(`${v1}/models`, { headers, signal: timeout });
   if (!res.ok) {
     const hint = res.status === 502 || res.status === 503 || res.status === 0
       ? ' Is OmniRoute running? Start with: omniroute serve'
       : '';
     throw new Error(`OmniRoute model list failed (${res.status}): ${(await res.text()).slice(0, 300)}.${hint}`);
   }
-  const data = await res.json();
-  const items = Array.isArray(data.data) ? data.data : [];
+  let models = normalizeOmniRouteCatalog(await res.json());
+  if (!models.length) {
+    const catalog = await fetch(`${omniRouteHost(v1)}/api/models`, { headers, signal: timeout });
+    if (catalog.ok) models = normalizeOmniRouteCatalog(await catalog.json());
+  }
   const q = String(filter || '').trim().toLowerCase();
-  return items
-    .filter(m => typeof m?.id === 'string' && m.id)
-    .filter(m => !q || m.id.toLowerCase().includes(q) || String(m.name || '').toLowerCase().includes(q))
-    .map(m => ({ id: m.id, name: String(m.name || m.id) }));
+  return models.filter(m => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
 }

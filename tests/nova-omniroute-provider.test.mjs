@@ -62,3 +62,26 @@ test('fetchOmniRouteModels parses OpenAI-style list', async () => {
     globalThis.fetch = original;
   }
 });
+
+test('fetchOmniRouteModels falls back to /api/models when /v1/models is empty', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/api/models')) {
+      return {
+        ok: true,
+        async json() {
+          return { models: [{ fullModel: 'cfp/zai-org/glm-5.2', name: 'GLM 5.2', available: true }] };
+        },
+        async text() { return ''; },
+      };
+    }
+    return { ok: true, async json() { return { object: 'list', data: [] }; }, async text() { return ''; } };
+  };
+  try {
+    const models = await fetchOmniRouteModels('mock-key', { baseV1: 'http://localhost:20128/api/v1' });
+    assert.equal(models.length, 1);
+    assert.equal(models[0].id, 'cfp/zai-org/glm-5.2');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
