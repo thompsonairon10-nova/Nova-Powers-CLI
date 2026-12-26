@@ -22,6 +22,10 @@ import {
   classifyTerminalClip, saveTerminalClip, clipCard, clipPrompt, clipAnswer, looksLikePath,
 } from './nova-terminal-clip.mjs';
 import {
+  parseSlashMenu, slashMenuHelp, listProviderModels, SLASH_PROVIDERS,
+} from './nova-slash-menu.mjs';
+import { runSlashClickChild } from './nova-slash-click.mjs';
+import {
   NVIDIA_API_BASE, DEFAULT_NVIDIA_MODEL, fetchNvidiaModels, nvidiaChatPayload,
   normalizeNvidiaModel, resolveNvidiaApiKey, nvidiaApiKeyFromEnvAndConfig, isNvidiaProvider,
 } from './nova-nvidia-provider.mjs';
@@ -1299,6 +1303,240 @@ async function printNvidiaModels(filter = '') {
   console.log(`\n${D}Use:${R} provider nvidia  ${D}(then provider save to keep it)${R}`);
   console.log(`${D}API key:${R} vault action=set name=nvidia_api_key  ${D}or${R} NVIDIA_API_KEY env  ${D}(never paste the key in chat)${R}\n`);
   return models;
+}
+
+async function fetchExperientialModels(filter = '') {
+  const apiKey = process.env.EXPERIENTIAL_API_KEY || cfg.ExperientialApiKey || '';
+  if (!apiKey) throw new Error('No EXPERIENTIAL_API_KEY configured.');
+  const res = await fetch('https://api.experientiallabs.ai/v1/models', {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Experiential model list failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  const data = await res.json();
+  const items = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
+  const q = String(filter || '').trim().toLowerCase();
+  return items
+    .filter(m => typeof m?.id === 'string' && m.id)
+    .filter(m => !q || m.id.toLowerCase().includes(q) || String(m.name || '').toLowerCase().includes(q))
+    .map(m => ({ id: m.id, name: String(m.name || m.id) }));
+}
+
+async function fetchLocalModels(filter = '') {
+  const base = (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
+  const fallback = [{ id: session.localModel || cfg.LocalModel || 'qwen3.5:4b', name: 'Local model' }];
+  try {
+    const res = await fetch(`${base}/models`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return fallback;
+    const data = await res.json();
+    const items = Array.isArray(data.data) ? data.data : (Array.isArray(data.models) ? data.models : []);
+    const q = String(filter || '').trim().toLowerCase();
+    const models = items
+      .map(m => ({ id: String(m.id || m.name || ''), name: String(m.name || m.id || '') }))
+      .filter(m => m.id)
+      .filter(m => !q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+    return models.length ? models : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function slashModelDeps() {
+  return {
+    fetchNvidiaModels,
+    fetchOpenRouterModels,
+    fetchOmniRouteModels,
+    resolveOmniRouteApiKey: () => resolveOmniRouteApiKey({ cfg, session, vaultGet: omnirouteVaultGet }),
+    omniRouteBase: () => resolveOmniRouteV1Base(cfg, session),
+    fetchExperientialModels,
+    fetchLocalModels,
+  };
+}
+
+function printSlashModels(provider, models, selected) {
+  console.log(`\n${CY}${B}${provider}${R} ${D}- ${models.length} model${models.length === 1 ? '' : 's'}${R}`);
+  for (const m of models) {
+    const mark = m.id === selected ? `${GR}›${R}` : ' ';
+    console.log(` ${mark} ${m.id}${m.name && m.name !== m.id ? `  ${D}${m.name}${R}` : ''}`);
+  }
+}
+
+async function pickSlashClick(items, { title, selectedId = '', rl = null } = {}) {
+  if (!items?.length || !process.stdin.isTTY || !rl) return undefined;
+  const itemsFile = join(STORE, 'slash-click-items.json');
+  const resultFile = join(STORE, 'slash-click-result.json');
+  try {
+    writeFileSync(itemsFile, JSON.stringify({ title, selectedId, items }));
+    writeFileSync(resultFile, '');
+  } catch {
+    return undefined;
+  }
+  try { rl.pause?.(); } catch { }
+  try {
+    await new Promise(resolve => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      try {
+        const child = spawn(process.execPath, [process.argv[1], '--nova-slash-click', itemsFile, resultFile], { stdio: 'inherit' });
+        child.once('error', finish);
+        child.once('exit', finish);
+      } catch { finish(); }
+    });
+  } finally {
+    try { rl.resume?.(); } catch { }
+  }
+  try {
+    const result = JSON.parse(readFileSync(resultFile, 'utf8'));
+    if (result?.id) return items.find(item => item.id === result.id) || { id: result.id };
+    if (result?.cancelled) return null;
+  } catch { }
+  return undefined;
+}
+
+async function runSlashMenu(parsed, rl = null) {
+  if (parsed.kind === 'unknown') {
+    console.log(`${YL}No slash command /${parsed.word}.${R}\n${slashMenuHelp()}`);
+    return { done: true };
+  }
+  if (parsed.kind === 'providers') {
+    const active = resolvedProvider();
+    const items = SLASH_PROVIDERS.map(p => ({ id: p.id, label: `${p.id}  ${p.label}` }));
+    const picked = await pickSlashClick(items, { title: 'Click a provider', selectedId: active, rl });
+    if (picked?.id) {
+      saveSessionSelection({ provider: picked.id, model: picked.id === 'nvidia' ? DEFAULT_NVIDIA_MODEL : undefined, persist: false });
+      printProviderStatus('Switched');
+      return { done: true };
+    }
+    if (picked === null) return { done: true };
+    console.log(`\n${CY}${B}Providers${R}`);
+    for (const p of SLASH_PROVIDERS) {
+      const mark = p.id === active ? `${GR}›${R}` : ' ';
+      console.log(` ${mark} ${p.id}  ${D}${p.label}${R}`);
+    }
+    console.log(`\n${slashMenuHelp()}\n`);
+    return { done: true };
+  }
+  if (parsed.kind === 'status') {
+    printProviderStatus('Provider');
+    return { done: true };
+  }
+  if (parsed.kind === 'save') {
+    saveSessionSelection({ provider: providerStatus().provider, persist: true });
+    console.log(`${GR}Saved provider/model to ${join(STORE, 'config.json')}${R}`);
+    printProviderStatus('Saved');
+    return { done: true };
+  }
+  if (parsed.kind === 'mode') {
+    const arg = String(parsed.rest || '').trim().split(/\s+/)[0] || '';
+    if (arg === 'auto' || arg === 'full' || arg === 'approve') {
+      setApprovalMode('auto');
+      console.log(`Mode: ${GR}auto (full access / AUTO-APPROVAL)${R} — consequential actions run without asking; hard safety blocks still apply.`);
+    } else if (arg === 'review' || arg === 'ask') {
+      setApprovalMode('review');
+      console.log(`Mode: ${AM}review (request review)${R} — asks before running commands or modifying files.`);
+    } else {
+      const picked = await pickSlashClick([
+        { id: 'auto', label: 'auto  full access' },
+        { id: 'review', label: 'review  ask before consequential actions' },
+      ], { title: 'Click a mode', selectedId: approvalMode, rl });
+      if (picked?.id === 'auto' || picked?.id === 'review') {
+        setApprovalMode(picked.id);
+        console.log(picked.id === 'auto'
+          ? `Mode: ${GR}auto (full access / AUTO-APPROVAL)${R} — consequential actions run without asking; hard safety blocks still apply.`
+          : `Mode: ${AM}review (request review)${R} — asks before running commands or modifying files.`);
+        return { done: true };
+      }
+      if (picked === null) return { done: true };
+      console.log(`Mode: ${approvalMode === 'review' ? `${AM}review` : `${GR}auto (full access)`}${R} ${D}(switch with: /mode auto | /mode review)${R}`);
+    }
+    return { done: true };
+  }
+  if (parsed.kind === 'provider') {
+    const model = parsed.provider === 'nvidia' ? DEFAULT_NVIDIA_MODEL : (parsed.rest || undefined);
+    saveSessionSelection({ provider: parsed.provider, model, persist: false });
+    printProviderStatus('Switched');
+    console.log(`${D}Tip: /models ${parsed.provider} then /model <id>, then /save${R}`);
+    return { done: true };
+  }
+  if (parsed.kind === 'models') {
+    const deps = await slashModelDeps();
+    const providers = parsed.provider === 'all' ? SLASH_PROVIDERS.map(p => p.id) : [parsed.provider];
+    const choices = [];
+    for (const provider of providers) {
+      try {
+        const models = await listProviderModels(provider, parsed.filter, deps);
+        for (const m of models) choices.push({ provider, id: m.id, name: m.name || m.id });
+      } catch (e) {
+        console.log(`${RD}${provider} models unavailable: ${e.message}${R}`);
+      }
+    }
+    session.lastModelChoices = choices;
+    session.lastModelList = choices.map(c => c.id);
+    const items = choices.map(c => ({
+      id: `${c.provider}::${c.id}`,
+      label: `${c.provider}  ${c.id}`,
+      provider: c.provider,
+      model: c.id,
+    }));
+    const current = `${providerStatus().provider}::${providerStatus().model}`;
+    const picked = await pickSlashClick(items, { title: 'Click a model', selectedId: current, rl });
+    if (picked?.model) {
+      const provider = picked.provider;
+      const model = provider === 'nvidia' ? DEFAULT_NVIDIA_MODEL : picked.model;
+      saveSessionSelection({ provider, model, persist: false });
+      printProviderStatus('Model set');
+      return { done: true };
+    }
+    if (picked === null) return { done: true };
+    for (const provider of providers) {
+      const models = choices.filter(c => c.provider === provider);
+      if (!models.length) continue;
+      const selected = providerStatus().provider === provider ? providerStatus().model : '';
+      printSlashModels(provider, models, selected);
+    }
+    console.log(`\n${D}Click a model in the terminal, or type${R} /model <id>  ${D}then${R} /save\n`);
+    return { done: true };
+  }
+  if (parsed.kind === 'model') {
+    let raw = String(parsed.rest || '').trim();
+    if (!raw) {
+      return runSlashMenu({ kind: 'models', provider: resolvedProvider(), filter: '' }, rl);
+    }
+    let provider = resolvedProvider();
+    let model = raw;
+    if (provider === 'nvidia') model = DEFAULT_NVIDIA_MODEL;
+    saveSessionSelection({ provider, model, persist: false });
+    printProviderStatus('Model set');
+    return { done: true };
+  }
+  if (parsed.kind === 'skill') {
+    const skills = SisterTools.list_skills();
+    if (!parsed.name) {
+      const items = skills.map(s => ({ id: s.name, label: s.description ? `${s.name}  ${s.description}` : s.name }));
+      const picked = await pickSlashClick(items, { title: 'Click a skill', rl });
+      if (picked?.id) return runSlashMenu({ kind: 'skill', name: picked.id, request: '' }, rl);
+      if (picked === null) return { done: true };
+      console.log(`\n${MG}[Skills: ${skills.length}]${R}`);
+      for (const s of skills) console.log(`  ${GR}${s.name}${R}${s.description ? `  ${D}${s.description}${R}` : ''}`);
+      console.log(`\n${D}Click a skill, or type${R} /skill <name>\n`);
+      return { done: true };
+    }
+    const loaded = SisterTools.load_skill(parsed.name);
+    if (!loaded?.ok) {
+      console.log(`${RD}${loaded?.error || `Skill ${parsed.name} not found.`}${R}`);
+      return { done: true };
+    }
+    if (!parsed.request) {
+      const preview = String(loaded.skill || '').split(/\r?\n/).slice(0, 24).join('\n');
+      console.log(`\n${MG}[Skill ${parsed.name}]${R}\n${preview}\n`);
+      return { done: true };
+    }
+    return {
+      done: false,
+      rewrite: `Use the ${parsed.name} skill for this request.\n\n${loaded.skill}\n\nRequest: ${parsed.request}`,
+    };
+  }
+  return { done: true };
 }
 
 async function omnirouteVaultGet() {
@@ -4574,7 +4812,18 @@ export async function handleInput(input, rl = null, opts = {}) {
       return;
     }
   }
-  const lower = input.toLowerCase().trim();
+  let lower = input.toLowerCase().trim();
+
+  const slash = parseSlashMenu(input);
+  if (slash) {
+    const slashResult = await runSlashMenu(slash, rl);
+    if (slashResult?.rewrite) {
+      input = slashResult.rewrite;
+      lower = input.toLowerCase().trim();
+    } else {
+      return;
+    }
+  }
 
   // "live" pulls up the Gemini-Live-style voice loop — deterministic, no LLM round-trip.
   if (lower === 'live' || lower === 'go live') {
@@ -4675,6 +4924,7 @@ ${CY}${B}Nova PC — full capability map${R}
                   engine code <file> · clone <site|repo|self|apk|dir|file> <target>
   ${GR}Browser+${R}        browser read-full <url> (no summary), form/fill-form,
                   watch <url> (frames + captions), clone <url>, order <url>
+${D}Slash: /providers /models /model /openrouter /nvidia /omniroute /experiential /local /mode auto /mode review /skill /save /status${R}
 ${D}Shortcuts: provider … (models, openrouter, nvidia, local, status, save) | skills | debug | pc | browser | app | memory | engine | phone | capabilities | help${R}
 `);
     return;
@@ -4827,6 +5077,11 @@ ${D}Shortcuts: provider … (models, openrouter, nvidia, local, status, save) | 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (async () => {
+  if (process.argv.includes('--nova-slash-click')) {
+    const i = process.argv.indexOf('--nova-slash-click');
+    await runSlashClickChild(process.argv[i + 1], process.argv[i + 2], { readFileSync, writeFileSync });
+    return;
+  }
   if (process.argv.includes('--nova-model-picker')) {
     const pi = process.argv.indexOf('--nova-model-picker');
     await modelPickerChild(process.argv[pi + 1] || '', process.argv[pi + 2] || '');
