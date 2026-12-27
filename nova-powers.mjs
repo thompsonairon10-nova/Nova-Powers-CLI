@@ -3040,7 +3040,11 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return hits;
     };
     const has = (name) => {
-      try { if (spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0) return true; } catch { }
+      try {
+        if (process.platform === 'win32') {
+          if (spawnSync('where.exe', [name], { encoding: 'utf8', timeout: 10000 }).status === 0) return true;
+        } else if (spawnSync('which', [name], { encoding: 'utf8', timeout: 10000 }).status === 0) return true;
+      } catch { }
       if (String(name).toLowerCase() === 'go') {
         const cand = join(process.env.LOCALAPPDATA || '', 'Programs', 'GoZip', 'go', 'bin', 'go.exe');
         if (exists(cand)) { try { process.env.PATH = [dirname(cand), process.env.PATH || ''].join(';'); } catch { } return true; }
