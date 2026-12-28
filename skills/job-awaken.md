@@ -1,11 +1,11 @@
 ---
 name: job-awaken
-description: "Reuse the automatic engine wake for this website job."
+description: "Reuse the automatic engine wake for this file job."
 version: 1.0.0
 platforms: [macos, linux]
 metadata:
   nova:
-    tags: [job-awaken, website]
+    tags: [job-awaken, file]
     category: job
 ---
 
@@ -14,174 +14,237 @@ metadata:
 Created automatically when Nova Powers handled this job.
 
 ## Job
-- Kinds: website
+- Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
-- URLs: https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1
-- Files: none
+- URLs: none
+- Files: /private/tmp/fluid-real-failure-long.4XJPdO/projects/Create a folder named failure-recovery-e2e in the assigned workspace. Intentionally run a command that fails by checking for a file named definitely-missing-fluid-e2e.txt
 
 ## Evidence
 {
-  "site": [
-    {
-      "ok": true,
-      "url": "https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1",
-      "detected": true,
-      "engines": [
-        "learning",
-        "reverse",
-        "cloning",
-        "skill"
-      ],
-      "learn": {
-        "ok": true,
-        "engine": "learning",
-        "title": "https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1",
-        "chars": 616457,
-        "noteId": "my2z4oey-https-www-youtube-com-results-search-query-android-20wireles",
-        "file": "/Users/aironthompson/.nova-cli/memory/notes/my2z4oey-https-www-youtube-com-results-search-query-android-20wireles.md"
-      },
-      "reverse": {
-        "ok": true,
-        "engine": "reverse",
-        "routes": 5,
-        "probes": 5,
-        "scripts": 6,
-        "report": "/Users/aironthompson/.nova-cli/interaction/site-awaken/www.youtube.com-my2z4phw.json"
-      },
-      "clone": {
-        "ok": true,
-        "engine": "cloning",
-        "dir": "/Users/aironthompson/.nova-cli/clones/auto-www.youtube.com-my2z4pif",
-        "index": "/Users/aironthompson/.nova-cli/clones/auto-www.youtube.com-my2z4pif/index.html",
-        "assets": 34,
-        "failures": 0
-      },
-      "skill": {
-        "ok": true,
-        "engine": "skill",
-        "name": "site-www-youtube-com",
-        "markdownPath": "/Users/aironthompson/Nova-Powers-CLI/skills/site-www-youtube-com.md",
-        "reused": true,
-        "verified": true
-      },
-      "evidence": {
-        "status": 200,
-        "finalUrl": "https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1",
-        "learned": true,
-        "reversed": true,
-        "cloned": true,
-        "skilled": true,
-        "skill": "site-www-youtube-com"
-      }
-    }
-  ],
   "clone": {
-    "ok": true,
+    "ok": false,
     "engine": "clone",
-    "via": "site-awaken"
+    "skipped": true,
+    "error": "No file or website target was available to clone."
   },
   "learning": {
     "ok": true,
     "engine": "learning",
-    "via": "site-awaken"
+    "notes": [
+      {
+        "noteId": "my4z7t8z-coding-job-learning"
+      }
+    ]
   },
   "reverse": {
     "ok": true,
     "engine": "reverse",
-    "results": [
-      {
-        "ok": true,
-        "engine": "reverse",
-        "url": "https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1",
-        "note": "Website reverse ran in the site visit path."
-      }
-    ]
-  },
-  "cli_anything": {
-    "ok": true,
-    "engine": "cli_anything",
-    "inventory": [
-      "mermaid",
-      "live2d",
-      "intelwatch"
-    ],
-    "root": "/Users/aironthompson/nova/clihub"
-  },
-  "mika": {
-    "ok": true,
-    "engine": "mika",
-    "status": {
+    "doctor": {
       "ok": true,
-      "subsystem": "nova-ui-harness",
-      "method": "ui-harness",
-      "license": "Apache-2.0",
-      "attribution": "third_party/mika/NOTICE",
-      "capabilities": {
-        "backgroundVirtualDisplays": true,
-        "backgroundApplicationInteraction": true,
-        "semanticScreenPerception": true,
-        "nativeUiActionExecution": true,
-        "screenStateVerification": true,
-        "liveExecutionPreview": true,
-        "humanTakeoverAndHandback": true,
-        "uiExecutionReplay": true,
-        "taskCheckpointAndResume": true,
-        "deviceCompatibilityChecks": true,
-        "uiFailureRecovery": true,
-        "applicationSpecificLearnedSkills": true
+      "action": "reverse_doctor",
+      "hardware": {
+        "cpuBrand": "Intel(R) Core(TM) i7-4980HQ CPU @ 2.80GHz",
+        "hasAVX2": false,
+        "hasFMA": false,
+        "totalMem": 17179869184,
+        "freeMem": 252760064,
+        "cpus": 8,
+        "platform": "darwin"
       },
-      "reused": {
-        "adbPath": true,
-        "uiautomatorDump": true,
-        "inputTapSwipeText": true,
-        "screencap": true,
-        "showWorkLive": "untouched"
+      "memoryPressure": {
+        "pressure": false,
+        "freeMem": 192516096,
+        "availableMem": 5697249280,
+        "totalMem": 17179869184,
+        "freePct": "33.2",
+        "thresholdBytes": 536870912,
+        "thresholdPct": 8
       },
-      "notImported": [
-        "Mika pairing",
-        "BuiltinShellManager",
-        "HelperProcess daemon",
-        "Mika agent runtime",
-        "action cards",
-        "VPN"
-      ],
-      "control": {
-        "state": "automatic",
-        "version": 0,
-        "reason": null
+      "runtimeBudget": {
+        "contextTokens": 24000,
+        "effort": "medium",
+        "outputTokens": 4000,
+        "parallelReads": 2,
+        "memoryPressure": false
       },
-      "display": null,
-      "devices": [
+      "backends": [
         {
-          "serial": "100.80.5.3:5555",
-          "state": "device",
-          "detail": "100.80.5.3:5555        device product:a16xsq model:SM_A166U device:a16x transport_id:13"
-        }
-      ],
-      "deviceError": null,
-      "helpers": {
-        "displaySource": true,
-        "inspectSource": true
-      }
-    },
-    "compat": {
-      "ok": true,
-      "sdk": 37,
-      "profile": {
-        "family": "Samsung",
-        "skin": "One UI",
-        "skinVersion": "9.0",
-        "skinMajor": 9
-      },
-      "canVirtualDisplay": true,
-      "canOwnFocus": true,
-      "canInspectAllDisplays": true,
-      "canInputOnDisplay": true,
-      "restrictions": [
-        "A targetSdk 28 application cannot create a public virtual display for other packages; the harness uses authorized ADB shell."
-      ],
-      "flagsTrusted": 97737,
-      "flagsUntrusted": 8649
-    }
-  }
-}
+          "id": "rea",
+          "label": "REA Static Diagnostic",
+          "binary": null,
+          "installed": false,
+          "verified": false,
+          "version": null,
+          "status": "unavailable",
+          "error": "Backend binary not found: rea",
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "die",
+          "label": "Detect It Easy",
+          "binary": "/Users/aironthompson/.local/bin/diec",
+          "installed": true,
+          "verified": true,
+          "version": "4.0.0",
+          "status": "verified",
+          "error": null,
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "floss",
+          "label": "FLOSS",
+          "binary": "/Users/aironthompson/.local/bin/floss",
+          "installed": true,
+          "verified": true,
+          "version": "3.2.0",
+          "status": "verified",
+          "error": null,
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "binwalk",
+          "label": "Binwalk",
+          "binary": "/Users/aironthompson/.local/bin/binwalk",
+          "installed": true,
+          "verified": true,
+          "version": "2.3.3+cddfede",
+          "status": "verified",
+          "error": null,
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux"
+          ],
+          "automation": null
+        },
+        {
+          "id": "jadx",
+          "label": "JADX",
+          "binary": "/Users/aironthompson/.local/bin/jadx",
+          "installed": true,
+          "verified": false,
+          "version": null,
+          "status": "installed",
+          "error": "JADX found but version could not be determined",
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "ghidra",
+          "label": "Ghidra",
+          "binary": "/Users/aironthompson/.local/bin/ghidra",
+          "installed": true,
+          "verified": true,
+          "version": "11.0.3",
+          "status": "verified",
+          "error": null,
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "rizin",
+          "label": "Rizin",
+          "binary": "/Users/aironthompson/.local/bin/rizin",
+          "installed": true,
+          "verified": true,
+          "version": "0.7.4",
+          "status": "verified",
+          "error": null,
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "cutter",
+          "label": "Cutter",
+          "binary": null,
+          "installed": false,
+          "verified": false,
+          "version": null,
+          "status": "unavailable",
+          "error": "Backend binary not found: cutter",
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ],
+          "automation": null
+        },
+        {
+          "id": "lldb",
+          "label": "LLDB",
+          "binary": "/usr/bin/lldb",
+          "installed": true,
+          "verified": true,
+          "version": "1700.0.9",
+          "status": "verified",
+          "error": null,
+          "licenseRequired": false,
+          "platformSupported": true,
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux"
+          ],
+          "automation": null
+        },
+        {
+          "id": "gdb",
+          "label": "GDB",
+          "binary": null,
+          "installed": false,
+          "verified": false,
+          "version": null,
+          "status": "unavailable",
+          "error": "Backend binary not found: gdb",
+          "licenseRequired": false,
+          "platf

@@ -17,7 +17,7 @@ Created automatically when Nova Powers handled this job.
 - Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs
+- Files: /Users/aironthompson/NovaProjects/task-85efb53a-dc37-4ac2-b021-d85556033a29/open file /Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/nova-powers.mjs, /Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/nova-powers.mjs
 
 ## Evidence
 {
@@ -30,7 +30,7 @@ Created automatically when Nova Powers handled this job.
         "engine": "cloning",
         "what": "file",
         "file": "/Users/aironthompson/.nova-cli/clones/nova-powers.mjs",
-        "output": "Copied /Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs → /Users/aironthompson/.nova-cli/clones/nova-powers.mjs"
+        "output": "Copied /Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/nova-powers.mjs → /Users/aironthompson/.nova-cli/clones/nova-powers.mjs"
       }
     ]
   },
@@ -39,8 +39,8 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "file": "/Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs",
-        "noteId": "my3254wy-nova-powers-mjs-file-learning"
+        "file": "/Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/nova-powers.mjs",
+        "noteId": "my6vrr1n-nova-powers-mjs-file-learning"
       }
     ]
   },
@@ -52,17 +52,17 @@ Created automatically when Nova Powers handled this job.
         "operation": "identify",
         "results": [
           {
-            "target": "/Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs",
-            "taskId": "rev-identify-my3254xc",
+            "target": "/Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/nova-powers.mjs",
+            "taskId": "rev-identify-my6vrvxv",
             "evidence": {
-              "taskId": "rev-identify-my3254xc",
+              "taskId": "rev-identify-my6vrvxv",
               "operation": "identify",
               "backend": "detect-it-easy",
               "backendVersion": "4.0.0",
-              "inputFingerprint": "cbafeeb0397e6b8bf1ee3fdf6e82d56204e747849bcaa23a39760f00828909b8",
+              "inputFingerprint": "4d6fa380996df50348543bfbb3d0b20cd8e8e6b6bdd5f66dd09cf718413089dd",
               "state": "PASS",
               "exitCode": 0,
-              "durationMs": 2369,
+              "durationMs": 636,
               "findings": {
                 "format": "Binary",
                 "arch": "unknown",
@@ -74,7 +74,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "368408",
+                      "size": "351649",
                       "values": [
                         {
                           "info": "LF",
@@ -100,7 +100,7 @@ Created automatically when Nova Powers handled this job.
                     "info": "",
                     "offset": "0",
                     "parentfilepart": "Header",
-                    "size": "368408",
+                    "size": "351649",
                     "values": [
                       {
                         "info": "LF",
@@ -126,7 +126,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "368408",
+                      "size": "351649",
                       "values": [
                         {
                           "info": "LF",
@@ -148,7 +148,7 @@ Created automatically when Nova Powers handled this job.
                 }
               },
               "evidenceRefs": [
-                "/Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs"
+                "/Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/nova-powers.mjs"
               ],
               "confidence": 85,
               "limitations": [
@@ -158,8 +158,8 @@ Created automatically when Nova Powers handled this job.
               "errors": [],
               "blockers": [],
               "recommendedNextAction": null,
-              "createdAt": "2026-12-25T14:00:06.960Z",
-              "updatedAt": "2026-12-25T14:00:09.330Z"
+              "createdAt": "2026-12-28T06:12:55.795Z",
+              "updatedAt": "2026-12-28T06:12:56.432Z"
             }
           }
         ],
@@ -203,10 +203,4 @@ Created automatically when Nova Powers handled this job.
         "humanTakeoverAndHandback": true,
         "uiExecutionReplay": true,
         "taskCheckpointAndResume": true,
-        "deviceCompatibilityChecks": true,
-        "uiFailureRecovery": true,
-        "applicationSpecificLearnedSkills": true
-      },
-      "reused": {
-        "adbPath": true,
-        "uiautomato
+        "de

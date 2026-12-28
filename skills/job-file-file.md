@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my324b3u-coding-job-learning"
+        "noteId": "my6vtbxt-coding-job-learning"
       }
     ]
   },
@@ -47,16 +47,16 @@ Created automatically when Nova Powers handled this job.
         "hasAVX2": false,
         "hasFMA": false,
         "totalMem": 17179869184,
-        "freeMem": 227909632,
+        "freeMem": 24096768,
         "cpus": 8,
         "platform": "darwin"
       },
       "memoryPressure": {
         "pressure": false,
-        "freeMem": 617902080,
-        "availableMem": 6570708992,
+        "freeMem": 625901568,
+        "availableMem": 6395510784,
         "totalMem": 17179869184,
-        "freePct": "38.2",
+        "freePct": "37.2",
         "thresholdBytes": 536870912,
         "thresholdPct": 8
       },
@@ -82,8 +82,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -101,8 +100,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -120,8 +118,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -157,8 +154,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -176,8 +172,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -195,8 +190,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -214,8 +208,7 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux",
-            "win32"
+            "linux"
           ],
           "automation": null
         },
@@ -248,4 +241,12 @@ Created automatically when Nova Powers handled this job.
           "error": "Backend binary not found: gdb",
           "licenseRequired": false,
           "platformSupported": true,
-          "free": true
+          "free": true,
+          "platforms": [
+            "darwin",
+            "linux"
+          ],
+          "automation": null
+        },
+        {
+          "id": 

@@ -17,7 +17,7 @@ Created automatically when Nova Powers handled this job.
 - Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Users/aironthompson/Nova-Powers-CLI/a.txt, /Users/aironthompson/Nova-Powers-CLI/b.txt
+- Files: /private/tmp/nova-phase4-combine/apps/powers-pc/cli/a.txt, /private/tmp/nova-phase4-combine/apps/powers-pc/cli/b.txt
 
 ## Evidence
 {
@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my323oqh-coding-job-learning"
+        "noteId": "my5y3d03-coding-job-learning"
       }
     ]
   },
@@ -47,16 +47,16 @@ Created automatically when Nova Powers handled this job.
         "hasAVX2": false,
         "hasFMA": false,
         "totalMem": 17179869184,
-        "freeMem": 227909632,
+        "freeMem": 565071872,
         "cpus": 8,
         "platform": "darwin"
       },
       "memoryPressure": {
         "pressure": false,
-        "freeMem": 658624512,
-        "availableMem": 6619529216,
+        "freeMem": 372154368,
+        "availableMem": 6012620800,
         "totalMem": 17179869184,
-        "freePct": "38.5",
+        "freePct": "35.0",
         "thresholdBytes": 536870912,
         "thresholdPct": 8
       },
@@ -148,10 +148,10 @@ Created automatically when Nova Powers handled this job.
           "label": "JADX",
           "binary": "/Users/aironthompson/.local/bin/jadx",
           "installed": true,
-          "verified": true,
-          "version": "1.5.7",
-          "status": "verified",
-          "error": null,
+          "verified": false,
+          "version": null,
+          "status": "installed",
+          "error": "JADX found but version could not be determined",
           "licenseRequired": false,
           "platformSupported": true,
           "free": true,
@@ -247,5 +247,4 @@ Created automatically when Nova Powers handled this job.
           "status": "unavailable",
           "error": "Backend binary not found: gdb",
           "licenseRequired": false,
-          "platformSupported": true,
-          "free": true
+          "platf

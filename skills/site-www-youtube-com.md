@@ -11,15 +11,15 @@ metadata:
 
 # site-www-youtube-com
 
-Created automatically when Nova Powers visited https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1.
+Created automatically when Nova Powers visited https://www.youtube.com/.
 
 ## Evidence
-- Title: https://www.youtube.com/results?search_query=android%20wireless%20debugging%20adb%20pair%20connect&themeRefresh=1
-- Learned note: my2z4oey-https-www-youtube-com-results-search-query-android-20wireles
-- Reverse report: /Users/aironthompson/.nova-cli/interaction/site-awaken/www.youtube.com-my2z4phw.json
+- Title: YouTube
+- Learned note: my629ucm-youtube-site-learning
+- Reverse report: /Users/aironthompson/.nova-cli/interaction/site-awaken/www.youtube.com-my629vn8.json
 - Routes found: 5
-- Clone: /Users/aironthompson/.nova-cli/clones/auto-www.youtube.com-my2z4pif
-- Clone assets: 34
+- Clone: /Users/aironthompson/.nova-cli/clones/auto-www.youtube.com-my629vnz
+- Clone assets: 37
 
 ## How Powers reuses this
 1. Detect the website from the job or the opened page.

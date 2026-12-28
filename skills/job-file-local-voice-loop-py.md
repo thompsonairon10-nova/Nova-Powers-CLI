@@ -15,9 +15,9 @@ Created automatically when Nova Powers handled this job.
 
 ## Job
 - Kinds: file
-- Engines: clone, adversarial_swarm, reverse, cli_anything, mika, learning, recursive_self_evolution, self_heal, evolve, skill
+- Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Users/aironthompson/nova/local-voice-loop.py
+- Files: /Users/aironthompson/NovaProjects/open file /Users/aironthompson/nova/local-voice-loop.py, /Users/aironthompson/nova/local-voice-loop.py
 
 ## Evidence
 {
@@ -40,7 +40,7 @@ Created automatically when Nova Powers handled this job.
     "notes": [
       {
         "file": "/Users/aironthompson/nova/local-voice-loop.py",
-        "noteId": "my1ww1ks-local-voice-loop-py-file-learning"
+        "noteId": "my5s8jc4-local-voice-loop-py-file-learning"
       }
     ]
   },
@@ -53,16 +53,16 @@ Created automatically when Nova Powers handled this job.
         "results": [
           {
             "target": "/Users/aironthompson/nova/local-voice-loop.py",
-            "taskId": "rev-identify-my1ww6ct",
+            "taskId": "rev-identify-my5s8rkd",
             "evidence": {
-              "taskId": "rev-identify-my1ww6ct",
+              "taskId": "rev-identify-my5s8rkd",
               "operation": "identify",
               "backend": "detect-it-easy",
               "backendVersion": "4.0.0",
               "inputFingerprint": "f61b675c2b7518278a37cba62e2a8e9361675ac017f52695b0aaef5bfb4a2369",
               "state": "PASS",
               "exitCode": 0,
-              "durationMs": 990,
+              "durationMs": 1637,
               "findings": {
                 "format": "Binary",
                 "arch": "unknown",
@@ -74,7 +74,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "18983",
+                      "size": "19498",
                       "values": [
                         {
                           "info": "LF",
@@ -100,7 +100,7 @@ Created automatically when Nova Powers handled this job.
                     "info": "",
                     "offset": "0",
                     "parentfilepart": "Header",
-                    "size": "18983",
+                    "size": "19498",
                     "values": [
                       {
                         "info": "LF",
@@ -126,7 +126,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "18983",
+                      "size": "19498",
                       "values": [
                         {
                           "info": "LF",
@@ -158,8 +158,8 @@ Created automatically when Nova Powers handled this job.
               "errors": [],
               "blockers": [],
               "recommendedNextAction": null,
-              "createdAt": "2026-12-24T18:45:24.654Z",
-              "updatedAt": "2026-12-24T18:45:25.644Z"
+              "createdAt": "2026-12-27T11:46:18.637Z",
+              "updatedAt": "2026-12-27T11:46:20.274Z"
             }
           }
         ],
@@ -209,4 +209,4 @@ Created automatically when Nova Powers handled this job.
       },
       "reused": {
         "adbPath": true,
-        "uiautomatorD
+        "uiautomator

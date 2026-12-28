@@ -11,15 +11,15 @@ metadata:
 
 # site-localhost
 
-Created automatically when Nova Powers visited http://localhost:8619/index.html.
+Created automatically when Nova Powers visited http://localhost:3000/.
 
 ## Evidence
-- Title: Fluid Particles
-- Learned note: my36ri91-fluid-particles-site-learning
-- Reverse report: /Users/aironthompson/.nova-cli/interaction/site-awaken/localhost-my36riam.json
-- Routes found: 0
-- Clone: /Users/aironthompson/.nova-cli/clones/auto-localhost-my36riba
-- Clone assets: 16
+- Title: Nova — We Build Real Things
+- Learned note: my5bg3y5-nova-we-build-real-things-site-learning
+- Reverse report: /Users/aironthompson/.nova-cli/interaction/site-awaken/localhost-my5bg3zz.json
+- Routes found: 1
+- Clone: /Users/aironthompson/.nova-cli/clones/auto-localhost-my5bg40o
+- Clone assets: 6
 
 ## How Powers reuses this
 1. Detect the website from the job or the opened page.
