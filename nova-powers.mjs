@@ -3487,6 +3487,15 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   return { ok: false, error: `Unsupported action: ${act.tool}` };
 }
 
+// Authenticated MCP tools already enforce read-only access and explicit
+// approval before dispatch. Run collective ledger operations at that shared
+// action layer without the chat-only continuous-awareness follow-up, which
+// can otherwise hold a synchronous MCP response after the ledger operation
+// has already completed.
+export async function executeCollectiveMcpAction(act = {}, requestLLM = async () => '') {
+  return executeActionInner({ ...act, tool: 'collective' }, requestLLM, undefined, undefined, 0);
+}
+
 // Execution journal wrapper: every dispatched action gets one redacted
 // JSONL event (tool, cwd/path, exit state, duration, approval state).
 // Journaling is best-effort and never changes the action result.
