@@ -44,7 +44,6 @@ export const TOOL_CATALOG = [
   ['agent', 'Nova Agent tier (action: status|route|breakdown|task-create|task-list|task-checkpoint|task-resume|task-complete|task-escalate|task-fail|task-recover|task-cancel|task-state|handoff|lock-status|lock-acquire|lock-release). Model routing, task decomposition with checkpoints, verified handoffs, exclusive workload lock.'],
   ['memory', 'SisterMind memory (action: remember/recall/search/note/notes/stats/sync/governing/journal...; key/value/text)'],
   ['capabilities', 'Capability discovery/registry + external assistants + model routing (action: discover|registry|read|route|forge_protocol|run_assistant; assistant/name/task)'],
-  ['go_live', 'Manually start the local quota-free live voice loop in its own Terminal window only when the owner clearly asks to start it; ordinary mentions of live voice must not launch it.'],
   ['transaction', 'Snapshot/audit/restore changed files (action: snapshot|list|audit|restore; files/path/id)'],
   ['vault', 'Encrypted secret store (action: set/get; name) — confirm by name only, never echo values'],
   ['plan', 'Session plan steps (action: add/done/clear/set; step/text)'],
