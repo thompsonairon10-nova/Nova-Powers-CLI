@@ -17,6 +17,8 @@ test('omniroute provider resolves v1 base and payload', () => {
   assert.equal(resolveOmniRouteV1Base({ OmniRouteBase: 'https://edge.example/' }, {}), 'https://edge.example/v1');
   assert.equal(resolveOmniRouteV1Base({ OmniRouteBase: 'http://127.0.0.1:37128/v1' }, {}), 'http://127.0.0.1:37128/v1');
   assert.equal(normalizeOmniRouteModel('  openrouter/free '), 'openrouter/free');
+  assert.equal(normalizeOmniRouteModel('[model]'), '');
+  assert.equal(normalizeOmniRouteModel('model'), '');
   const p = omnirouteChatPayload({
     model: 'test/model',
     messages: [{ role: 'user', content: 'hi' }],

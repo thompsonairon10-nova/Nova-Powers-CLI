@@ -62,10 +62,13 @@ export function looksLikeSlashCommand(text) {
   return /^\/[a-z][a-z0-9_-]*(?:\s|$)/.test(value);
 }
 
+const BARE_COMMAND_PREFIXES = /^(provider|mode|live|skills|clip|vault|memory|jobs)\b/;
+
 export function looksLikePath(text) {
   const value = normalizeDroppedPath(text);
   if (!value || value.includes('\n')) return false;
   if (looksLikeSlashCommand(value)) return false;
+  if (BARE_COMMAND_PREFIXES.test(value)) return false;
   if (value.startsWith('/') || value.startsWith('~/') || value === '~' || value.startsWith('./') || value.startsWith('../')) return true;
   if (MAC_PATH_ROOTS.test(value)) return true;
   if (/\.[A-Za-z0-9]{1,8}$/.test(value) && !/\s/.test(basename(value))) return true;

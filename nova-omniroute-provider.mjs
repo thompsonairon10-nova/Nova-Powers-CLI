@@ -41,7 +41,9 @@ export async function resolveOmniRouteApiKey({ cfg = {}, session = {}, vaultGet 
 }
 
 export function normalizeOmniRouteModel(model) {
-  return String(model || '').trim();
+  const id = String(model || '').trim();
+  if (!id || /^\[(?:model|id|name)\]$/i.test(id) || /^(?:model|id)$/i.test(id)) return '';
+  return id;
 }
 
 export function omnirouteChatPayload({ model, messages, maxTokens, level, tools }) {

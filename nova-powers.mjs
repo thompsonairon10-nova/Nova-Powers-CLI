@@ -980,7 +980,7 @@ export function providerStatus() {
     : provider === 'nvidia'
       ? normalizeNvidiaModel(session.orModel || session.model || cfg.NvidiaModel)
       : provider === 'omniroute'
-        ? normalizeOmniRouteModel(session.orModel || session.model || cfg.OmniRouteModel)
+        ? (normalizeOmniRouteModel(session.orModel) || normalizeOmniRouteModel(session.model) || normalizeOmniRouteModel(cfg.OmniRouteModel))
         : (session.orModel || session.model || cfg.ModelOR || DEFAULT_OPENROUTER_MODEL);
   const base = local
     ? (process.env.NOVA_LOCAL_MODEL_URL || cfg.LocalBase || 'http://127.0.0.1:11434/v1')
@@ -1472,7 +1472,11 @@ async function runSlashMenu(parsed, rl = null) {
     return { done: true };
   }
   if (parsed.kind === 'provider') {
-    const model = parsed.provider === 'nvidia' ? DEFAULT_NVIDIA_MODEL : (parsed.rest || undefined);
+    const requested = String(parsed.rest || '').trim();
+    const placeholder = /^\[(?:model|id|name)\]$/i.test(requested);
+    const model = parsed.provider === 'nvidia'
+      ? DEFAULT_NVIDIA_MODEL
+      : (requested && !placeholder ? requested : undefined);
     saveSessionSelection({ provider: parsed.provider, model, persist: false });
     printProviderStatus('Switched');
     console.log(`${D}Tip: /models ${parsed.provider} then /model <id>, then /save${R}`);
@@ -1871,7 +1875,7 @@ async function callLLMPrimary(messages, maxTokens = 1200, { localOnly = false, m
       throw new Error('No OmniRoute API key configured. Set OMNIROUTE_API_KEY, add OmniRouteApiKey to config, or vault omniroute_api_key (never paste the key in chat).');
     }
     const v1Base = resolveOmniRouteV1Base(cfg, session);
-    const model = normalizeOmniRouteModel(modelOverride || session.orModel || session.model || cfg.OmniRouteModel);
+    const model = normalizeOmniRouteModel(modelOverride) || normalizeOmniRouteModel(session.orModel) || normalizeOmniRouteModel(session.model) || normalizeOmniRouteModel(cfg.OmniRouteModel);
     if (!model) {
       throw new Error(`No OmniRoute model selected. Use provider models, then provider model <id>, or set OmniRouteModel in ${join(STORE, 'config.json')}.`);
     }
@@ -4707,7 +4711,8 @@ function saveSessionSelection({ provider, model, persist = false, fromSharedSele
       if (session.apiBaseOverride || cfg.OmniRouteBase || process.env.OMNIROUTE_BASE_URL) {
         next.OmniRouteBase = resolveOmniRouteV1Base(cfg, session).replace(/\/v1$/, '');
       }
-      if (session.orModel || session.model) next.OmniRouteModel = normalizeOmniRouteModel(session.orModel || session.model);
+      const savedModel = normalizeOmniRouteModel(session.orModel) || normalizeOmniRouteModel(session.model);
+      if (savedModel) next.OmniRouteModel = savedModel;
     } else {
       next.UseLocalModel = false;
       next.Provider = activeProvider === 'experiential' ? 'experiential' : 'openrouter';
@@ -4752,7 +4757,8 @@ async function handleProviderCommand(input, rl = null) {
   }
   if (cmd === 'omniroute' || cmd === 'oroute' || cmd === 'router') {
     const model = parts.slice(2).join(' ').trim();
-    saveSessionSelection({ provider: 'omniroute', model: model || undefined, persist: false });
+    const placeholder = /^\[(?:model|id|name)\]$/i.test(model);
+    saveSessionSelection({ provider: 'omniroute', model: model && !placeholder ? model : undefined, persist: false });
     printProviderStatus('Switched');
     console.log(`${D}Routes through OmniRoute at ${resolveOmniRouteV1Base(cfg, session).replace(/\/v1$/, '')}. Tip: provider models then provider save.${R}`);
     return;
