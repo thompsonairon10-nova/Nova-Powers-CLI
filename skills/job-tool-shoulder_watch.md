@@ -43,6 +43,6 @@ Created automatically when Nova Powers handled this job.
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "my5s4rqh-awareness-tool"
+    "noteId": "my72x196-awareness-tool"
   }
 }

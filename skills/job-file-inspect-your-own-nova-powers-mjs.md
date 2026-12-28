@@ -17,7 +17,7 @@ Created automatically when Nova Powers handled this job.
 - Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Applications/Powers Liquid Classic Rain.app/Contents/Resources/app/Nova-Powers-CLI/Inspect your own nova-powers.mjs
+- Files: /Users/aironthompson/Nova-Powers-CLI/Inspect your own nova-powers.mjs
 
 ## Evidence
 {
@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my6vub7m-coding-job-learning"
+        "noteId": "my6wegjd-coding-job-learning"
       }
     ]
   },
@@ -47,16 +47,16 @@ Created automatically when Nova Powers handled this job.
         "hasAVX2": false,
         "hasFMA": false,
         "totalMem": 17179869184,
-        "freeMem": 24096768,
+        "freeMem": 82440192,
         "cpus": 8,
         "platform": "darwin"
       },
       "memoryPressure": {
         "pressure": false,
-        "freeMem": 304381952,
-        "availableMem": 6273060864,
+        "freeMem": 287752192,
+        "availableMem": 6257872896,
         "totalMem": 17179869184,
-        "freePct": "36.5",
+        "freePct": "36.4",
         "thresholdBytes": 536870912,
         "thresholdPct": 8
       },
@@ -82,7 +82,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -100,7 +101,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -118,7 +120,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -154,7 +157,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -172,7 +176,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -190,7 +195,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -208,7 +214,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -242,11 +249,3 @@ Created automatically when Nova Powers handled this job.
           "licenseRequired": false,
           "platformSupported": true,
           "free": true,
-          "platforms": [
-            "darwin",
-            "linux"
-          ],
-          "automation": null
-        },
-        {
-          "id": 

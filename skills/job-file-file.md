@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my6vtbxt-coding-job-learning"
+        "noteId": "my6wdrp0-coding-job-learning"
       }
     ]
   },
@@ -47,16 +47,16 @@ Created automatically when Nova Powers handled this job.
         "hasAVX2": false,
         "hasFMA": false,
         "totalMem": 17179869184,
-        "freeMem": 24096768,
+        "freeMem": 82440192,
         "cpus": 8,
         "platform": "darwin"
       },
       "memoryPressure": {
         "pressure": false,
-        "freeMem": 625901568,
-        "availableMem": 6395510784,
+        "freeMem": 263458816,
+        "availableMem": 6213730304,
         "totalMem": 17179869184,
-        "freePct": "37.2",
+        "freePct": "36.2",
         "thresholdBytes": 536870912,
         "thresholdPct": 8
       },
@@ -82,7 +82,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -100,7 +101,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -118,7 +120,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -154,7 +157,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -172,7 +176,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -190,7 +195,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -208,7 +214,8 @@ Created automatically when Nova Powers handled this job.
           "free": true,
           "platforms": [
             "darwin",
-            "linux"
+            "linux",
+            "win32"
           ],
           "automation": null
         },
@@ -242,11 +249,3 @@ Created automatically when Nova Powers handled this job.
           "licenseRequired": false,
           "platformSupported": true,
           "free": true,
-          "platforms": [
-            "darwin",
-            "linux"
-          ],
-          "automation": null
-        },
-        {
-          "id": 
