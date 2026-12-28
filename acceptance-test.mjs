@@ -2,7 +2,7 @@
 /**
  * Nova-Powers acceptance suite (Phase 6).
  * Automatable checks run for real in temp dirs; anything not exercised
- * live is reported PARTIAL, never silently passed. Exit 1 only on FAIL.
+ * live is reported PARTIAL, never silently passed. Exit 1 on FAIL or PARTIAL.
  * Optional: ACCEPTANCE_RUN_ASSISTANT=1 also runs a trivial external-
  * assistant task (uses that CLI's configured model/quota).
  */
@@ -235,4 +235,4 @@ const noLlm = async () => { throw new Error('no llm needed'); };
 const counts = results.reduce((acc, r) => { acc[r.status] = (acc[r.status] || 0) + 1; return acc; }, {});
 console.log('\nACCEPTANCE SUMMARY', JSON.stringify({ total: results.length, pass: counts.PASS || 0, partial: counts.PARTIAL || 0, fail: counts.FAIL || 0, tmp: TMP }, null, 2));
 for (const r of results.filter(x => x.status !== 'PASS')) console.log('OPEN:', r.item, '—', r.evidence);
-process.exit((counts.FAIL || 0) > 0 ? 1 : 0);
+process.exit((counts.FAIL || 0) > 0 || (counts.PARTIAL || 0) > 0 ? 1 : 0);

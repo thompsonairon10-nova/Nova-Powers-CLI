@@ -3493,7 +3493,28 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
 // can otherwise hold a synchronous MCP response after the ledger operation
 // has already completed.
 export async function executeCollectiveMcpAction(act = {}, requestLLM = async () => '') {
-  return executeActionInner({ ...act, tool: 'collective' }, requestLLM, undefined, undefined, 0);
+  const action = { ...act, tool: 'collective' };
+  const startedAt = Date.now();
+  let result;
+  let error = '';
+  try {
+    result = await executeActionInner(action, requestLLM, undefined, undefined, 0);
+    return result;
+  } catch (e) {
+    error = e?.message || String(e);
+    throw e;
+  } finally {
+    try {
+      SisterMind.journal?.({
+        kind: 'action', tool: 'collective',
+        ok: typeof result?.ok === 'boolean' ? result.ok : !error,
+        durationMs: Date.now() - startedAt,
+        cwd: process.cwd(),
+        needsApproval: result?.needsApproval === true || undefined,
+        error: error ? SisterTools._redact(String(error)).slice(0, 300) : undefined,
+      });
+    } catch { }
+  }
 }
 
 // Execution journal wrapper: every dispatched action gets one redacted

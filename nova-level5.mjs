@@ -18,10 +18,11 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { exec, spawn } from 'node:child_process';
+import { exec, execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { resolveAdb } from './nova-adb-path.mjs';
 
-const ADB_PATH = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\platform-tools\\adb.exe';
+const ADB_PATH = resolveAdb();
 const BUILD_TOOLS = 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk\\build-tools\\36.0.0';
 const KEYSTORE = 'C:\\Users\\Watson\\NovaCLI\\workshop\\nova-release.jks';
 const STORE = join(homedir(), '.nova-cli');
@@ -39,17 +40,18 @@ function runShell(cmd) {
 }
 
 async function runAdb(subcmd) {
-  return await runShell(`& "${ADB_PATH}" ${subcmd}`);
+  const args = String(subcmd).trim().split(/\s+/);
+  return await new Promise(resolve => execFile(ADB_PATH, args, { maxBuffer: 10 * 1024 * 1024, timeout: 30000 }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || stderr || '').trim(), error: err?.message || '' })));
 }
 
 // -------------------------------------------------------------
 // 1. SAMSUNG PHANTOM PROCESS SLAYER & PHONE FIX
 // -------------------------------------------------------------
-export async function slaySamsungPhoneProblems() {
+export async function slaySamsungPhoneProblems({ adb = runAdb } = {}) {
   console.log(`\n${MG}[⚡ LEVEL 5: SLAYING SAMSUNG PHONE DROPPING PROBLEMS]${R}`);
   console.log(`${CY}[*] Checking connected device via ADB...${R}`);
   
-  const dev = await runAdb('devices');
+  const dev = await adb('devices');
   console.log(`${D}${dev.out}${R}`);
   if (!dev.out.includes('\tdevice')) {
     console.log(`${YL}⚠ Phone not detected on USB/Wi-Fi ADB yet. Connect phone or run wireless adb connect to apply instantly.${R}\n`);
@@ -92,9 +94,10 @@ export async function slaySamsungPhoneProblems() {
   ];
 
   console.log(`${CY}[*] Neutralizing Samsung background throttles & phantom process killer...${R}`);
-  for (const cmd of fixes) {
-    await runAdb(`shell ${cmd} 2>$null`);
-  }
+  const results = [];
+  for (const cmd of fixes) results.push({ cmd, ...(await adb(`shell ${cmd}`)) });
+  const failed = results.filter(result => !result.ok);
+  if (failed.length) return { ok: false, msg: `ADB applied ${results.length - failed.length}/${results.length} Level 5 commands.`, failed: failed.map(({ cmd, error, out }) => ({ cmd, error, out })) };
 
   console.log(`${GR}✓ [DONE] Level 5 Phone Armor Applied!${R}`);
   console.log(`  ${GR}✓${R} Phantom Process Killer: ${B}DISABLED (Limit set to 2,147,483,647)${R}`);

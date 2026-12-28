@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
 const temp = mkdtempSync(join(tmpdir(), 'nova-mcp-test-'));
 const store = join(temp, '.nova-cli');
@@ -50,6 +51,14 @@ async function start(t) {
 const text = response => response.result.content[0].text;
 const payload = response => { assert.equal(response.result.isError, false, text(response)); return JSON.parse(text(response)); };
 const denied = (response, pattern) => { assert.equal(response.result.isError, true); assert.match(text(response), pattern); };
+
+test('JARVIS session minting accepts only the full MCP token', () => {
+  const source = readFileSync(new URL('../cli/nova-stream-server.mjs', import.meta.url), 'utf8');
+  const route = source.slice(source.indexOf("urlPathname === '/jarvis/session'"), source.indexOf("urlPathname === '/jarvis/engine'"));
+  assert.match(route, /const fullToken = jarvisReadMcpTokens\(\)\[0\]/);
+  assert.match(route, /jarvisSafeEq\(auth, `Bearer \$\{fullToken\}`\)/);
+  assert.doesNotMatch(route, /tokens\.some/);
+});
 
 async function untilState(call, taskId, expected) {
   const end = Date.now() + 6000;

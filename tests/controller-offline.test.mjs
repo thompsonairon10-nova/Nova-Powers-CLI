@@ -33,7 +33,8 @@ test('controller switches methods and stops after alternative failures offline',
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
       cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 30000,
       env: { ...process.env, HOME: dir, USERPROFILE: dir, NOVA_LINK_HOME: dir,
-        OPENROUTER_API_KEY: 'offline-test-placeholder', NOVA_OPENROUTER_API_KEY: 'offline-test-placeholder' }
+        OPENROUTER_API_KEY: 'offline-test-placeholder', NOVA_OPENROUTER_API_KEY: 'offline-test-placeholder',
+        NOVA_DISABLE_AUTO_COLLECTIVE: '1', NOVA_SKILL_FACTORY_AUTO: '0', NOVA_INTERACTION_AUTO: '0' }
     });
     assert.equal(r.status, 0, r.stderr.slice(0, 1000));
     const line = r.stdout.split('\n').find(x => x.startsWith('RESULT '));

@@ -205,6 +205,7 @@ export function cancelSubtask(taskId, subtaskId, { reason = '' } = {}) {
     if (s.status === 'done') return { ok: false, error: `subtask ${subtaskId} already done; not cancelling` };
     s.status = 'cancelled';
     s.escalationReason = String(reason || 'cancelled by controller/owner').slice(0, 400);
+    settleParentTask(t);
     t.updatedAt = nowISO();
     save(all);
     return { ok: true, subtask: s.id, status: s.status };
@@ -256,6 +257,10 @@ export function resumeTask(taskId, { expectHash = '' } = {}) {
     }
   }
   const next = t.subtasks.find(s => s.status === 'pending' || s.status === 'running');
+  if (!next && t.status === 'active') {
+    settleParentTask(t);
+    save(all);
+  }
   return {
     ok: true,
     task: t,
@@ -278,14 +283,24 @@ export function completeSubtask(taskId, subtaskId, { result = '', evidence = '' 
     if (t.subtasks[t.currentSubtask]?.id === subtaskId) {
       t.currentSubtask = Math.min(t.currentSubtask + 1, t.subtasks.length - 1);
     }
-    if (t.subtasks.every(x => x.status === 'done')) {
-      t.status = 'done';
+    const previousStatus = t.status;
+    settleParentTask(t);
+    if (previousStatus !== 'done' && t.status === 'done') {
       SisterMind.remember(`task-done:${t.id}`, { objective: t.objective, subtasks: t.subtasks.length, at: t.updatedAt }, { tags: ['task', 'agent'], source: 'agent-tasks' });
     }
     t.updatedAt = nowISO();
     save(all);
     return { ok: true, taskStatus: t.status, next: t.subtasks[t.currentSubtask]?.id || null };
   });
+}
+
+function settleParentTask(task) {
+  if (task.subtasks.some(s => s.status === 'pending' || s.status === 'running')) {
+    if (task.status !== 'cancelled' && task.status !== 'done') task.status = 'active';
+    return;
+  }
+  if (task.subtasks.every(s => s.status === 'done')) task.status = 'done';
+  else if (task.subtasks.some(s => s.status === 'cancelled')) task.status = 'cancelled';
 }
 
 /** Escalate a subtask to Core: mark it and record the handoff. */

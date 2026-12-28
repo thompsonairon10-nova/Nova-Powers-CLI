@@ -12,6 +12,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 
 import { join, dirname, delimiter } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { adapterTurnFailed } from './nova-adapter-result.mjs';
 
 const HOME = homedir();
 const CLI_DIR = dirname(fileURLToPath(import.meta.url));
@@ -186,7 +187,7 @@ async function runTurn(act, actionName, opts = {}) {
   if (/isn't configured|No interactive TTY|Run:  hermes setup|couldn't start the model connection|Gateway connection failed|no API keys|not configured yet/i.test(text)) {
     return { ok: false, action: actionName, error: 'Hermes is not configured yet (no provider API key). Owner step: add OPENROUTER_API_KEY to ~/.hermes/.env yourself (never in chat) or run `hermes setup` in a terminal, then retry.', detail: text.slice(0, 300) };
   }
-  if (r.rc !== 0 && !text) {
+  if (adapterTurnFailed(r)) {
     return { ok: false, action: actionName, error: `hermes chat exited ${r.rc}${r.error ? ' (' + r.error.slice(0, 120) + ')' : ''}: ${(r.stderr || '').trim().split('\n').filter(Boolean)[0]?.slice(0, 240) || 'no output'}` };
   }
   let finalSid = sessionId;

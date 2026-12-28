@@ -1436,8 +1436,11 @@ const server = http.createServer(async (req, res) => {
   // ---------- JARVIS God's Eye routes ----------
   if (urlPathname === '/jarvis/session' && req.method === 'POST') {
     const auth = String(req.headers.authorization || '');
-    const tokens = jarvisReadMcpTokens();
-    const okAuth = tokens.some((t) => auth === `Bearer ${t}`);
+    // JARVIS sessions can invoke mutating tools using the full MCP token, so
+    // only the full token may mint one. The read-only token remains valid for
+    // ordinary read-only MCP calls but must not be elevated through this route.
+    const fullToken = jarvisReadMcpTokens()[0] || '';
+    const okAuth = Boolean(fullToken) && jarvisSafeEq(auth, `Bearer ${fullToken}`);
     if (!okAuth) { send(401, { ok: false, error: 'existing Nova-Powers bearer token required' }); return; }
     const sess = issueJarvisSession();
     if (!sess) { send(503, { ok: false, error: 'Nova-Powers MCP token file unavailable' }); return; }

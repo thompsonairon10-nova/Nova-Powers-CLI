@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -13,12 +13,15 @@ const safeText = value => String(value ?? '').replace(/(Bearer\s+)[A-Za-z0-9._\-
 
 function logLine(record, stream, chunk) {
   const text = safeText(chunk.toString('utf8'));
-  const row = `[${new Date().toISOString()}] ${stream} ${text}`;
+  let row = `[${new Date().toISOString()}] ${stream} ${text}`;
+  if (Buffer.byteLength(row) > MAX_LOG) row = `[older output truncated]\n${row.slice(-Math.floor(MAX_LOG / 2))}`;
   try {
-    mkdirSync(LOGS, { recursive:true });
+    mkdirSync(LOGS, { recursive:true, mode:0o700 });
+    try { chmodSync(LOGS, 0o700); } catch {}
     const size = existsSync(record.logPath) ? statSync(record.logPath).size : 0;
-    if (size > MAX_LOG) writeFileSync(record.logPath, '[older output truncated]\n', 'utf8');
-    appendFileSync(record.logPath, row, 'utf8');
+    if (size + Buffer.byteLength(row) > MAX_LOG) writeFileSync(record.logPath, '[older output truncated]\n', { encoding:'utf8', mode:0o600 });
+    appendFileSync(record.logPath, row, { encoding:'utf8', mode:0o600 });
+    try { chmodSync(record.logPath, 0o600); } catch {}
   } catch {}
   record.tail = (record.tail + row).slice(-24000);
   if (/EADDRINUSE|address already in use|only one usage of each socket address/i.test(text)) record.portConflict = true;
@@ -31,7 +34,8 @@ export const NovaProcesses = {
     if (!exe || !label) return { ok:false, error:'Provide a process name and executable.' };
     if (!Array.isArray(args) || args.length > 100 || args.some(v => String(v).length > 2000)) return { ok:false, error:'Process arguments are invalid or too long.' };
     const id = randomUUID();
-    mkdirSync(LOGS, { recursive:true });
+    mkdirSync(LOGS, { recursive:true, mode:0o700 });
+    try { chmodSync(LOGS, 0o700); } catch {}
     const logPath = join(LOGS, `${id}.log`);
     const safeEnv = { ...process.env };
     if (env && typeof env === 'object' && !Array.isArray(env)) for (const [key, value] of Object.entries(env)) {
@@ -39,7 +43,7 @@ export const NovaProcesses = {
     }
     const record = { id, name:label, command:exe, args:args.map(String), cwd:resolve(cwd), logPath, tail:'', status:'starting', startedAt:new Date().toISOString(), exitCode:null, portConflict:false, child:null };
     try {
-      const child = spawn(exe, record.args, { cwd:record.cwd, env:safeEnv, shell:false, windowsHide:true, stdio:['ignore','pipe','pipe'] });
+      const child = spawn(exe, record.args, { cwd:record.cwd, env:safeEnv, shell:false, windowsHide:true, detached:process.platform !== 'win32', stdio:['ignore','pipe','pipe'] });
       record.child = child;
       child.stdout?.on('data', chunk => logLine(record,'stdout',chunk));
       child.stderr?.on('data', chunk => logLine(record,'stderr',chunk));
@@ -55,9 +59,14 @@ export const NovaProcesses = {
     if (!record) return { ok:false, error:'No managed process has that id.' };
     if (!record.child || record.child.exitCode !== null) return this.status(record.id);
     record.status='stopping';
-    try { record.child.kill(force ? 'SIGKILL' : 'SIGTERM'); }
+    try {
+      if (process.platform === 'win32') {
+        const result = spawnSync('taskkill', ['/PID', String(record.child.pid), '/T', ...(force ? ['/F'] : [])], { windowsHide:true, timeout:5000, encoding:'utf8' });
+        if (result.error || (result.status !== 0 && !/not found|no running instance/i.test(`${result.stdout}\n${result.stderr}`))) throw result.error || new Error(result.stderr || 'taskkill failed');
+      } else process.kill(-record.child.pid, force ? 'SIGKILL' : 'SIGTERM');
+    }
     catch(error) { record.status='running'; return { ok:false, error:safeText(error?.message || String(error)) }; }
-    if (!force) { const child=record.child; const timer=setTimeout(()=>{ if(record.child===child&&child.exitCode===null)try{child.kill('SIGKILL')}catch{} },5000); timer.unref?.(); }
+    if (!force) { const child=record.child; const timer=setTimeout(()=>{ if(record.child===child&&child.exitCode===null)try{ if(process.platform==='win32') spawnSync('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:5000}); else process.kill(-child.pid,'SIGKILL'); }catch{} },5000); timer.unref?.(); }
     return { ok:true, id:record.id, name:record.name, status:'stopping' };
   },
   status(id = '') {

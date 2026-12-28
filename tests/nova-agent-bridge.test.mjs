@@ -38,7 +38,10 @@ test('agent tool: task lifecycle through the CLI surface', () => {
   // completion without evidence is REFUSED (false-verification gate)
   const bad = agentTool({ action: 'task-complete', taskId: id, subtaskId: 'st-1', result: 'all tests passed' });
   assert.equal(bad.ok, false, 'claimed pass without evidence rejected');
-  assert.match(bad.error, /without evidence/);
+  assert.match(bad.error, /verification evidence/);
+  const vague = agentTool({ action: 'task-complete', taskId: id, subtaskId: 'st-1', result: 'looks fine' });
+  assert.equal(vague.ok, false, 'non-success wording cannot bypass the evidence gate');
+  assert.match(vague.error, /requires verification evidence/);
   const good = agentTool({ action: 'task-complete', taskId: id, subtaskId: 'st-1', result: 'done', evidence: 'node --test: 12/12 pass, exit 0' });
   assert.equal(good.ok, true);
   // resume with the verified hash succeeds; with a wrong hash it refuses

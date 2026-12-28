@@ -315,7 +315,7 @@ export async function runInteraction(request = {}, opts = {}) {
   try {
     if (action === 'acquire') return await acquireCapability(request, opts);
     if (action === 'auto' || (action === 'run' && interactionCanHandle(objective) && !request.method && !request.tool)) {
-      return await autoAcquireCapability(request);
+      return await autoAcquireCapability(request, opts);
     }
     if ((action === 'run' || action === 'auto') && jobCanHandle(objective || request.url || request.path) && !request.method && !request.tool) {
       return awakenJob({ ...request, objective }, { signal: opts.signal, llmFn: opts.llmFn });

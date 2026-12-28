@@ -11,6 +11,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, statSy
 import { join, dirname, delimiter } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { adapterTurnFailed } from './nova-adapter-result.mjs';
 
 const HOME = homedir();
 const CLI_DIR = dirname(fileURLToPath(import.meta.url));
@@ -238,7 +239,7 @@ async function runTurn(act, actionName, opts = {}) {
     };
   }
   const { text, conversationId: outConvId } = extractTurnOutput(r.stdout);
-  if (r.rc !== 0 && !text) {
+  if (adapterTurnFailed(r)) {
     return { ok: false, action: actionName, error: `agy exited ${r.rc}${r.error ? ' (' + r.error.slice(0, 120) + ')' : ''}: ${(r.stderr || r.stdout || '').trim().split('\n').filter(Boolean)[0]?.slice(0, 240) || 'no output'}` };
   }
   const finalConvId = outConvId || conversationId;

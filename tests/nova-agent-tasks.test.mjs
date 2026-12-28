@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const HOME = mkdtempSync(join(tmpdir(), 'nova-agent-tasks-test-'));
 process.env.NOVA_LINK_HOME = HOME;
 
-const { breakDown, createTask, checkpoint, resumeTask, completeSubtask, escalateSubtask, listTasks, TASKS_FILE } = await import('../nova-agent-tasks.mjs');
+const { breakDown, createTask, checkpoint, resumeTask, completeSubtask, cancelSubtask, escalateSubtask, listTasks, TASKS_FILE } = await import('../nova-agent-tasks.mjs');
 const { readFileSync } = await import('node:fs');
 
 test('breakDown: splits, dedups, bounds, and suggests tiers statically', () => {
@@ -61,6 +61,25 @@ test('completeSubtask: advances cursor, completes task, records memory', () => {
   const done = JSON.parse(readFileSync(TASKS_FILE, 'utf8')).find(x => x.id === id);
   assert.equal(done.status, 'done');
   assert.ok(listTasks({ status: 'done' }).some(x => x.id === id));
+});
+
+test('cancelled subtask settles parent when no work remains and resume preserves cancellation', () => {
+  const t = createTask({ objective: 'Do one bounded action.' });
+  const id = t.task.id;
+  const subtaskId = t.task.subtasks[0].id;
+  assert.equal(cancelSubtask(id, subtaskId, { reason: 'owner cancelled' }).status, 'cancelled');
+  assert.equal(resumeTask(id).task.status, 'cancelled');
+  assert.equal(resumeTask(id).resumeAt, null);
+});
+
+test('completing remaining work does not turn a cancelled task into done', () => {
+  const t = createTask({ objective: 'Do first action.\nThen do second action.' });
+  const id = t.task.id;
+  cancelSubtask(id, t.task.subtasks[0].id, { reason: 'skip first' });
+  completeSubtask(id, t.task.subtasks[1].id, { evidence: 'verified' });
+  const stored = JSON.parse(readFileSync(TASKS_FILE, 'utf8')).find(x => x.id === id);
+  assert.equal(stored.status, 'cancelled');
+  assert.equal(resumeTask(id).resumeAt, null);
 });
 
 test('escalateSubtask: flags subtask and records agent→core handoff', () => {

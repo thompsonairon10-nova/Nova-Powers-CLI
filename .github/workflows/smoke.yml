@@ -15,11 +15,10 @@ jobs:
       - name: install dependencies
         run: npm ci
       - name: syntax check core files
-        run: |
-          node --check nova-powers.mjs
-          node --check nova-tools.mjs
-          node --check cli/nova-sister-worker.mjs
+        run: npm run check:syntax
       - name: run smoke test
         run: node smoke-test.mjs
       - name: run MCP runtime regression tests
         run: node --test tests/mcp-dispatch.test.mjs
+      - name: run complete node:test suite
+        run: npm run test:full

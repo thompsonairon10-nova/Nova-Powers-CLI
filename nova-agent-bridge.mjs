@@ -53,6 +53,7 @@ export function agentTool(act = {}) {
     case 'task-resume':
       return resumeTask(act.taskId, { expectHash: act.expectHash || act.hash || '' });
     case 'task-complete': {
+      if (!String(act.evidence || '').trim()) return { ok: false, error: 'task completion requires verification evidence — rejected (no fabricated results)' };
       const gate = assertVerifiedEvidence({ claim: act.result || act.evidence || 'done', evidence: act.evidence });
       if (!gate.ok) return gate;
       const r = completeSubtask(act.taskId, act.subtaskId, { result: act.result, evidence: act.evidence });

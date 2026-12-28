@@ -165,7 +165,6 @@ async function ensure(engineName) {
         ...launchOpts,
         viewport: want.kind === 'chromium' ? null : undefined,
         acceptDownloads: true,
-        ignoreHTTPSErrors: true,
       });
       browser = context.browser();
     } else {
@@ -181,7 +180,6 @@ async function ensure(engineName) {
     context = await browser.newContext({
       viewport: want.kind === 'chromium' ? null : undefined,
       acceptDownloads: true,
-      ignoreHTTPSErrors: true,
     });
   }
   const page = context.pages()[0] || await context.newPage();

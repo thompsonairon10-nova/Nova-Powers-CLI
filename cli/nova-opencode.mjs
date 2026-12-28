@@ -12,6 +12,7 @@ import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
+import { adapterTurnFailed } from './nova-adapter-result.mjs';
 
 const HOME = homedir();
 const CLI_DIR = dirname(fileURLToPath(import.meta.url));
@@ -181,7 +182,7 @@ async function runTurn(act, actionName, opts = {}) {
   const r = await runOc(args, timeoutMs + 30000, opts);
   if (r.cancelled) return { ok: false, action: actionName, cancelled: true, error: 'cancelled' };
   const { text, sessionId: outSid } = extractRunOutput(r.stdout);
-  if (r.rc !== 0 && !text) {
+  if (adapterTurnFailed(r)) {
     return { ok: false, action: actionName, error: `opencode run exited ${r.rc}${r.error ? ' (' + r.error.slice(0, 120) + ')' : ''}: ${(r.stderr || r.stdout || '').trim().split('\n').filter(Boolean)[0]?.slice(0, 240) || 'no output'}` };
   }
   const finalSid = outSid || sessionId;

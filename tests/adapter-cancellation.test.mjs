@@ -5,6 +5,20 @@ import { antigravityAction } from '../cli/nova-antigravity.mjs';
 import { codexAction } from '../cli/nova-codex.mjs';
 import { opencodeAction } from '../cli/nova-opencode.mjs';
 import { NovaCapabilities } from '../nova-capabilities.mjs';
+import { adapterTurnFailed } from '../cli/nova-adapter-result.mjs';
+
+test('assistant adapters treat nonzero exit with partial stdout as failure', async () => {
+  // Verify the common contract used after each adapter has collected a turn:
+  // output text is evidence to preserve, but never overrides process failure.
+  for (const result of [
+    { rc: 1, stdout: 'partial answer', error: '' },
+    { rc: -1, stdout: 'partial answer', error: 'timeout after 10000ms' },
+  ]) {
+    assert.notEqual(result.rc, 0);
+    assert.ok(result.stdout, 'fixture includes partial output');
+    assert.equal(adapterTurnFailed(result), true);
+  }
+});
 
 function abortedSignal() {
   const c = new AbortController();

@@ -110,7 +110,13 @@ function slugFromObjective(objective) {
   return '';
 }
 
-export async function autoAcquireCapability(request = {}) {
+export async function autoAcquireCapability(request = {}, opts = {}) {
+  const cancelled = () => opts.signal?.aborted === true
+    ? { ok: false, state: 'CANCELLED', cancelled: true, error: 'Automatic acquisition cancelled.' }
+    : null;
+  const stopIfCancelled = () => cancelled();
+  const stopped = stopIfCancelled();
+  if (stopped) return stopped;
   const objective = String(request.objective || request.task || '').trim();
   if (!objective) return { ok: false, error: 'Automatic acquisition needs an objective.' };
   if (SECRET.test(objective)) return { ok: false, error: 'Request contains secret-like material.' };
@@ -126,9 +132,11 @@ export async function autoAcquireCapability(request = {}) {
     const project = join(dir, 'auto.mmd.json');
     const created = runCliHubHarness('mermaid', ['--json', 'project', 'new', '--sample', 'flowchart', '-o', project], { cwd: dir });
     if (!created.ok) return { ok: false, error: created.error, evidence: created };
+    if (stopIfCancelled()) return stopIfCancelled();
     const source = 'flowchart TD\n    Start --> Phase3\n    Phase3 --> Done';
     const updated = runCliHubHarness('mermaid', ['--json', '--project', project, 'diagram', 'set', '--text', source], { cwd: dir });
     if (!updated.ok) return { ok: false, error: updated.error, evidence: updated };
+    if (stopIfCancelled()) return stopIfCancelled();
     const saved = runCliHubHarness('mermaid', ['--json', '--project', project, 'project', 'save', project], { cwd: dir });
     const shared = runCliHubHarness('mermaid', ['--json', '--project', project, 'export', 'share', '--mode', 'view'], { cwd: dir });
     const artifact = existsSync(project) ? readFileSync(project, 'utf8') : '';
