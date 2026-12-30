@@ -46,3 +46,16 @@ test('restore install failure rolls back already replaced files', t => {
   assert.equal(readFileSync(f.a, 'utf8'), 'live-a');
   assert.equal(readFileSync(f.b, 'utf8'), 'live-b');
 });
+
+test('restore recreates deleted files and reverses creation on failure', t => {
+  const f = fixture(t);
+  rmSync(f.a);
+  const r = restoreTransaction(f.id, {copy(src,dest) {
+    if (dest === f.b && src.endsWith('.tmp')) throw Error('install failed');
+    copyFileSync(src,dest);
+  }});
+  assert.equal(r.ok,false);
+  assert.throws(() => readFileSync(f.a), {code:'ENOENT'});
+  assert.equal(restoreTransaction(f.id).ok,true);
+  assert.equal(readFileSync(f.a,'utf8'),'snapshot-a');
+});
