@@ -17,7 +17,7 @@ Created automatically when Nova Powers handled this job.
 - Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Users/aironthompson/NovaProjects/open file /Users/aironthompson/nova/cli/mac-voice-live.sh, /Users/aironthompson/nova/cli/mac-voice-live.sh
+- Files: /Users/aironthompson/Nova-Powers-CLI/open file /Users/aironthompson/NovaCLI/repos/nova/cli/mac-voice-live.sh, /Users/aironthompson/NovaCLI/repos/nova/cli/mac-voice-live.sh
 
 ## Evidence
 {
@@ -30,7 +30,7 @@ Created automatically when Nova Powers handled this job.
         "engine": "cloning",
         "what": "file",
         "file": "/Users/aironthompson/.nova-cli/clones/mac-voice-live.sh",
-        "output": "Copied /Users/aironthompson/nova/cli/mac-voice-live.sh → /Users/aironthompson/.nova-cli/clones/mac-voice-live.sh"
+        "output": "Copied /Users/aironthompson/NovaCLI/repos/nova/cli/mac-voice-live.sh → /Users/aironthompson/.nova-cli/clones/mac-voice-live.sh"
       }
     ]
   },
@@ -39,8 +39,8 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "file": "/Users/aironthompson/nova/cli/mac-voice-live.sh",
-        "noteId": "my5gcd2p-mac-voice-live-sh-file-learning"
+        "file": "/Users/aironthompson/NovaCLI/repos/nova/cli/mac-voice-live.sh",
+        "noteId": "myain40u-mac-voice-live-sh-file-learning"
       }
     ]
   },
@@ -52,17 +52,17 @@ Created automatically when Nova Powers handled this job.
         "operation": "identify",
         "results": [
           {
-            "target": "/Users/aironthompson/nova/cli/mac-voice-live.sh",
-            "taskId": "rev-identify-my5gcjxa",
+            "target": "/Users/aironthompson/NovaCLI/repos/nova/cli/mac-voice-live.sh",
+            "taskId": "rev-identify-myain42q",
             "evidence": {
-              "taskId": "rev-identify-my5gcjxa",
+              "taskId": "rev-identify-myain42q",
               "operation": "identify",
               "backend": "detect-it-easy",
               "backendVersion": "4.0.0",
-              "inputFingerprint": "7a2d222a1f2268253656bc1f90963974028d426a6273dc30b625a34b9259633b",
+              "inputFingerprint": "71a03a5df2f0562d46801f5ccdf8b88c482ae0a1d3514129368bab0a0c3c4224",
               "state": "PASS",
               "exitCode": 0,
-              "durationMs": 827,
+              "durationMs": 1305,
               "findings": {
                 "format": "Binary",
                 "arch": "unknown",
@@ -148,7 +148,7 @@ Created automatically when Nova Powers handled this job.
                 }
               },
               "evidenceRefs": [
-                "/Users/aironthompson/nova/cli/mac-voice-live.sh"
+                "/Users/aironthompson/NovaCLI/repos/nova/cli/mac-voice-live.sh"
               ],
               "confidence": 85,
               "limitations": [
@@ -158,8 +158,8 @@ Created automatically when Nova Powers handled this job.
               "errors": [],
               "blockers": [],
               "recommendedNextAction": null,
-              "createdAt": "2026-12-27T06:13:19.966Z",
-              "updatedAt": "2026-12-27T06:13:20.793Z"
+              "createdAt": "2026-12-30T19:16:22.754Z",
+              "updatedAt": "2026-12-30T19:16:24.059Z"
             }
           }
         ],
@@ -208,6 +208,4 @@ Created automatically when Nova Powers handled this job.
         "applicationSpecificLearnedSkills": true
       },
       "reused": {
-        "adbPath": true,
-        "uiautomatorDump": true,
-        "i
+        "ad

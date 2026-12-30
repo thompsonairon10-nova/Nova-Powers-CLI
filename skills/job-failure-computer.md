@@ -43,6 +43,6 @@ Created automatically when Nova Powers handled this job.
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "my798fr2-awareness-failure"
+    "noteId": "myaio9qo-awareness-failure"
   }
 }

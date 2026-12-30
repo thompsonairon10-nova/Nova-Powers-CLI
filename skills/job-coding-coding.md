@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my3fj52k-coding-job-learning"
+        "noteId": "mya9b6tb-coding-job-learning"
       }
     ]
   },
@@ -40,7 +40,7 @@ Created automatically when Nova Powers handled this job.
     "ok": true,
     "engine": "adversarial_swarm",
     "verdict": "APPROVED",
-    "plan": "Builder-1: Solution slice for \"PC task via Nova Powers link: Read-only check, do not change any setting: report whether USB debugging (adb_enabled) and Wireless debugging (adb_wifi_enabled) are on, whether Nova holds WRITE_SECURE_SETTINGS, getprop service.adb.tcp.port, and whether anything is listening on 5555. Do not toggle debugging, pairing, Tailscale, or NovaLink.\"\n\nBuilder-2: Solution slice for \"PC task via Nova Powers link: Read-only check, do not change any setting: report whether USB deb"
+    "plan": "Builder-1: Solution slice for \"I prepared a Send-NovaPhone-349.command file. On chatgpt on the pc .Double-click it on your Mac to transfer the APK into your phone's Downloads folder using your existing connection without installing it or changing pairing.\n\n[RESUME — attached by code, not a new message from him: this job parked at the failing step and you are picking it back up on your own — try 2 of 100. Nothing was completed yet. What stopped the last try: Running an MCP tool — the same step ke"
   },
   "grandmaster": {
     "ok": true,
@@ -63,7 +63,7 @@ Created automatically when Nova Powers handled this job.
     "repaired": false,
     "stale": false,
     "broken": [],
-    "inspected": 96,
+    "inspected": 105,
     "note": "Awareness only. Repair, rollback, and rebuild still require approval."
   },
   "evolve": {

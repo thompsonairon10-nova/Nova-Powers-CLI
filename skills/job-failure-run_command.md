@@ -43,6 +43,6 @@ Created automatically when Nova Powers handled this job.
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "my796i87-awareness-failure"
+    "noteId": "myakppc4-awareness-failure"
   }
 }

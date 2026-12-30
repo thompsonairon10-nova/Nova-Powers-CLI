@@ -710,7 +710,9 @@ export function resumeCheckpoint(id, currentSnapshot) {
     return { ok: false, error: 'Resume requires a fresh screen read.', checkpoint };
   }
   const anchors = { packageName: checkpoint.packageName, texts: anchorTexts(checkpoint.snapshot).slice(0, 3) };
-  if (!anchorsMatch(currentSnapshot, anchors) && checkpoint.packageName && currentSnapshot.packageName !== checkpoint.packageName) {
+  const packageMismatch = Boolean(checkpoint.packageName && currentSnapshot.packageName !== checkpoint.packageName);
+  const screenMismatch = !anchorsMatch(currentSnapshot, anchors);
+  if (packageMismatch || screenMismatch) {
     return {
       ok: false,
       error: 'Current screen does not match the checkpoint anchors. Re-read and recover before continuing.',

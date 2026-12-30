@@ -17,7 +17,7 @@ Created automatically when Nova Powers handled this job.
 - Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Users/aironthompson/NovaProjects/open file /Users/aironthompson/nova/local-voice-loop.py, /Users/aironthompson/nova/local-voice-loop.py
+- Files: /Users/aironthompson/Nova-Powers-CLI/open file /Users/aironthompson/NovaCLI/repos/nova/local-voice-loop.py, /Users/aironthompson/NovaCLI/repos/nova/local-voice-loop.py
 
 ## Evidence
 {
@@ -30,7 +30,7 @@ Created automatically when Nova Powers handled this job.
         "engine": "cloning",
         "what": "file",
         "file": "/Users/aironthompson/.nova-cli/clones/local-voice-loop.py",
-        "output": "Copied /Users/aironthompson/nova/local-voice-loop.py → /Users/aironthompson/.nova-cli/clones/local-voice-loop.py"
+        "output": "Copied /Users/aironthompson/NovaCLI/repos/nova/local-voice-loop.py → /Users/aironthompson/.nova-cli/clones/local-voice-loop.py"
       }
     ]
   },
@@ -39,8 +39,8 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "file": "/Users/aironthompson/nova/local-voice-loop.py",
-        "noteId": "my792cvo-local-voice-loop-py-file-learning"
+        "file": "/Users/aironthompson/NovaCLI/repos/nova/local-voice-loop.py",
+        "noteId": "myaim7xk-local-voice-loop-py-file-learning"
       }
     ]
   },
@@ -52,17 +52,17 @@ Created automatically when Nova Powers handled this job.
         "operation": "identify",
         "results": [
           {
-            "target": "/Users/aironthompson/nova/local-voice-loop.py",
-            "taskId": "rev-identify-my792o8d",
+            "target": "/Users/aironthompson/NovaCLI/repos/nova/local-voice-loop.py",
+            "taskId": "rev-identify-myaimjap",
             "evidence": {
-              "taskId": "rev-identify-my792o8d",
+              "taskId": "rev-identify-myaimjap",
               "operation": "identify",
               "backend": "detect-it-easy",
               "backendVersion": "4.0.0",
-              "inputFingerprint": "f61b675c2b7518278a37cba62e2a8e9361675ac017f52695b0aaef5bfb4a2369",
+              "inputFingerprint": "bc1585e98f2d8f73d0b0567d1ae2f26a5739c140197a870148d86067ce941beb",
               "state": "PASS",
               "exitCode": 0,
-              "durationMs": 2020,
+              "durationMs": 1440,
               "findings": {
                 "format": "Binary",
                 "arch": "unknown",
@@ -74,7 +74,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "25767",
+                      "size": "18983",
                       "values": [
                         {
                           "info": "LF",
@@ -100,7 +100,7 @@ Created automatically when Nova Powers handled this job.
                     "info": "",
                     "offset": "0",
                     "parentfilepart": "Header",
-                    "size": "25767",
+                    "size": "18983",
                     "values": [
                       {
                         "info": "LF",
@@ -126,7 +126,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "25767",
+                      "size": "18983",
                       "values": [
                         {
                           "info": "LF",
@@ -148,7 +148,7 @@ Created automatically when Nova Powers handled this job.
                 }
               },
               "evidenceRefs": [
-                "/Users/aironthompson/nova/local-voice-loop.py"
+                "/Users/aironthompson/NovaCLI/repos/nova/local-voice-loop.py"
               ],
               "confidence": 85,
               "limitations": [
@@ -158,8 +158,8 @@ Created automatically when Nova Powers handled this job.
               "errors": [],
               "blockers": [],
               "recommendedNextAction": null,
-              "createdAt": "2026-12-28T12:25:14.029Z",
-              "updatedAt": "2026-12-28T12:25:16.049Z"
+              "createdAt": "2026-12-30T19:15:55.825Z",
+              "updatedAt": "2026-12-30T19:15:57.266Z"
             }
           }
         ],
@@ -207,6 +207,4 @@ Created automatically when Nova Powers handled this job.
         "uiFailureRecovery": true,
         "applicationSpecificLearnedSkills": true
       },
-      "reused": {
-        "adbPath": true,
-        "uiautomator
+      "

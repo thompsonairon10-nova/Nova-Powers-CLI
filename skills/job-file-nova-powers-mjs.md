@@ -17,7 +17,7 @@ Created automatically when Nova Powers handled this job.
 - Kinds: file
 - Engines: clone, reverse, cli_anything, mika, learning, skill
 - URLs: none
-- Files: /Users/aironthompson/NovaProjects/task-85efb53a-dc37-4ac2-b021-d85556033a29/open file /Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs, /Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs
+- Files: /Users/aironthompson/Nova-Powers-CLI/open file /Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs, /Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs
 
 ## Evidence
 {
@@ -40,7 +40,7 @@ Created automatically when Nova Powers handled this job.
     "notes": [
       {
         "file": "/Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs",
-        "noteId": "my6w9uc0-nova-powers-mjs-file-learning"
+        "noteId": "my7u3c99-nova-powers-mjs-file-learning"
       }
     ]
   },
@@ -53,16 +53,16 @@ Created automatically when Nova Powers handled this job.
         "results": [
           {
             "target": "/Users/aironthompson/Nova-Powers-CLI/nova-powers.mjs",
-            "taskId": "rev-identify-my6w9zay",
+            "taskId": "rev-identify-my7u3kxt",
             "evidence": {
-              "taskId": "rev-identify-my6w9zay",
+              "taskId": "rev-identify-my7u3kxt",
               "operation": "identify",
               "backend": "detect-it-easy",
               "backendVersion": "4.0.0",
               "inputFingerprint": "cbafeeb0397e6b8bf1ee3fdf6e82d56204e747849bcaa23a39760f00828909b8",
               "state": "PASS",
               "exitCode": 0,
-              "durationMs": 1002,
+              "durationMs": 1597,
               "findings": {
                 "format": "Binary",
                 "arch": "unknown",
@@ -74,7 +74,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "346864",
+                      "size": "345425",
                       "values": [
                         {
                           "info": "LF",
@@ -100,7 +100,7 @@ Created automatically when Nova Powers handled this job.
                     "info": "",
                     "offset": "0",
                     "parentfilepart": "Header",
-                    "size": "346864",
+                    "size": "345425",
                     "values": [
                       {
                         "info": "LF",
@@ -126,7 +126,7 @@ Created automatically when Nova Powers handled this job.
                       "info": "",
                       "offset": "0",
                       "parentfilepart": "Header",
-                      "size": "346864",
+                      "size": "345425",
                       "values": [
                         {
                           "info": "LF",
@@ -158,8 +158,8 @@ Created automatically when Nova Powers handled this job.
               "errors": [],
               "blockers": [],
               "recommendedNextAction": null,
-              "createdAt": "2026-12-28T06:26:59.962Z",
-              "updatedAt": "2026-12-28T06:27:00.965Z"
+              "createdAt": "2026-12-28T22:13:48.353Z",
+              "updatedAt": "2026-12-28T22:13:49.950Z"
             }
           }
         ],
@@ -207,5 +207,6 @@ Created automatically when Nova Powers handled this job.
         "uiFailureRecovery": true,
         "applicationSpecificLearnedSkills": true
       },
-      "runtimeEvidence": {
-        "backgroundDisplay": {
+      "reused": {
+        "adbPath": true,
+        "uiautomato

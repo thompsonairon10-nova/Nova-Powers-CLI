@@ -32,7 +32,7 @@ Created automatically when Nova Powers handled this job.
     "engine": "learning",
     "notes": [
       {
-        "noteId": "my6wdd2e-coding-job-learning"
+        "noteId": "my7sok1f-coding-job-learning"
       }
     ]
   },
@@ -47,16 +47,16 @@ Created automatically when Nova Powers handled this job.
         "hasAVX2": false,
         "hasFMA": false,
         "totalMem": 17179869184,
-        "freeMem": 82440192,
+        "freeMem": 2184314880,
         "cpus": 8,
         "platform": "darwin"
       },
       "memoryPressure": {
         "pressure": false,
-        "freeMem": 281640960,
-        "availableMem": 6213267456,
+        "freeMem": 1894289408,
+        "availableMem": 6705504256,
         "totalMem": 17179869184,
-        "freePct": "36.2",
+        "freePct": "39.0",
         "thresholdBytes": 536870912,
         "thresholdPct": 8
       },
@@ -148,10 +148,10 @@ Created automatically when Nova Powers handled this job.
           "label": "JADX",
           "binary": "/Users/aironthompson/.local/bin/jadx",
           "installed": true,
-          "verified": true,
-          "version": "1.5.7",
-          "status": "verified",
-          "error": null,
+          "verified": false,
+          "version": null,
+          "status": "installed",
+          "error": "JADX found but version could not be determined",
           "licenseRequired": false,
           "platformSupported": true,
           "free": true,
@@ -247,5 +247,4 @@ Created automatically when Nova Powers handled this job.
           "status": "unavailable",
           "error": "Backend binary not found: gdb",
           "licenseRequired": false,
-          "platformSupported": true,
-          "free": true,
+          "pla

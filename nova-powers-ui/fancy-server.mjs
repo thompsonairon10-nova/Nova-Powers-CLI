@@ -137,20 +137,7 @@ async function runFancyRequest(req, res) {
   if (req.method === 'GET' && path === '/live-voice-ui.js') return respond(res, 200, readFileSync(join(root, 'live-voice-ui.js')), 'text/javascript; charset=utf-8');
   if (req.method === 'GET' && path === '/api/local-live/status') return respond(res, 200, localLiveStatus());
   if (req.method === 'POST' && path === '/api/local-live/start') {
-    const cur = localLivePids();
-    if (cur.length) return respond(res, 200, { ok: true, already: true, local: true, pids: cur });
-    try { execFileSync('pkill', ['-f', 'mac-voice-gemini-live.py'], { timeout: 15000 }); } catch { }
-    const novaRoot = join(homedir(), 'nova');
-    const script = join(novaRoot, 'local-voice-loop.py');
-    if (!existsSync(script)) return respond(res, 500, { error: 'Local voice loop missing at ~/nova/local-voice-loop.py' });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const logPath = `/tmp/nova-local-live-${stamp}.log`;
-    let fd;
-    try { fd = openSync(logPath, 'a'); } catch (e) { return respond(res, 500, { error: 'Cannot open local live log', detail: String(e?.message || e).slice(0, 200) }); }
-    try { execFileSync('rm', ['-f', '/tmp/nova-live-stopped'], { timeout: 5000 }); } catch { }
-    const child = spawn('/usr/bin/python3', [script], { cwd: novaRoot, detached: true, stdio: ['ignore', fd, fd] });
-    child.unref();
-    return respond(res, 200, { ok: true, local: true, pid: child.pid, log: logPath });
+    return respond(res, 410, { error: 'Terminal Live Loop is removed. Use Nova Desktop Live voice.' });
   }
   if (req.method === 'POST' && path === '/api/local-live/stop') {
     const stopped = [];

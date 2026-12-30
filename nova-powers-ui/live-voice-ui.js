@@ -25,11 +25,7 @@ if (btn) {
         if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
         setStatus('Local live voice stopped.');
       } else {
-        setStatus('Starting local live voice… talk to your mic.');
-        const r = await fetch('/api/local-live/start', { method: 'POST' });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-        setStatus(d.already ? 'Local live voice is already up.' : ('Local live voice starting (pid ' + (d.pid || '?') + ') — talk to your Mac mic.'));
+        setStatus('Terminal Live Loop is removed. Use Nova Desktop Live voice.');
       }
       await refreshLive();
     } catch (e) {

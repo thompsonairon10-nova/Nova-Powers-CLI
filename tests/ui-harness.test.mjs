@@ -204,6 +204,18 @@ test('interaction engine selects and runs the UI harness without a second worker
   assert.equal(perceived.snapshot.packageName, 'com.android.settings');
 });
 
+test('checkpoint resume refuses a different app or unrelated screen', () => {
+  const saved = harness.saveCheckpoint({
+    id: 'checkpoint-mismatch-test', goal: 'open display settings', snapshot: harness.parseUiDump(SETTINGS_XML), remaining: ['tap Display'],
+  });
+  assert.equal(saved.ok, true);
+  const otherApp = harness.resumeCheckpoint(saved.checkpoint.id, { packageName: 'com.example.other', elements: [] });
+  assert.equal(otherApp.ok, false);
+  assert.match(otherApp.error, /does not match/);
+  const unrelatedScreen = harness.resumeCheckpoint(saved.checkpoint.id, { packageName: 'com.android.settings', elements: [] });
+  assert.equal(unrelatedScreen.ok, false);
+});
+
 test('helpers compile against the Android platform jar', () => {
   const compiled = harness.ensureHelpers();
   assert.equal(compiled.ok, true, compiled.error);
