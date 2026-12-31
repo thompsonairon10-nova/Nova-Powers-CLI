@@ -241,7 +241,59 @@ async function install(deviceSerial = '') {
   return { ok: true, device: serial, apk: APK, output: result.stdout.trim() };
 }
 
+async function rebuild(key, requested = '') {
+  if (!process.env.NOVA_GRADLE_KIT) return {ok:false, error:'Configure NOVA_GRADLE_KIT on the workshop first.'};
+  const state = await connectedDevices();
+  if (!state.ok) return state;
+  const serial = requested || (state.devices.length === 1 && state.devices[0]);
+  if (!serial || !state.devices.includes(serial)) return {ok:false,error:'Select one authorized device.'};
+  const lock = APK + '.rebuilding';
+  const backup = APK + '.previous';
+  fs.mkdirSync(path.dirname(APK), {recursive:true});
+  try { fs.mkdirSync(lock); } catch { return {ok:false,error:'Workshop locked, check for interrupted rebuild.'}; }
+  let staged, previous = false, changed = false;
+  const adb = (...args) => runProcess(ADB, ['-s',serial,...args]);
+  try {
+    const tests = await runProcess('python3',['tests/test_phone_terminal_history_contract.py'],{cwd:SOURCE,env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+    if (!tests.ok) throw Error('Phone contract tests failed or missing');
+    if (fs.existsSync(APK)) {
+      fs.renameSync(APK,backup);
+      previous = true;
+    }
+    changed = true;
+    const result = await build(key);
+    if (!result.ok) throw Error('Workshop compilation or signing failed');
+    const check = await verify();
+    if (!check.ok || check.sha256 !== result.sha256) throw Error('Signature, package or digest check failed');
+    const kit = await runProcess('unzip',['-t',APK,'assets/nova-gradle.zip']);
+    if (!kit.ok) throw Error('Missing or corrupt Gradle kit');
+    const target = '/sdcard/Download/Nova-' + check.sha256 + '.apk';
+    staged = target + '.' + process.pid + '.part';
+    const matches = async file => {
+      const hash = await adb('shell','sha256sum',file);
+      return hash.ok && hash.stdout.trim().split(/\s+/)[0] === check.sha256;
+    };
+    if (!(await matches(target))) {
+      if (!(await adb('push',APK,staged)).ok || !(await matches(staged)))
+        throw Error('Phone transfer failed verification');
+      if (!(await adb('shell','mv','-n',staged,target)).ok || !(await matches(target)))
+        throw Error('Could not publish verified phone update');
+    }
+    return {ok:true,download:target,sha256:check.sha256,installed:false};
+  } catch (e) {
+    if (changed) {
+      if (previous) fs.renameSync(backup,APK);
+      else fs.rmSync(APK,{force:true});
+    }
+    return {ok:false,error:e.message};
+  } finally {
+    if (staged) await adb('shell','rm','-f',staged);
+    fs.rmdirSync(lock);
+  }
+}
+
 export const SisterPhoneWorkshop = {
+  rebuild,
   status,
   build,
   verify,
