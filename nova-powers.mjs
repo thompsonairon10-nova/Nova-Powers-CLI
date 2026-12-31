@@ -2028,6 +2028,7 @@ or
 or
 \`\`\`action
 {"tool": "phone_workshop", "action": "build"}
+For a requested Nova self-update use {"tool":"phone_workshop","action":"rebuild"} to test, sign, verify and deliver to Downloads without installation.
 \`\`\`
 or, when the authenticated phone link is connected:
 \`\`\`action
@@ -2392,6 +2393,7 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
   }
   if (act.tool === 'phone_workshop') {
     if (act.action === 'status') return await SisterPhoneWorkshop.status();
+    if (act.action === 'rebuild') return await SisterPhoneWorkshop.rebuild(cfg.ApiKey, act.device || '');
     if (act.action === 'build') return await SisterPhoneWorkshop.build(cfg.ApiKey);
     if (act.action === 'verify') return await SisterPhoneWorkshop.verify();
     if (act.action === 'install') {
