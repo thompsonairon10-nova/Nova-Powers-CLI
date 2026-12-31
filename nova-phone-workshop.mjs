@@ -138,7 +138,7 @@ async function build() {
     if (/^NOVA_BAKED_(KEY_|PAIR_|LINK_|OPENCODE_)/.test(name)) delete env[name];
   }
   const result = await runProcess(bash, [bashPath(script)], { cwd: SOURCE, env });
-  const safeOutput = result.ok ? 'Workshop build completed' : 'Inspect private workshop diagnostics';
+  const safeOutput = result.ok ? 'Workshop build completed' : 'Workshop build failed. Raw build output withheld.';
   if (!result.ok) {
     return {
       ok: false,
@@ -238,7 +238,8 @@ async function install(deviceSerial = '') {
   return { ok: true, device: serial, apk: APK, output: result.stdout.trim() };
 }
 
-async function rebuild(requested = '') {
+// Keep the existing CLI argument order. Never pass its provider key to build().
+async function rebuild(_unused, requested = '') {
   if (!process.env.NOVA_GRADLE_KIT) return {ok:false, error:'Configure NOVA_GRADLE_KIT on the workshop first.'};
   const state = await connectedDevices();
   if (!state.ok) return state;
