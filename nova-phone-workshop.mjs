@@ -18,7 +18,13 @@ const IS_WIN = process.platform === 'win32';
 const SDK = process.env.ANDROID_SDK_ROOT ||
   process.env.ANDROID_HOME ||
   (IS_WIN ? 'C:\\Users\\Watson\\Documents\\Codex\\2026-11-15\\new-chat\\.android-toolchain\\sdk' : path.join(homedir(), 'Library', 'Android', 'sdk'));
-const ADB = path.join(SDK, 'platform-tools', IS_WIN ? 'adb.exe' : 'adb');
+const ADB_NAME = IS_WIN ? 'adb.exe' : 'adb';
+const ADB = [
+  process.env.ADB_PATH,
+  path.join(homedir(), 'platform-tools', ADB_NAME),
+  path.join(SDK, 'platform-tools', ADB_NAME),
+  path.join(homedir(), '.scrcpy', ADB_NAME),
+].find((p) => p && fs.existsSync(p)) || path.join(SDK, 'platform-tools', ADB_NAME);
 const BASH_CANDIDATES = [
   process.env.NOVA_GIT_BASH,
   ...(IS_WIN ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe'] : ['/bin/bash', '/usr/local/bin/bash', '/opt/homebrew/bin/bash'])
