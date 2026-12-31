@@ -62,8 +62,7 @@ if (speakBtn) {
 // OpenCode-style sidebar actions (delegate to existing controls/functions)
 const ocNew = document.getElementById('ocNewChat');
 if (ocNew) ocNew.addEventListener('click', () => { if (typeof window.newSession === 'function') window.newSession(); });
-const ocLive = document.getElementById('ocLiveNav');
-if (ocLive) ocLive.addEventListener('click', () => document.getElementById('liveVoiceBtn')?.click());
+import './browser-voice.js';
 const ocSpeak = document.getElementById('ocSpeakNav');
 if (ocSpeak) ocSpeak.addEventListener('click', () => document.getElementById('speakBtn')?.click());
 

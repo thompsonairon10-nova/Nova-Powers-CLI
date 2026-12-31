@@ -133,6 +133,8 @@ async function runFancyRequest(req, res) {
     const page = readFileSync(join(root, 'index.html'), 'utf8').replace('</body>', '<script src="/models-ui.js"></script><script type="module" src="/live-voice-ui.js"></script></body>');
     return respond(res, 200, page, 'text/html; charset=utf-8');
   }
+  if (req.method === 'GET' && path === '/browser-voice.js') return respond(res, 200, readFileSync(join(root, 'browser-voice.js')), 'text/javascript; charset=utf-8');
+  if (req.method === 'GET' && path === '/nova-face.png') return respond(res, 200, readFileSync(join(root, 'nova-face.png')), 'image/png');
   if (req.method === 'GET' && path === '/models-ui.js') return respond(res, 200, readFileSync(join(root, 'models-ui.js')), 'text/javascript; charset=utf-8');
   if (req.method === 'GET' && path === '/live-voice-ui.js') return respond(res, 200, readFileSync(join(root, 'live-voice-ui.js')), 'text/javascript; charset=utf-8');
   if (req.method === 'GET' && path === '/api/local-live/status') return respond(res, 200, localLiveStatus());
