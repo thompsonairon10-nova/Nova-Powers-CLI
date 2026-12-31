@@ -26,9 +26,9 @@ Created automatically when Nova Powers handled this job.
     "engine": "self_heal",
     "awareness": true,
     "repaired": false,
-    "stale": false,
+    "stale": true,
     "broken": [],
-    "inspected": 105,
+    "inspected": 106,
     "note": "Awareness only. Repair, rollback, and rebuild still require approval."
   },
   "evolve": {
@@ -43,6 +43,6 @@ Created automatically when Nova Powers handled this job.
   "learning": {
     "ok": true,
     "engine": "learning",
-    "noteId": "myakkqau-awareness-source"
+    "noteId": "myakxo7q-awareness-source"
   }
 }
