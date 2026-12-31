@@ -110,7 +110,7 @@ async function status() {
   };
 }
 
-async function build(bakedRouterKey, openCodeConsoleKey = process.env.NOVA_BAKED_KEY_OPENCODE || '') {
+async function build() {
   const script = path.join(SOURCE, 'build.sh');
   const toolchain = toolchainPath();
   const bash = BASH_CANDIDATES.find(candidate => fs.existsSync(candidate));
@@ -120,7 +120,6 @@ async function build(bakedRouterKey, openCodeConsoleKey = process.env.NOVA_BAKED
   if (!bash) missing.push('bash is missing; install Git for Windows or set NOVA_GIT_BASH (macOS: /bin/bash expected).');
   if (!fs.existsSync(KEYSTORE)) missing.push(`PC workshop keystore is missing: ${KEYSTORE}`);
   if (blockers.length) missing.push(`The compatible Android build toolchain is incomplete (${blockers.map(file => path.relative(toolchain, file)).join(', ')}).`);
-  if (!bakedRouterKey) missing.push('The source build gate requires the configured app provider key; it was not read from the build environment.');
   if (missing.length) return { ok: false, error: missing.join(' ') };
 
   let signing;
@@ -134,14 +133,12 @@ async function build(bakedRouterKey, openCodeConsoleKey = process.env.NOVA_BAKED
     ...signing,
     NOVA_TOOLCHAIN: bashPath(toolchain),
     NOVA_KEYSTORE: bashPath(KEYSTORE),
-    NOVA_BAKED_KEY_OPENROUTER: bakedRouterKey,
-    NOVA_BAKED_KEY_OPENCODE: openCodeConsoleKey
   };
+  for (const name of Object.keys(env)) {
+    if (/^NOVA_BAKED_(KEY_|PAIR_|LINK_|OPENCODE_)/.test(name)) delete env[name];
+  }
   const result = await runProcess(bash, [bashPath(script)], { cwd: SOURCE, env });
-  const output = tail(`${result.stdout}${result.stderr}`);
-  const safeOutput = [bakedRouterKey, openCodeConsoleKey]
-    .filter(Boolean)
-    .reduce((text, secret) => text.replaceAll(secret, '[redacted]'), output);
+  const safeOutput = result.ok ? 'Workshop build completed' : 'Inspect private workshop diagnostics';
   if (!result.ok) {
     return {
       ok: false,
@@ -241,7 +238,7 @@ async function install(deviceSerial = '') {
   return { ok: true, device: serial, apk: APK, output: result.stdout.trim() };
 }
 
-async function rebuild(key, requested = '') {
+async function rebuild(requested = '') {
   if (!process.env.NOVA_GRADLE_KIT) return {ok:false, error:'Configure NOVA_GRADLE_KIT on the workshop first.'};
   const state = await connectedDevices();
   if (!state.ok) return state;
@@ -261,7 +258,7 @@ async function rebuild(key, requested = '') {
       previous = true;
     }
     changed = true;
-    const result = await build(key);
+    const result = await build();
     if (!result.ok) throw Error('Workshop compilation or signing failed');
     const check = await verify();
     if (!check.ok || check.sha256 !== result.sha256) throw Error('Signature, package or digest check failed');
