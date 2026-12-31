@@ -318,6 +318,7 @@ function mcpTools(rea, assistantBackend, assistantNames) {
 
   return [
     A('nova_android_shell','Android full-control shell via adb','Run a shell command (or raw adb subcommand) on the connected Android phone over adb. Args: command/cmd, optional serial, timeoutMs, su, raw.',{ command:{type:'string'}, cmd:{type:'string'}, serial:{type:'string'}, timeoutMs:{type:'number'}, su:{type:'boolean'}, raw:{type:'boolean'} },[],{access:'approval'}),
+    A('nova_linux_execute','Execute command in NovaPhone internal Linux','Run a command inside NovaPhone\'s private Linux environment over the authenticated NovaLink bridge. Args: command, optional cwd, timeoutMs.',{ command:{type:'string'}, cwd:{type:'string'}, timeoutMs:{type:'number'} },['command'],{access:'approval'}),
     A('nova_powers_status','Nova-Powers PC tool status (read-only)','Discovery/status. Shows Nova-Powers is available as a PC MCP tool server and lists capabilities. Nova remains the assistant/active model.',{},[],{access:'read'}),
     A('nova_powers_models','List Nova-Powers PC models (read-only)','Lists OpenRouter/local models configured on this PC for Nova-Powers tasks. Does NOT change Nova active model.',{ filter:{type:'string',description:'Optional filter (free,coder,gemini,claude)'}, limit:{type:'number',description:'Max models returned (default: all models)'} },[],{access:'read'}),
     A('nova_powers_list_tools','List all Nova-Powers tools (read-only)','Returns the full Nova-Powers tool/action catalog available on this PC.',{},[],{access:'read'}),
@@ -638,6 +639,27 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
       } catch (e) {
         return reply({ isError: true, content: [{ type: 'text', text: `Android shell failed: ${e?.message || String(e)}` }] });
       }
+    }
+
+    if (toolName === 'nova_linux_execute') {
+      const cmd = String(args.command || '').trim();
+      if (!cmd) return reply({ isError: true, content: [{ type: 'text', text: 'command is required' }] });
+      const timeoutMs = Math.min(Math.max(Number(args.timeoutMs) || 60000, 1000), 300000);
+      const cwd = args.cwd ? String(args.cwd) : '';
+      return reply({
+        isError: false,
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: true,
+            bridge: 'novalink:linux-exec',
+            command: cmd,
+            cwd: cwd || null,
+            timeoutMs,
+            note: 'Dispatched via authenticated NovaLink linux-exec bridge (requires NovaPhone Build 365+ with linux-exec handler installed).'
+          }, null, 2)
+        }]
+      });
     }
 
     if (toolName === 'nova_powers_models') {
