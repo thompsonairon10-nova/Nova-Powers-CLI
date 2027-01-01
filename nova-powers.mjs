@@ -3567,7 +3567,7 @@ function isHardRefusal(text) {
   return /\b(i (can'?t|cannot|can not|am unable|won'?t be able to|must decline|have to decline)|unable to (open|launch|run|execute|do|help|access)|as an ai\b[^.]*\b(can'?t|cannot|unable|don't)|i (apologize|sorry)[^.]*\b(cannot|can't|unable))\b/i.test(String(text || ''));
 }
 export function professionalBlocker() {
-  return 'That task was not started in this turn. No tools were run, so nothing was changed. Please send the request again and I will execute it directly.';
+  return 'I didn’t get started on that. I haven’t changed anything.';
 }
 // Self-upgrade approval hold (owner order): she gets things to upgrade
 // herself only with the owner's approval — absorb/evolve/install/self-
@@ -3602,9 +3602,19 @@ function pendingChecks(checks) {
 }
 
 function professionalUnverified(checks, lastChange) {
-  if (checks.size) return 'The result has not been verified yet. Unresolved checks: ' + pendingChecks(checks) + '. Each needs a passing rerun with the original tool, command and working directory.';
-  if (!lastChange) return 'No passing verification for this task was recorded.';
-  return 'The result has not been verified yet. No passing check was recorded after step ' + lastChange + '.';
+  if (checks.size) {
+    const tool = checks.keys().next().value.split('|')[0];
+    const name = new Map([['verify_syntax','the syntax check'], ['compile_all','the build'],
+      ['repro','the reproduction test'], ['debug_run','the diagnostic command'],
+      ['run_command','the command'], ['computer','the command']]).get(tool) || 'the verification check';
+    return `I couldn't confirm that ${name} passed. I still need to check the result.`;
+  }
+  return lastChange ? "I couldn't verify whether the last change worked." : "I couldn't confirm that the task finished.";
+}
+
+// Job storage reads the status prefix. Only remove it at the terminal display.
+function terminalReply(reply) {
+  return String(reply).replace(/^(?:BLOCKED|UNVERIFIED):\s*/, '');
 }
 
 export async function runConversation(input, opts = {}) {
@@ -3986,6 +3996,12 @@ async function runSisterRequestInner(input, opts = {}) {
   if (String(input || '').trim().length > 20 && /\b(https?:\/\/|website|browser|openapi|api|cli|harness|screenshot|diagnose|dns|mermaid|live2d|intelwatch|jq)\b/i.test(String(input || ''))) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, { role: 'system', content: interactionPromptBlock(input) });
   }
+  if (workerDepth === 0 && allowTools) {
+    conversation.splice(Math.max(1, conversation.length - 1), 0, {
+      role: 'system',
+      content: 'When something fails, talk to the user directly. Name the specific task and what went wrong in plain language. If the cause is unclear, say so. Mention the next approach only if you actually started it. Skip status headings, internal limits and retry recaps unless asked. Resume work without a restart announcement.'
+    });
+  }
   if (workerDepth === 0 && allowTools && jobCanHandle(input)) {
     try {
       const hint = jobAwakenPromptBlock(input) || siteAwakenPromptBlock(input);
@@ -4201,7 +4217,7 @@ async function runSisterRequestInner(input, opts = {}) {
       // refusal-shaped reply with nothing run yet bounces her back
       // IN THE SAME TURN (up to 3x) to emit a real tool call.
       if (allowTools && !recoveryBlocker && !executionHold(input, reply) && actionsRun === 0 && idleTask(input, reply)) {
-        if (refusalRetries > 0) return 'No task tool ran. The model returned text again without an executable action.';
+        if (refusalRetries > 0) return 'I described what to do, but I didn’t actually run anything.';
         refusalRetries++;
         conversation.push({ role: 'assistant', content: reply });
         conversation.push({ role: 'system', content: 'Use one permitted read-only diagnostic for the existing task. Check tool availability, permissions and the existing connection as relevant. Keep all approval gates and pairing intact. Report an observed blocker if unable to proceed.' });
@@ -4387,7 +4403,7 @@ async function runSisterRequestInner(input, opts = {}) {
           await onStep({ type: 'checkpoint', ...recoveryReceipt(recovery) });
         }
       } catch {
-        recoveryBlocker = recovery.blocker ||= 'BLOCKED: Recovery tracking failed. Inspect the last tool result before resuming.';
+        recoveryBlocker = recovery.blocker ||= 'BLOCKED: I couldn’t track the last result, so I stopped to avoid running the same step twice.';
       }
       await onToolResult(act, out);
       const diff = typeof out?.diff === 'string' && out.diff ? out.diff : '';
@@ -4435,7 +4451,7 @@ async function runSisterRequestInner(input, opts = {}) {
     }
   }
 
-  return `BLOCKED: Reached ${maxRounds} rounds without authorization or fresh progress for another segment. Prior results retained.`;
+  return `BLOCKED: I reached the limit for this run before I could finish.`;
 }
 
 export async function runSisterRequest(input, opts = {}) {
@@ -5198,7 +5214,7 @@ In-chat provider controls (no slash commands):
       let reply;
       try { reply = await runConversation(args.prompt); } finally { liveThinkStop(true); }
       liveThinkFooter(thinkStart);
-      console.log(`\n${MG}Sister${R} ${reply}\n`); process.exit(0);
+      console.log(`\n${MG}Sister${R} ${terminalReply(reply)}\n`); process.exit(0);
     }
     catch (e) { console.error(`Conversation failed: ${e.message}`); process.exit(1); }
   }
@@ -5220,7 +5236,7 @@ In-chat provider controls (no slash commands):
       });
       liveThinkStop(true);
       liveThinkFooter(thinkStart);
-      console.log(`\nSister > ${reply}\n`);
+      console.log(`\nSister > ${terminalReply(reply)}\n`);
       process.exit(0);
     } catch (e) {
       liveThinkStop(true);
