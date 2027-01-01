@@ -490,6 +490,54 @@ A('nova_powers_search_skills','Search skills/tools: local+GitHub+web (read-only)
   ];
 }
 
+// The stream server owns the authenticated phone socket. Never echo a request as a result.
+async function runPhoneLinux(args, token, signal) {
+  const id = crypto.randomBytes(16).toString('hex');
+  const fail = error => ({ok:false, id, error});
+  if (args.approved !== true || typeof args.command !== 'string' || !args.command.trim() ||
+      args.command.includes('\0')) return fail('An approved nonempty command is required');
+  if (args.cwd != null && (typeof args.cwd !== 'string' || args.cwd.includes('\0')))
+    return fail('Invalid working directory');
+  const timeoutMs = args.timeoutMs ?? 60000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300000)
+    return fail('timeoutMs must be an integer from 1000 to 300000');
+  // Build 366 launches bash in the app home and ignores the cwd frame field.
+  const command = args.cwd ? "cd -- '" + args.cwd.replaceAll("'", "'\\''") + "' || exit 1\n" + args.command : args.command;
+  const body = JSON.stringify({command, timeoutMs, approved:true});
+  if (Buffer.byteLength(body) > 65536) return fail('Command too large');
+  const port = Number(process.env.NOVA_STREAM_PORT || 17655);
+  const url = 'http://127.0.0.1:' + port + '/internal/linux';
+  const mac = data => crypto.createHmac('sha256', token).update('nova-linux-v1:' + data).digest('hex');
+  async function post(suffix, proof, data, nonce, limit) {
+    const response = await fetch(url + suffix, {
+      method:'POST', redirect:'error', body:data,
+      headers:{'x-nova-request':id, 'x-nova-proof':proof, 'x-nova-nonce':nonce},
+      signal:AbortSignal.any([signal, AbortSignal.timeout(limit)])
+    });
+    if (!response.ok) throw Error('Stream unavailable');
+    return response.json();
+  }
+  let dispatched = false;
+  try {
+    const challenge = await post('/challenge', mac('hello:' + id), '', '', 4000);
+    const nonce = challenge.nonce;
+    if (!/^[a-f0-9]{48}$/.test(nonce) || !safeEqual(challenge.proof, mac('server:' + id + ':' + nonce)))
+      return fail('Stream authentication failed');
+    dispatched = true;
+    const response = await post('', mac('run:' + id + ':' + nonce + ':' + body), body, nonce, timeoutMs + 8000);
+    if (!safeEqual(response.proof, mac('result:' + id + ':' + nonce + ':' + response.payload)))
+      throw Error('Invalid response');
+    const result = JSON.parse(response.payload);
+    if (result.id !== id || typeof result.ok !== 'boolean' ||
+        (result.ok && (result.exitCode !== 0 || result.internalError !== false)))
+      throw Error('Invalid result');
+    return result;
+  } catch {
+    if (!dispatched) return fail('Authenticated NovaLink stream unavailable; check the running stream version');
+    return {...fail(signal.aborted ? 'Cancelled; phone termination unconfirmed' : 'No verified phone response'), outcome:'unknown'};
+  }
+}
+
 export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PORT || DEFAULT_PORT), quiet = false } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('NOVA_MCP_PORT must be a valid TCP port.');
   const readOnlyStartup = process.env.NOVA_MCP_READ_ONLY_STARTUP === '1';
@@ -538,6 +586,7 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
   let busy = false;
   let jobQueueTail = Promise.resolve();
 
+  const linuxCalls = new Map();
   const server = http.createServer(async (req, res) => {
     const pathname = String(req.url || '/').split('?', 1)[0];
     if (req.method === 'GET' && pathname === '/health') {
@@ -568,6 +617,11 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     const reply = (result) => json(res, 200, { jsonrpc: '2.0', id, result });
     const fail = (code, text) => json(res, 200, { jsonrpc: '2.0', id, error: { code, message: text } });
 
+    if (message.method === 'notifications/cancelled' && id === undefined) {
+      if (isFullToken) linuxCalls.get(message.params?.requestId)?.abort();
+      res.writeHead(202);
+      return res.end();
+    }
     if (message.method === 'notifications/initialized' && id === undefined) {
       res.writeHead(202, { 'cache-control': 'no-store' });
       return res.end();
@@ -642,24 +696,21 @@ export async function startNovaPowersMcp({ port = Number(process.env.NOVA_MCP_PO
     }
 
     if (toolName === 'nova_linux_execute') {
-      const cmd = String(args.command || '').trim();
-      if (!cmd) return reply({ isError: true, content: [{ type: 'text', text: 'command is required' }] });
-      const timeoutMs = Math.min(Math.max(Number(args.timeoutMs) || 60000, 1000), 300000);
-      const cwd = args.cwd ? String(args.cwd) : '';
-      return reply({
-        isError: false,
-        content: [{
-          type: 'text',
-          text: JSON.stringify({
-            ok: true,
-            bridge: 'novalink:linux-exec',
-            command: cmd,
-            cwd: cwd || null,
-            timeoutMs,
-            note: 'Dispatched via authenticated NovaLink linux-exec bridge (requires NovaPhone Build 365+ with linux-exec handler installed).'
-          }, null, 2)
-        }]
-      });
+      if (isReadOnlyToken || args.approved !== true) return approvalError(toolName);
+      if ((typeof id !== 'string' && !Number.isSafeInteger(id)) || linuxCalls.has(id))
+        return fail(-32600, 'Unique request id required');
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      linuxCalls.set(id, controller);
+      res.once('close', cancel);
+      try {
+        const result = await runPhoneLinux(args, token, controller.signal);
+        if (!res.destroyed) return reply({isError: !result.ok, content:[{type:'text', text:JSON.stringify(result)}]});
+      } finally {
+        res.off('close', cancel);
+        linuxCalls.delete(id);
+      }
+      return;
     }
 
     if (toolName === 'nova_powers_models') {
