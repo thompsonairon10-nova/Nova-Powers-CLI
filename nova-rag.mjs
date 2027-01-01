@@ -9,6 +9,8 @@ import { join, dirname, basename, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { sharedFacts } from './nova-shared-recall.mjs';
+import { relevantFacts, expandTerms } from './nova-runtime-policy.mjs';
 import { SisterMind, withStoreLock } from './nova-mind.mjs';
 import { SisterTools } from './nova-tools.mjs';
 
@@ -40,7 +42,7 @@ function redact(s) {
 }
 
 function tokenize(text) {
-  return String(text || '').toLowerCase().match(/[a-z0-9_]{2,}/g) || [];
+  return expandTerms(String(text || '').toLowerCase().match(/[a-z0-9_]{2,}/g) || []);
 }
 
 function chunkMarkdown(text, source) {
@@ -279,6 +281,9 @@ export function searchHybrid(query, { limit = 8 } = {}) {
     if (cur) cur.score += score;
     else fused.set(key, { ...hit, score });
   };
+  relevantFacts(sharedFacts(),q).forEach(({key,text},rank) => {
+    addHit(key, {source:'NovaBus',title:key,snippet:redact(text.slice(0,300))},rank,1);
+  });
   bm25Rank(q, corpus, 30).forEach((r, rank) => {
     const c = corpus.chunks[r.i];
     addHit(`${c.source}::${c.title}`, { source: c.source, title: c.title, snippet: snippetFor(c.text, q) }, rank, 1.0);
