@@ -48,8 +48,37 @@ test('failed verification is preserved: a later successful read-only call cannot
     'Done — fixed.',
     'Done — fixed.',
   ]);
-  assert.match(result, /has not been verified yet/i, `completion claim must stay unverified, got: ${result.slice(0, 200)}`);
-  assert.equal(calls, 6, 'the failed check must trigger the verify bounce twice');
+  assert.match(result, /^UNVERIFIED:/, `completion claim must stay unverified, got: ${result.slice(0, 200)}`);
+  assert.match(result, /couldn't confirm that the verification check passed/i);
+  assert.equal(calls, 6, 'the failed check must trigger two verification retries, with no model rewrite of the result');
+});
+
+test('failed verification cannot be hidden by a passing claim or unsupported narration', () => {
+  const { result, calls } = runScript([
+    { tool: 'verify', cmd: 'node -e "process.exit(1)"' },
+    'All tests passed.',
+    'All tests passed.',
+    'All tests passed.',
+    'Everything is working.',
+  ]);
+  assert.match(result, /^UNVERIFIED:/);
+  assert.match(result, /couldn't confirm that the verification check passed/i);
+  assert.doesNotMatch(result, /all tests passed|everything is working/i);
+  assert.equal(calls, 4, 'retry twice, then report the recorded failure without another model request');
+});
+
+test('a named engine verification failure receives the same guard as direct verify', () => {
+  const { result, calls } = runScript([
+    { tool: 'engine', name: 'execution', routeTool: 'verify', args: { cmd: 'node -e "process.exit(1)"' } },
+    { tool: 'read_file', path: 'package.json' },
+    'Everything is working.',
+    'Everything is working.',
+    'Everything is working.',
+  ]);
+  assert.match(result, /^UNVERIFIED:/);
+  assert.match(result, /couldn't confirm that the verification check passed/i);
+  assert.doesNotMatch(result, /everything is working/i);
+  assert.equal(calls, 5);
 });
 
 test('empty verify command is rejected and cannot serve as a verification receipt', () => {
@@ -73,6 +102,30 @@ test('empty verify command is rejected and cannot serve as a verification receip
     assert.equal(out.ok, false, 'empty verify must fail');
     assert.equal(out.verified, false);
     assert.match(String(out.error || ''), /command|cmd/i);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a read-only status command is not treated as unverified mutation', () => {
+  const { result, calls } = runScript([
+    { tool: 'run_command', cmd: 'git status --short' },
+    'Done — the working tree status is shown above.',
+  ], 'Show git status');
+  assert.match(result, /working tree status/i, `inspection reply must stay intact, got: ${result.slice(0, 200)}`);
+  assert.doesNotMatch(result, /^UNVERIFIED:/);
+  assert.equal(calls, 2);
+});
+
+test('a passing check command after an edit clears verification even when it is not a named suite receipt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nova-verify-cmd-'));
+  try {
+    const sample = join(dir, 'sample.js');
+    const { result, calls } = runScript([
+      { tool: 'write_file', path: sample, content: 'export const x = 1;\n' },
+      { tool: 'verify', cmd: `node --check ${sample}` },
+      'Done — fixed and verified.',
+    ]);
+    assert.match(result, /fixed and verified/i, `passing check should be allowed through, got: ${result.slice(0, 200)}`);
+    assert.equal(calls, 3);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -6,7 +6,7 @@ See [the adaptive runtime record](ADAPTIVE-RUNTIME.md) for the controller change
 - Progress means new verified evidence: a reproduced failure, a narrowed cause, a passing check, a changed state confirmed by inspection, or a completed verified milestone.
 - Changing arguments, wording, or repeating the same command is not progress.
 - After two no-progress attempts, switch method based on the evidence gathered.
-- After two further no-progress attempts using a materially different method, stop and report the exact blocker, evidence, and best next route.
+- Two further no-progress failures close that alternative method too. Keep other authorized methods and verification available; do not replay closed methods until fresh evidence arrives. Stop at 100 genuine errors, at a round window that does not qualify for continuation, or at the configured round limit, and report the observed blocker and evidence.
 - Security refusals, owner STOP, protected confirmation prompts, and code-enforced approval gates are never treated as failures to bypass.
 <!-- runtime-excerpt:end -->
 

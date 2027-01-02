@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -61,6 +61,16 @@ async function runWithFake(scripted, input, opts = {}) {
   }
 }
 
+// A model's claim of verification is not evidence. Run a real fixture
+// which checks the recovered file's exact contents before reporting success.
+function verifyFileAction(work, fileName, expected) {
+  writeFileSync(join(work, 'verify-content.test.mjs'),
+    'import test from "node:test";\nimport assert from "node:assert/strict";\nimport {readFileSync} from "node:fs";\n' +
+    'test("recovered content", () => assert.equal(readFileSync(' +
+    JSON.stringify(fileName) + ', "utf8"), ' + JSON.stringify(expected) + '));\n');
+  return '```action\n' + JSON.stringify({tool: 'verify', cmd: 'node --test verify-content.test.mjs', cwd: work}) + '\n```';
+}
+
 test('control-char action is repaired and executes exactly once, then task continues', async () => {
   const work = mkdtempSync(join(tmpdir(), 'nova-action-rec-'));
   try {
@@ -68,12 +78,13 @@ test('control-char action is repaired and executes exactly once, then task conti
     // Model emits literal newline inside the JSON string value.
     const malformed = '```action\n{"tool":"write_file","path":"' + outFile + '","content":"line1\nline2"}\n```';
     const { reply, hits } = await runWithFake(
-      [malformed, 'Wrote the file and verified it.'],
+      [malformed, verifyFileAction(work, 'out.txt', 'line1\nline2'), 'Wrote the file and verified it.'],
       'Write a two-line file using the write_file tool, then report done.',
     );
     assert.equal(readFileSync(outFile, 'utf8'), 'line1\nline2');
     assert.match(reply, /verified/);
-    assert.ok(hits >= 2, `expected tool round + final round, hits=${hits}`);
+    assert.doesNotMatch(reply, /^UNVERIFIED:/);
+    assert.ok(hits >= 3, `expected tool, verification, and final rounds, hits=${hits}`);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -86,11 +97,12 @@ test('syntactically malformed action enters bounded recovery without duplicate e
     const malformed = '```action\n{"tool":"write_file","path":"' + sentinel + '","content":}\n```';
     const valid = '```action\n{"tool":"write_file","path":"' + sentinel + '","content":"recovered"}\n```';
     const { reply } = await runWithFake(
-      [malformed, valid, 'Recovered and verified.'],
+      [malformed, valid, verifyFileAction(work, 'sentinel.txt', 'recovered'), 'Recovered and verified.'],
       'Write recovered to the sentinel file.',
     );
     assert.equal(readFileSync(sentinel, 'utf8'), 'recovered');
     assert.match(reply, /Recovered/);
+    assert.doesNotMatch(reply, /^UNVERIFIED:/);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

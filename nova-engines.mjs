@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * SisterEngines — named high-level workflows over Nova's hands.
+ * PowersEngines — named high-level workflows over Nova's hands.
  *
  * learning   research a topic or read exact URLs, full text, save notes
  * building   scaffold → install → build/serve → smoke-test an app
@@ -208,15 +208,23 @@ async function reverse(params = {}) {
   return reverseActions({ action: operation, file, old, new: newFile, approvalCode });
 }
 
+const workflows = new Map([
+  ['learning', learning], ['learn', learning], ['research', learning],
+  ['building', building], ['build', building],
+  ['debugging', debugging], ['debug', debugging], ['debugger', debugging],
+  ['coding', coding], ['code', coding], ['codegen', coding],
+  ['cloning', cloning], ['clone', cloning],
+  ['reverse', reverse], ['re', reverse], ['reverse_engineering', reverse],
+]);
+
+export function resolveWorkflow(name) {
+  return workflows.get(String(name || '').trim().toLowerCase());
+}
+
 async function run(name, params = {}) {
-  const engine = String(name || '').toLowerCase();
-  if (engine === 'learning' || engine === 'learn' || engine === 'research') return learning(params);
-  if (engine === 'building' || engine === 'build') return building(params);
-  if (engine === 'debugging' || engine === 'debug') return debugging(params);
-  if (engine === 'coding' || engine === 'code') return coding(params);
-  if (engine === 'cloning' || engine === 'clone') return cloning(params);
-  if (engine === 'reverse' || engine === 're') return reverse(params);
+  const workflow = resolveWorkflow(name);
+  if (workflow) return workflow(params);
   return { ok: false, error: `Unknown engine "${name}". Use learning, building, debugging, coding, cloning, or reverse.` };
 }
 
-export const SisterEngines = { run, learning, building, debugging, coding, cloning, reverse, paths: { CLONES } };
+export const PowersEngines = { run, learning, building, debugging, coding, cloning, reverse, paths: { CLONES } };

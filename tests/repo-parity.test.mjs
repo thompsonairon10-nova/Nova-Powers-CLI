@@ -71,6 +71,9 @@ test('parity unit: documented exceptions and bridge-port normalization never fai
 });
 
 test('parity live: Nova-Powers-CLI and Combine cli/ are byte-identical in synced scopes', (t) => {
+  // An isolated test HOME creates empty scaffold directories for other tests;
+  // comparing those would check nothing. Live parity needs the real home.
+  if (process.env.NOVA_REAL_HOME) { t.skip('isolated test HOME; live parity requires the real home'); return; }
   const roots = defaultRoots();
   if (!existsSync(roots.powersRoot) || !existsSync(roots.combineCliRoot)) {
     t.skip('sibling Combine checkout not present on this machine');
@@ -83,6 +86,7 @@ test('parity live: Nova-Powers-CLI and Combine cli/ are byte-identical in synced
 });
 
 test('parity live: synced capability modules exist on both sides', (t) => {
+  if (process.env.NOVA_REAL_HOME) { t.skip('isolated test HOME; live parity requires the real home'); return; }
   const roots = defaultRoots();
   if (!existsSync(roots.powersRoot) || !existsSync(roots.combineCliRoot)) { t.skip('sibling checkout absent'); return; }
   for (const name of ['nova-agent-bridge.mjs', 'nova-agent-router.mjs', 'nova-agent-tasks.mjs',

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const REAL_HOME = process.env.HOME;
+const REAL_HOME = process.env.NOVA_REAL_HOME || process.env.HOME;
 const HOME = mkdtempSync(join(tmpdir(), 'nova-ui-harness-'));
 process.env.NOVA_REAL_HOME = REAL_HOME;
 process.env.HOME = HOME;

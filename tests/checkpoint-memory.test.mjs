@@ -69,7 +69,7 @@ test('persistent experience memory: verified lesson written in one process is re
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test('two-failure method switching: same method is rejected after two no-progress attempts, alternative is accepted, second failure blocks', () => {
+test('two-failure method switching: same method is rejected after two no-progress attempts, alternative is accepted and closes after two failures', () => {
   const home = mkdtempSync(join(tmpdir(), 'nova-recovery-probe-'));
   try {
     runSyncCheck(home);
@@ -95,12 +95,16 @@ function runSyncCheck(home) {
     if (!alt.allowed) throw new Error('alternative method (sandbox) must be allowed');
     const ver = checkRecoveryAttempt(tr, { tool: 'verify', cmd: 'node --test' });
     if (!ver.allowed) throw new Error('verification must remain available after a failure');
-    // Alternate method failing twice more blocks further attempts.
+    // A second failed route closes too; another authorized method and
+    // verification remain available under the current recovery budget.
     const alt1 = noteAttempt(tr, { tool: 'self_heal', action: 'repair' }, out);
     const alt2 = noteAttempt(tr, { tool: 'self_heal', action: 'repair' }, out);
-    if (alt2.action !== 'block') throw new Error('second alternate failure must block, got ' + alt2.action + '/' + alt1.action);
+    if (alt2.action !== 'switch') throw new Error('second alternate failure must switch, got ' + alt2.action + '/' + alt1.action);
     const afterBlock = checkRecoveryAttempt(tr, { tool: 'run_command', cmd: 'exit 3' });
-    if (afterBlock.allowed) throw new Error('blocked tracker must reject further attempts');
+    if (afterBlock.allowed) throw new Error('closed original method must reject further attempts');
+    if (checkRecoveryAttempt(tr, { tool: 'self_heal', action: 'repair' }).allowed) throw new Error('closed alternative must reject further attempts');
+    if (!checkRecoveryAttempt(tr, { tool: 'verify', cmd: 'node --test' }).allowed) throw new Error('verification must remain available');
+    if (tr.totalFailures !== 4 || tr.blocker) throw new Error('four failures must retain evidence without declaring a global blocker');
     // Verified progress resets the failure state.
     const tr2 = createRecoveryTracker();
     noteAttempt(tr2, a, out); noteAttempt(tr2, a, out);
@@ -119,7 +123,7 @@ function runSyncCheck(home) {
   assert.equal(r.sameAllowed, false);
   assert.equal(r.altAllowed, true);
   assert.equal(r.verifyAllowed, true);
-  assert.equal(r.alt2, 'block');
+  assert.equal(r.alt2, 'switch');
   assert.equal(r.afterBlockAllowed, false);
   assert.equal(r.reset, 'progress');
   assert.equal(r.resetFailures, 0);

@@ -214,19 +214,27 @@ test('recovery: failure text comes from structured state (status/exit/error), ne
   assert.equal(a1.action, 'continue');
   assert.doesNotMatch(a1.error, /ok 9/);
   const a2 = noteAttempt(t, { tool: 'run_command', cmd: 'timeout 35s node --test' }, exit127);
-  assert.equal(a2.action, 'switch');
+  assert.equal(a2.action, 'continue', 'npm and timeout are different methods');
   assert.doesNotMatch(a2.error, /ok 9/);
-  // After two genuine failures the same method must switch; inspection stays available.
-  assert.equal(checkRecoveryAttempt(t, { tool: 'run_command', cmd: 'anything' }).allowed, false);
+  const a3 = noteAttempt(t, { tool: 'run_command', cmd: 'timeout 60s node --test' }, exit127);
+  assert.equal(a3.action, 'switch');
+  assert.doesNotMatch(a3.error, /ok 9/);
+  // Two failures of the same method close it; unrelated methods stay available.
+  assert.equal(checkRecoveryAttempt(t, { tool: 'run_command', cmd: 'timeout 10s true' }).allowed, false);
+  assert.equal(checkRecoveryAttempt(t, { tool: 'run_command', cmd: 'npm test' }).allowed, true);
   assert.equal(checkRecoveryAttempt(t, { tool: 'read_file', path: 'x' }).allowed, true);
-  // The final blocker line is structured — never a TAP body.
+  // The global blocker is bounded and structured, never a raw TAP body.
   const t2 = createRecoveryTracker();
-  noteAttempt(t2, { tool: 'run_command', cmd: 'a' }, timeoutResult);
-  noteAttempt(t2, { tool: 'run_command', cmd: 'b' }, timeoutResult);
-  noteAttempt(t2, { tool: 'read_file' }, { ok: false, error: 'nope' }).action;
+  for (let i = 0; i < 99; i++) {
+    const a = { tool: 'run_command', cmd: 'method-' + i };
+    assert.equal(checkRecoveryAttempt(t2, a).allowed, true);
+    assert.notEqual(noteAttempt(t2, a, timeoutResult).action, 'block');
+  }
   const blocked = noteAttempt(t2, { tool: 'read_file' }, { ok: false, error: 'nope' });
   assert.equal(blocked.action, 'block');
-  assert.match(blocked.message, /last attempt using read_file failed: nope/);
+  assert.equal(t2.totalFailures, 100);
+  assert.match(blocked.message, /100 errors reached/);
+  assert.equal(checkRecoveryAttempt(t2, { tool: 'verify' }).allowed, false);
   assert.doesNotMatch(blocked.message, /ok 9|type: 'test'/);
   assert.doesNotMatch(recoveryBlockerText('run_command', describeResultFailure(timeoutResult)), /ok 9|type: 'test'/);
 });

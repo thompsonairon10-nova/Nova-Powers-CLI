@@ -1044,19 +1044,21 @@ function currentDisplayId(request = {}) {
 }
 
 export async function perceiveScreen(request = {}, opts = {}) {
-  const device = deviceAdapter(request, opts);
   const displayId = currentDisplayId(request);
   if (opts.device?.perceive) {
     const snap = await opts.device.perceive({ ...request, displayId });
     session.lastSnapshot = snap;
     return { ok: true, snapshot: snap, diagnosis: diagnoseScreen(snap) };
   }
+  // An explicit XML dump is the caller's chosen input; never replace it with
+  // a live device read (which would make supplied fixtures non-deterministic).
+  if (request.xml) {
+    const snap = parseUiDump(request.xml, { displayId, width: request.width, height: request.height });
+    session.lastSnapshot = snap;
+    return { ok: true, snapshot: snap, diagnosis: diagnoseScreen(snap), source: 'supplied-xml' };
+  }
+  const device = deviceAdapter(request, opts);
   if (!device.serial && !opts.device) {
-    if (request.xml) {
-      const snap = parseUiDump(request.xml, { displayId, width: request.width, height: request.height });
-      session.lastSnapshot = snap;
-      return { ok: true, snapshot: snap, diagnosis: diagnoseScreen(snap), source: 'supplied-xml' };
-    }
     return { ok: false, blocker: 'device_offline', error: 'No authorized ADB device is connected. Pairing and reconnect were not attempted.' };
   }
   if (displayId) {

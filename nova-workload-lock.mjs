@@ -18,6 +18,7 @@
  */
 import { openSync, writeFileSync, closeSync, readFileSync, unlinkSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { totalmem } from 'node:os';
 
 const LOCK = process.env.NOVA_INFER_LOCK || '/tmp/nova-infer.lock';
 const HEAVY_PATTERNS = ['llama-server', 'llama-bench', 'llama-cli',
@@ -60,24 +61,32 @@ function heavyPids() {
   } catch { return []; }
 }
 
-/** Reclaimable RAM in MiB: vm_stat free+inactive+purgeable, bounded by
- *  physical memory (the Python implementation's cross-check). */
-export function freeMib() {
+/** Parse macOS vm_stat with its reported page size, not the CPU's
+ *  assumed page size. Unknown or incomplete measurements fail closed. */
+export function reclaimableMib(vm, physicalBytes) {
+  const text = String(vm || '');
+  const pageBytes = Number(text.match(/page size of (\d+) bytes/i)?.[1]);
+  if (!Number.isSafeInteger(pageBytes) || pageBytes <= 0 ||
+      !Number.isSafeInteger(physicalBytes) || physicalBytes <= 0) return 0;
   let pages = 0;
+  for (const label of ['Pages free', 'Pages inactive', 'Pages purgeable']) {
+    const line = text.split('\n').find(l => l.startsWith(label + ':'));
+    const n = Number(line?.split(':')[1]?.match(/^\s*(\d+)\.?\s*$/)?.[1]);
+    if (!Number.isSafeInteger(n) || n < 0) return 0;
+    pages += n;
+  }
+  const bytes = pages * pageBytes;
+  if (!Number.isSafeInteger(bytes)) return 0;
+  return Math.floor(Math.min(bytes, physicalBytes) / 1048576);
+}
+
+/** Reclaimable RAM in MiB: vm_stat free+inactive+purgeable, bounded by
+ *  physical memory. Node's OS API remains available when sysctl is denied. */
+export function freeMib() {
   try {
-    const vm = execFileSync('vm_stat', [], { encoding: 'utf8', timeout: 15000 });
-    for (const label of ['Pages free', 'Pages inactive', 'Pages purgeable']) {
-      const line = vm.split('\n').find(l => l.startsWith(label));
-      if (line) {
-        const n = parseInt(line.split(':')[1]?.trim().replace(/\./g, ''), 10);
-        if (Number.isFinite(n)) pages += n;
-      }
-    }
+    const vm = execFileSync('vm_stat', [], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return reclaimableMib(vm, totalmem());
   } catch { return 0; }
-  let physMib = 0;
-  try { physMib = Math.floor(parseInt(execFileSync('sysctl', ['-n', 'hw.memsize'], { encoding: 'utf8', timeout: 10000 }).trim(), 10) / 1024 / 1024); } catch {}
-  const pageMib = Math.floor((pages * 16) / 1024); // 16 KiB pages
-  return physMib ? Math.min(pageMib, physMib) : pageMib;
 }
 
 export function preflight(needMib = MIN_FREE_MIB) {

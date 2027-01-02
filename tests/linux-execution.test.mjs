@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { approvalDigest, pairedApprovalProof } from '../nova-approval.mjs';
 
 test('MCP to NovaLink over real HTTP and WebSocket with a fixture phone', {timeout:25000}, async t => {
   const home = mkdtempSync(join(tmpdir(), 'nova-link-test-'));
@@ -18,6 +19,10 @@ test('MCP to NovaLink over real HTTP and WebSocket with a fixture phone', {timeo
   const hash = randomBytes(32).toString('hex');
   writeFileSync(join(dir,'nova-powers-mcp-token.txt'), full);
   writeFileSync(join(dir,'nova-powers-mcp-readonly-token.txt'), read);
+  const pairSecret = randomBytes(32).toString('hex');
+  const pairCode = Buffer.from(JSON.stringify({ v: 1, h: 'localhost', p: 17655, s: pairSecret })).toString('base64url');
+  writeFileSync(join(dir,'pair-code.txt'), `NOVA1-${pairCode}`, { mode: 0o600 });
+  writeFileSync(join(dir,'pairing.json'), JSON.stringify({ host:'localhost', port:17655, secretHash:approvalDigest(pairSecret) }), { mode: 0o600 });
   const entry = fileURLToPath(new URL('../nova-powers.mjs',import.meta.url));
   const probe = createServer().listen(0,'127.0.0.1');
   await once(probe,'listening');
@@ -34,17 +39,37 @@ test('MCP to NovaLink over real HTTP and WebSocket with a fixture phone', {timeo
   const {server} = await startNovaPowersMcp({port:0,quiet:true});
   t.after(() => { server.closeAllConnections(); server.close(); });
   let seq = 0;
-  async function rpc(message, token = full) {
+  let lastCallId;
+  let session;
+  async function rpc(message, token = full, useSession = true) {
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/mcp',{
-      method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+      method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',
+        ...(useSession && session ? {'mcp-session-id':session} : {})},
       body:JSON.stringify({jsonrpc:'2.0',...message})});
     if (response.status === 202) return;
+    if (message.method === 'initialize') session = response.headers.get('mcp-session-id');
     return (await response.json()).result;
   }
-  const call = (args={}, token) => rpc({method:'tools/call',id:++seq,
-    params:{name:'nova_linux_execute',arguments:{command:'pwd',approved:true,...args}}},token);
+  const init = await rpc({method:'initialize',id:++seq,params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'nova-link-fixture',version:'1'}}});
+  assert.equal(init?.capabilities?.experimental?.['nova.actionApproval']?.version,1);
+  await rpc({method:'notifications/initialized'});
+  const call = async (args={}, token=full) => {
+    const { approved: _approved, ...reasonable } = args;
+    const arguments_ = {command:'pwd',...reasonable};
+    const request = JSON.stringify({name:'nova_linux_execute',arguments:arguments_});
+    const prepared = await rpc({method:'nova/approval/prepare',id:++seq,params:{request}},token);
+    if (token !== full || !prepared?.required) return rpc({method:'tools/call',id:++seq,
+      params:{name:'nova_linux_execute',arguments:arguments_}},token);
+    const proof = pairedApprovalProof(pairSecret,'owner',session,prepared.challenge,prepared.digest);
+    lastCallId = ++seq;
+    return rpc({method:'tools/call',id:lastCallId,
+      params:{name:'nova_linux_execute',arguments:arguments_,
+        _meta:{'nova/approval':{challenge:prepared.challenge,digest:prepared.digest,proof}}}},token);
+  };
   const result = r => JSON.parse(r.content[0].text);
   assert.match(result(await call()).error,/disconnected/);
+  assert.equal((await rpc({method:'tools/call',id:++seq,
+    params:{name:'nova_linux_execute',arguments:{command:'pwd',approved:true}}})).isError,true);
   const base = 'http://127.0.0.1:'+port;
   assert.equal((await fetch(base+'/internal/linux',{method:'POST',headers:{'x-nova-request':'0'.repeat(32)}})).status,403);
   const open = async () => {
@@ -68,7 +93,8 @@ test('MCP to NovaLink over real HTTP and WebSocket with a fixture phone', {timeo
     if (msg.command === 'bad') return send({exitCode:null});
     send({stdout:msg.command});
   });
-  assert.equal((await call({approved:false})).isError,true);
+  assert.equal((await rpc({method:'tools/call',id:++seq,
+    params:{name:'nova_linux_execute',arguments:{command:'pwd',approved:false}}})).isError,true);
   assert.equal((await call({},read)).isError,true);
   assert.equal((await call({timeoutMs:-1})).isError,true);
   assert.equal(count,0);
@@ -87,8 +113,8 @@ test('MCP to NovaLink over real HTTP and WebSocket with a fixture phone', {timeo
   await once(other,'close');
   const next = once(ws,'message');
   const pending = call({command:'wait'});
-  const requestId = seq;
   await next;
+  const requestId = lastCallId;
   assert.match(result(await call()).error,/busy/);
   const cancelled = once(ws,'message');
   await rpc({method:'notifications/cancelled',params:{requestId}});

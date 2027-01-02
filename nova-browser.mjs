@@ -45,7 +45,7 @@ const ENGINES = {
   },
   brave: {
     kind: 'chromium', label: 'Brave', channel: 'brave',
-    paths: [`${PF}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${PF86}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${LOCAL}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`],
+    paths: ['/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/usr/bin/brave-browser', `${PF}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${PF86}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`, `${LOCAL}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`],
   },
   opera: {
     kind: 'chromium', label: 'Opera',
@@ -53,7 +53,7 @@ const ENGINES = {
   },
   'system-firefox': {
     kind: 'firefox', label: 'Firefox (installed)', stock: true,
-    paths: [`${PF}\\Mozilla Firefox\\firefox.exe`, `${PF86}\\Mozilla Firefox\\firefox.exe`, `${LOCAL}\\Mozilla Firefox\\firefox.exe`],
+    paths: ['/Applications/Firefox.app/Contents/MacOS/firefox', '/usr/bin/firefox', `${PF}\\Mozilla Firefox\\firefox.exe`, `${PF86}\\Mozilla Firefox\\firefox.exe`, `${LOCAL}\\Mozilla Firefox\\firefox.exe`],
   },
 };
 
@@ -92,6 +92,10 @@ function resolveEngine(name) {
     return { key: k, ...spec, executablePath: found || '', installed: Boolean(found) };
   };
   const want = build(key);
+  if (key === 'chromium' && !want.installed && !process.env.PLAYWRIGHT_BROWSERS_PATH) {
+    const executablePath = ['/usr/lib/chromium/chromium', '/Applications/Chromium.app/Contents/MacOS/Chromium'].find(p => existsSync(p));
+    if (executablePath) return { ...want, installed: true, executablePath };
+  }
   if (!want) return null;
   if (requested || want.installed) return want;
   for (const k of ['chromium', 'chrome', 'edge', 'brave', 'firefox', 'webkit', 'opera', 'system-firefox']) {
@@ -400,14 +404,14 @@ export const SisterBrowser = {
   async engines() {
     const rows = Object.keys(ENGINES).map(key => {
       const r = resolveEngine(key);
-      const mark = r.installed ? '✓' : r.bundled ? '↓' : '✗';
+      const mark = r.installed ? (r.stock ? '?' : '✓') : r.bundled ? '↓' : '✗';
       const extra = r.bundled && !r.installed ? ` · run: npx playwright install ${r.kind}` : r.executablePath ? ` · ${r.executablePath}` : '';
-      return `${mark} ${key} — ${r.label}${extra}`;
+      return `${mark} ${key} — ${r.label}${extra}${r.stock && r.installed ? ' · Playwright compatibility unverified' : ''}`;
     });
     return {
       ok: true,
       active: selectedEngine,
-      output: `active: ${selectedEngine}\n${rows.join('\n')}\n(✓ ready · ↓ not downloaded · ✗ not installed)`,
+      output: `active: ${selectedEngine}\n${rows.join('\n')}\n(✓ executable found · ? compatibility unverified · ↓ not downloaded · ✗ not installed)`,
     };
   },
 
@@ -415,6 +419,7 @@ export const SisterBrowser = {
   async engine(name) {
     const r = resolveEngine(name);
     if (!r) return { ok: false, error: `Unknown browser "${name}". Choose: ${Object.keys(ENGINES).join(', ')}.` };
+    if (!r.installed) return { ok: false, engine: r.key, error: 'Requested browser is not installed.' };
     const wasOpen = Boolean(state?.browser?.isConnected());
     if (wasOpen) {
       try { await state.browser.close(); } catch { /* gone */ }

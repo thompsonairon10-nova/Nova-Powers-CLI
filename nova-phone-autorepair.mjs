@@ -185,7 +185,6 @@ function buildWorktreeEnv(sourceDir) {
       try {
         if (fs.existsSync(extractDir)) fs.rmSync(extractDir, { recursive: true, force: true });
         fs.mkdirSync(extractDir, { recursive: true });
-        const { spawnSync } = require('node:child_process');
         const r = spawnSync('python3', ['-c', `
 import zipfile, sys
 with zipfile.ZipFile(sys.argv[1], "r") as z:
@@ -478,14 +477,17 @@ export async function runIsolatedRepair(input = {}, opts = {}) {
     if (!wt.ok) { attempt.error = wt.error; continue; }
     result.worktree = { path: wt.path, rev: revInfo.rev };
     try {
-      if (dryRun) {
-        attempt.ok = true; attempt.dryRun = true; attempt.error = null;
-        attempt.steps.push({ name: 'dry-run', ok: true });
-        break;
-      }
       const applied = applyPatchInWorktree(wt.path, patch);
       attempt.steps.push({ name: 'apply', ok: !!applied.ok, ...applied });
       if (!applied.ok) { attempt.error = applied.error; continue; }
+      if (dryRun) {
+        attempt.ok = true; attempt.dryRun = true; attempt.error = null;
+        attempt.steps.push({ name: 'dry-run', ok: true, note: 'Patch applied and validated in a disposable worktree; build, tests, signing and delivery were skipped.' });
+        result.ok = true;
+        result.successfulAttempt = i;
+        result.preservedOriginalSource = true;
+        break;
+      }
 
       const tests = await runRelevantTests(wt.path);
       attempt.steps.push({ name: 'tests', ok: !!tests.ok, ...tests });

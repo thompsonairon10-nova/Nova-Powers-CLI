@@ -38,7 +38,7 @@ export function previewSource(candidate, testSource = '', opts = {}) {
       '(deny process-exec (require-not (literal ' + quote(process.execPath) + ')))',
       // Write containment holds in BOTH modes — never relaxed.
       '(deny file-write* (require-not (subpath ' + quote(realDir) + ')))',
-      '(deny file-read* (require-all (subpath ' + quote(os.homedir()) + ') (require-not (literal ' + quote(process.execPath) + '))))',
+      '(deny file-read* (require-all (subpath ' + quote(process.env.NOVA_REAL_HOME || os.homedir()) + ') (require-not (literal ' + quote(process.execPath) + '))))',
       '(deny file-read* (subpath "/Volumes"))'
     ].join('\n');
     const result = spawnSync('/usr/bin/sandbox-exec',

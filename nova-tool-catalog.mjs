@@ -87,7 +87,7 @@ export const TOOL_CATALOG = [
   ['debug_note', 'Record a debugging note (text)'],
   ['last_run', 'Show last debug_run result'],
   ['rerun_last', 'Re-run the last command'],
-  ['engine', 'Learning/building/debugging/coding/cloning engines (action + target)'],
+  ['engine', 'Powers engine (name, routeTool, args). Use engine list and engine show to inspect supported routes.'],
   ['process_manager', 'Manage background processes (action: list/stop/start...)'],
   ['sync_all_to_nova', 'Sync all local state/skills to phone Nova'],
   ['reverse', 'Reverse engineering analysis (action: identify|inspect|strings|decompile|apk|compare|debug|firmware|audit|report|status|cancel|repair; file|path|old|new|approvalCode)'],

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, unlinkSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 const HOME = mkdtempSync(join(tmpdir(), 'nova-workload-lock-test-'));
 process.env.NOVA_INFER_LOCK = join(HOME, 'nova-infer.lock');
 
-const { acquire, release, status, freeMib, NovaWorkloadLock, heavyPids } = await import('../nova-workload-lock.mjs');
+const { acquire, release, status, freeMib, reclaimableMib, NovaWorkloadLock, heavyPids } = await import('../nova-workload-lock.mjs');
 const LOCK = NovaWorkloadLock.LOCK;
 
 /** Wait until no heavy-pattern process is visible — parallel test files and
@@ -27,7 +27,22 @@ const quiet = waitForQuiet();
 
 test('freeMib: plausible, bounded by physical RAM', () => {
   const f = freeMib();
-  assert.ok(f >= 0 && f <= 17000, `freeMib sane: ${f}`);
+  assert.ok(f >= 0 && f <= Math.floor(totalmem() / 1048576), `freeMib sane: ${f}`);
+});
+
+test('reclaimable memory uses the reported Intel or Apple Silicon page size and clamps to physical RAM', () => {
+  const stats = pageBytes => [
+    `Mach Virtual Memory Statistics: (page size of ${pageBytes} bytes)`,
+    'Pages free: 1024.', 'Pages inactive: 2048.', 'Pages purgeable: 1024.'
+  ].join('\n');
+  const MiB = 1048576;
+  assert.equal(reclaimableMib(stats(4096), 16384 * MiB), 16);
+  assert.equal(reclaimableMib(stats(16384), 16384 * MiB), 64);
+  assert.equal(reclaimableMib(stats(16384), 32 * MiB), 32);
+  assert.equal(reclaimableMib(stats(0), 16384 * MiB), 0);
+  assert.equal(reclaimableMib(stats(4096), 0), 0);
+  assert.equal(reclaimableMib(stats(4096).replace('Pages free: 1024.', ''), 16384 * MiB), 0);
+  assert.equal(reclaimableMib(stats(4096).replace('Pages free: 1024.', 'Pages free: '), 16384 * MiB), 0);
 });
 
 test('lock path isolation: the module honored NOVA_INFER_LOCK for this suite', () => {
