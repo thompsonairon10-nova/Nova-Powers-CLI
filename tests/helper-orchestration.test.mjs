@@ -29,3 +29,26 @@ test('selected engine and controller helpers coordinate explicit tasks and propa
   assert.match(out,/PASS/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test('canonical dispatcher exposes selected helper execution with bounded inputs',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'helper-dispatch-'));
+ try {
+  const out=execFileSync(process.execPath,['--input-type=module','-e',`
+   import assert from 'node:assert/strict';
+   import {executeAction} from './nova-powers.mjs';
+   const empty=await executeAction({tool:'run_selected_helpers',objective:''},undefined,true);
+   assert.equal(empty.state,'BLOCKED');
+   const invalid=await executeAction({tool:'run_selected_helpers',objective:'hello',maxHelpers:6},undefined,true);
+   assert.equal(invalid.state,'BLOCKED');
+   const noAction=await executeAction({tool:'run_selected_helpers',objective:'hello'},undefined,true);
+   assert.equal(noAction.state,'NO_ACTIONS');
+   const guest=await executeAction({tool:'run_selected_helpers',objective:'NOCA terminal status'},undefined,true);
+   assert.equal(guest.state,'PARTIAL');
+   assert.equal(guest.results['controller:terminal:0'].result.actions[0].result.backend,'noca');
+   console.log('PASS');
+  `],{cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:30000,
+   env:{PATH:process.env.PATH,HOME:dir,USERPROFILE:dir,NOVA_LINK_HOME:dir,NOVA_STORE:dir,NOVA_NOCA_QUALIFICATION:'0',NOVA_JOB_AWAKEN:'0'}});
+  assert.match(out,/PASS/);
+ } finally {rmSync(dir,{recursive:true,force:true});}
+});

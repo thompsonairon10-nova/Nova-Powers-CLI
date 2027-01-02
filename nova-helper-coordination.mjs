@@ -175,7 +175,7 @@ export async function runSelectedHelpers(input = '', opts = {}) {
   for (const helper of selection.helpers) {
     const profile = helperDescriptor(helper);
     if (!profile) return { ok: false, state: 'BLOCKED', error: 'Unknown selected helper: ' + helper, selection, results: {} };
-    const plan = helperPlan(helper, input, opts);
+    const plan = helperPlan(helper, input, profile.category === 'controller' ? {} : opts);
     if (!plan?.ok) return { ok: false, state: 'BLOCKED', error: plan?.error || 'Helper plan failed.', selection, results: {} };
     for (let i = 0; i < plan.actions.length; i++) {
       const id = helper + ':' + i;

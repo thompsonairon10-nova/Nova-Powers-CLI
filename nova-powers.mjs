@@ -2182,6 +2182,15 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
       return approvalHold(act.tool, { command: SisterTools._redact(cmdText).slice(0, 200), note: 'Destructive/system command — approving runs it exactly as shown.' });
     }
   }
+  if (act.tool === 'run_selected_helpers') {
+    const objective = String(act.objective || '').trim();
+    if (!objective) return { ok: false, state: 'BLOCKED', error: 'A non-empty helper objective is required.' };
+    const maxHelpers = Number(act.maxHelpers ?? 3);
+    if (!Number.isInteger(maxHelpers) || maxHelpers < 1 || maxHelpers > 5)
+      return { ok: false, state: 'BLOCKED', error: 'maxHelpers must be an integer from 1 to 5.' };
+    const { runSelectedHelpers } = await import('./nova-helper-coordination.mjs');
+    return runSelectedHelpers(objective, { maxHelpers, signal });
+  }
   if (act.tool === 'run_command') {
     const command = String(act.cmd || act.command || '');
     // The owner's standing order: full control of this PC, no capability
