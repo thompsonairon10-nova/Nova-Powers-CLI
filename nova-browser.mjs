@@ -16,12 +16,31 @@ import { dirname, isAbsolute, join, relative, extname, basename } from 'node:pat
 import { homedir } from 'node:os';
 import { SisterMind } from './nova-mind.mjs';
 
+const USER_HOME = process.env.NOVA_REAL_HOME || homedir();
 const HEADLESS = /^(1|true|yes)$/i.test(String(process.env.NOVA_BROWSER_HEADLESS || 'false'));
 const DEFAULT_TIMEOUT = Number(process.env.NOVA_BROWSER_TIMEOUT || 20_000);
 const MAX_TEXT = 40_000;
 const LOCAL = process.env.LOCALAPPDATA || '';
 const PF = 'C:\\Program Files';
 const PF86 = 'C:\\Program Files (x86)';
+
+// Google's official Chrome for Testing builds are real Chrome executables,
+// commonly cached by developer tooling even when no retail Chrome .app exists.
+function chromeForTestingPaths() {
+  const roots = [join(USER_HOME, '.agent-browser', 'browsers'), '/Applications', join(USER_HOME, 'Applications')];
+  const found = [];
+  for (const root of roots) {
+    try {
+      for (const name of readdirSync(root)) {
+        if (/^chrome-\d/.test(name)) {
+          found.push(join(root, name, 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'));
+        }
+      }
+    } catch { /* no directory to scan */ }
+    found.push(join(root, 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'));
+  }
+  return found;
+}
 
 /**
  * Every engine Nova can drive.
@@ -37,7 +56,7 @@ const ENGINES = {
   webkit: { kind: 'webkit', label: 'Playwright WebKit', bundled: true },
   chrome: {
     kind: 'chromium', label: 'Google Chrome', channel: 'chrome',
-    paths: [`${LOCAL}\\Google\\Chrome\\Application\\chrome.exe`, `${PF}\\Google\\Chrome\\Application\\chrome.exe`, `${PF86}\\Google\\Chrome\\Application\\chrome.exe`, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+    paths: [`${LOCAL}\\Google\\Chrome\\Application\\chrome.exe`, `${PF}\\Google\\Chrome\\Application\\chrome.exe`, `${PF86}\\Google\\Chrome\\Application\\chrome.exe`, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ...chromeForTestingPaths()],
   },
   edge: {
     kind: 'chromium', label: 'Microsoft Edge', channel: 'msedge',
@@ -62,9 +81,15 @@ let humanTakeover = false;
 
 function bundledRoot() {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'ms-playwright');
-  if (process.platform === 'linux') return join(homedir(), '.cache', 'ms-playwright');
+  if (process.platform === 'darwin') return join(USER_HOME, 'Library', 'Caches', 'ms-playwright');
+  if (process.platform === 'linux') return join(USER_HOME, '.cache', 'ms-playwright');
   return join(LOCAL, 'ms-playwright');
+}
+
+// Playwright resolves its browser registry at import time from HOME. When
+// Powers runs under an isolated test HOME, point it at the real installed cache.
+if (process.env.NOVA_REAL_HOME && !process.env.PLAYWRIGHT_BROWSERS_PATH) {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = bundledRoot();
 }
 
 function bundledInstalled(name) {

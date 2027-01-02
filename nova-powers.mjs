@@ -2345,7 +2345,10 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     const result = await SisterTools.adb_action(act.subcmd);
     return journalAdbResult('adb_action', String(act.subcmd || '').trim().split(/\s+/, 1)[0] || 'command', result);
   }
-  if (act.tool === 'list_skills') return SisterTools.list_skills();
+  if (act.tool === 'list_skills') {
+    const skills = SisterTools.list_skills();
+    return { ok: true, skills, count: Array.isArray(skills) ? skills.length : 0 };
+  }
   if (act.tool === 'load_skill') return SisterTools.load_skill(act.name);
   if (act.tool === 'absorb_skill') {
     if (act.approved !== true && act.confirm !== true) return upgradeHold('absorb_skill', { source: String(act.source || act.url || act.path || '').slice(0, 200), name: act.name || '', note: 'Absorbing adds this skill to her permanent local skills.' });
