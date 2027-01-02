@@ -47,8 +47,8 @@ function chromeForTestingPaths() {
  *  - chromium/firefox/webkit: Playwright's own downloads (`playwright install`)
  *  - chrome/edge/brave: the browsers already installed on this PC (Chromium
  *    channels, so no extra download)
- *  - system-firefox: a stock Firefox install (only works when it is the
- *    Playwright-patched build; the error says so plainly otherwise)
+ *  - system-firefox: the installed Firefox automation build (stock Firefox
+ *    lacks Playwright's Juggler patch and exits immediately on launch)
  */
 const ENGINES = {
   chromium: { kind: 'chromium', label: 'Playwright Chromium', bundled: true },
@@ -71,8 +71,7 @@ const ENGINES = {
     paths: [`${LOCAL}\\Programs\\Opera\\opera.exe`, `${PF}\\Opera\\opera.exe`, `${PF86}\\Opera\\opera.exe`, `${LOCAL}\\Programs\\Opera GX\\opera.exe`],
   },
   'system-firefox': {
-    kind: 'firefox', label: 'Firefox (installed)', stock: true,
-    paths: ['/Applications/Firefox.app/Contents/MacOS/firefox', '/usr/bin/firefox', `${PF}\\Mozilla Firefox\\firefox.exe`, `${PF86}\\Mozilla Firefox\\firefox.exe`, `${LOCAL}\\Mozilla Firefox\\firefox.exe`],
+    kind: 'firefox', label: 'Firefox (Playwright build)', bundled: true,
   },
 };
 
@@ -200,10 +199,7 @@ async function ensure(engineName) {
       browser = await driver.launch(launchOpts);
     }
   } catch (e) {
-    const hint = want.stock
-      ? ' Playwright cannot drive a stock Firefox; use "firefox" (the Playwright build) instead.'
-      : '';
-    throw new Error(`${want.label} could not launch: ${e.message}.${hint}`);
+    throw new Error(`${want.label} could not launch: ${e.message}`);
   }
   if (!context) {
     context = await browser.newContext({
@@ -429,14 +425,14 @@ export const SisterBrowser = {
   async engines() {
     const rows = Object.keys(ENGINES).map(key => {
       const r = resolveEngine(key);
-      const mark = r.installed ? (r.stock ? '?' : '✓') : r.bundled ? '↓' : '✗';
+      const mark = r.installed ? '✓' : r.bundled ? '↓' : '✗';
       const extra = r.bundled && !r.installed ? ` · run: npx playwright install ${r.kind}` : r.executablePath ? ` · ${r.executablePath}` : '';
-      return `${mark} ${key} — ${r.label}${extra}${r.stock && r.installed ? ' · Playwright compatibility unverified' : ''}`;
+      return `${mark} ${key} — ${r.label}${extra}`;
     });
     return {
       ok: true,
       active: selectedEngine,
-      output: `active: ${selectedEngine}\n${rows.join('\n')}\n(✓ executable found · ? compatibility unverified · ↓ not downloaded · ✗ not installed)`,
+      output: `active: ${selectedEngine}\n${rows.join('\n')}\n(✓ executable found · ↓ not downloaded · ✗ not installed)`,
     };
   },
 
