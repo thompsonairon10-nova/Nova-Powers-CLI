@@ -7,7 +7,7 @@
 // holds, protected paths, redaction, journaling, and recovery remain owned by
 // the canonical dispatcher — helpers never bypass them.
 
-import { ENGINE_IDS, engineDescriptor, selectEnginePlan } from './nova-engine-registry.mjs';
+import { ENGINE_IDS, engineDescriptor, selectEnginePlan, resolveEngineAction } from './nova-engine-registry.mjs';
 
 const word = (...terms) => new RegExp(`\\b(?:${terms.join('|')})\\b`, 'i');
 const scan = (text, signals = []) => signals.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);
@@ -160,6 +160,29 @@ const PROFILES = [
 export const HELPER_PROFILES = Object.freeze(PROFILES);
 export const HELPER_IDS = Object.freeze(PROFILES.map(p => p.id));
 
+// The 15 existing profiles are intent groups. Each canonical engine receives
+// exactly one independently addressable helper, automatically derived from
+// the registry (including future additions). No duplicate backend or memory.
+export const ENGINE_HELPERS = Object.freeze(ENGINE_IDS.map(engine => {
+  const descriptor = engineDescriptor(engine);
+  return Object.freeze({
+    id: 'engine:' + engine, engine, title: descriptor.title,
+    category: 'engine', engines: Object.freeze([engine]),
+    routes: Object.freeze(descriptor.route.split(', ').filter(route => route !== 'engine')),
+    tier: ['reasoning','codegen','debugger','grandmaster','recovery','omega'].includes(engine) ? 'core' : 'agent',
+  });
+}));
+export const ENGINE_HELPER_IDS = Object.freeze(ENGINE_HELPERS.map(profile => profile.id));
+
+function routeResource(tool) {
+  if (tool === 'browser') return 'browser:session';
+  if (tool === 'computer' || tool === 'shoulder_watch') return 'desktop';
+  if (['run_command','debug_run','verify','process_manager'].includes(tool)) return 'terminal';
+  if (['write_file','edit_file','surgical_edit','compile_all','app_forge','git','clone','self_heal','transaction'].includes(tool)) return 'filesystem:write';
+  return 'engine:shared';
+}
+
+
 for (const profile of HELPER_PROFILES) {
   for (const id of profile.engines) {
     if (!ENGINE_IDS.includes(id)) throw new Error(`Helper ${profile.id} references unknown engine ${id}`);
@@ -171,14 +194,14 @@ for (const profile of HELPER_PROFILES) {
 
 export function helperDescriptor(id) {
   const key = String(id || '').trim().toLowerCase().replace(/[- ]/g, '_');
-  return HELPER_PROFILES.find(p => p.id === key) || null;
+  return HELPER_PROFILES.find(p => p.id === key) || ENGINE_HELPERS.find(p => p.id === key) || null;
 }
 
 /** Pure, deterministic intent recognition. No tool calls, no LLM latency. */
 export function selectHelpers(input = '', opts = {}) {
   const text = String(input || '').trim();
   const maxHelpers = Math.max(1, Math.min(5, Number(opts.maxHelpers) || 3));
-  if (!text) return { fastPath: true, helpers: ['conversation'], engines: [], actions: [], scores: { conversation: 1 }, tier: 'agent', reason: 'empty input' };
+  if (!text) return { fastPath: true, helpers: ['conversation'], engines: [], engineHelpers: [], actions: [], scores: { conversation: 1 }, tier: 'agent', reason: 'empty input' };
 
   // Treat an explicit NOCA request as a qualification request, never as a
   // generic host-terminal/browser/computer task. Separate controllers can qualify in parallel.
@@ -186,6 +209,7 @@ export function selectHelpers(input = '', opts = {}) {
     const mapping = { terminal_execution: /\b(?:terminal|shell)\b/i, browser_interaction: /\bbrowser\b/i, computer_interaction: /\b(?:computer|desktop)\b/i };
     const helpers = Object.keys(mapping).filter(id => mapping[id].test(text)).slice(0, maxHelpers);
     return { fastPath: false, helpers, engines: helpers.length ? ['universal_interaction'] : [],
+      engineHelpers: helpers.length ? ['engine:universal_interaction'] : [],
       actions: helpers.flatMap(id => helperPlan(id, text).actions),
       tools: helpers.length ? ['interaction'] : [], mcp: false, tier: 'agent',
       reason: 'explicit NOCA controller qualification — no host fallback' };
@@ -210,7 +234,7 @@ export function selectHelpers(input = '', opts = {}) {
   const actions = helpers.flatMap(id => helperPlan(id, text).actions);
   const registry = fastPath ? { engines: [], tools: [], mcp: false } : selectEnginePlan(text);
   return {
-    fastPath, helpers, engines, actions,
+    fastPath, helpers, engines, engineHelpers: engines.map(id => 'engine:' + id), actions,
     scoreMap: Object.fromEntries(scores),
     tier,
     tools: [...new Set(helpers.flatMap(id => helperDescriptor(id).routes))],
@@ -224,6 +248,20 @@ export function selectHelpers(input = '', opts = {}) {
 export function helperPlan(helperId, input = '', opts = {}) {
   const profile = helperDescriptor(helperId);
   if (!profile) return { ok: false, error: `Unknown helper: ${helperId}` };
+  if (profile.category === 'engine') {
+    const routeTool = opts.routeTool;
+    const args = opts.args ?? {};
+    const base = { helper: profile.id, engines: [...profile.engines], routes: [...profile.routes], actions: [] };
+    if (!routeTool || !profile.routes.includes(routeTool))
+      return { ...base, ok: false, error: 'Choose an allowed routeTool for ' + profile.id };
+    const action = { tool: 'engine', name: profile.engine, routeTool, args };
+    // Preflight using the same canonical policy. Retain the original engine
+    // action so the real dispatcher reapplies policy and handles approvals.
+    const resolved = resolveEngineAction(action, () => null);
+    if (resolved.error) return { ...base, ok: false, error: resolved.error.error };
+    return { ...base, ok: true, resource: routeResource(routeTool), actions: [action], fastPath: false };
+  }
+
   const text = String(input || '').trim();
   const actions = [];
   const add = (act) => { if (act && !actions.some(a => JSON.stringify(a) === JSON.stringify(act))) actions.push(act); };
@@ -297,8 +335,16 @@ export function helperPlan(helperId, input = '', opts = {}) {
   return { ok: true, helper: profile.id, engines: [...profile.engines], actions, fastPath: false };
 }
 
+/** Metadata only: the conversation router may choose a concrete engine helper
+ * through the existing engine action; never execute every candidate. */
+export function engineHelperPrompt(input = '') {
+  const selected = selectHelpers(input);
+  if (selected.fastPath || !selected.engineHelpers?.length) return '';
+  return `ENGINE HELPERS: ${selected.engineHelpers.join(', ')}. Each maps to one registered engine. Choose only concrete required work using the existing engine tool (name is the engine ID without engine:, routeTool and args). Do not start all candidates, bypass approval, or claim a helper ran without execution evidence.`;
+}
+
 export const AgentHelpers = {
-  HELPER_PROFILES, HELPER_IDS, helperDescriptor, selectHelpers, helperPlan,
+  HELPER_PROFILES, HELPER_IDS, ENGINE_HELPERS, ENGINE_HELPER_IDS, helperDescriptor, selectHelpers, helperPlan, engineHelperPrompt,
   /** Approval policy reconciliation: code-enforced gates always win over prose. */
   policy: Object.freeze({
     canonicalDispatcher: 'executeAction',

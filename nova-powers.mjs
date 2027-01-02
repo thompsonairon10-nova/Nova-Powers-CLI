@@ -97,6 +97,7 @@ import { NovaTransaction } from './nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt, verificationPassed, canConfirm, continueWindow, recoveryReceipt } from './nova-recovery.mjs';
 import { ENGINE_REGISTRY, engineDescriptor, engineRegistryPrompt } from './nova-engine-registry.mjs';
 import { resolveEngineAction } from './nova-engine-registry.mjs';
+import { ENGINE_HELPERS, helperPlan, engineHelperPrompt } from './nova-agent-helpers.mjs';
 import { PowersEngines, resolveWorkflow } from './nova-engines.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
@@ -1408,7 +1409,7 @@ async function pickSlashClick(items, { title, selectedId = '', rl = null } = {})
 }
 
 async function runSlashMenu(parsed, rl = null) {
-  if (parsed.kind === 'engine') return { rewrite: 'engine ' + (parsed.rest || 'list') };
+  if (parsed.kind === 'engine' || parsed.kind === 'helper') return { rewrite: parsed.kind + ' ' + (parsed.rest || 'list') };
   if (parsed.kind === 'unknown') {
     console.log(`${YL}No slash command /${parsed.word}.${R}\n${slashMenuHelp()}`);
     return { done: true };
@@ -4072,7 +4073,7 @@ async function runSisterRequestInner(input, opts = {}) {
   if (workerDepth === 0 && allowTools && String(input || '').trim().length > 4 &&
       !/^(hi|hello|hey|thanks)\b/i.test(String(input).trim())) {
     conversation.splice(Math.max(1, conversation.length - 1), 0, {
-      role: 'system', content: engineRegistryPrompt(input),
+      role: 'system', content: [engineRegistryPrompt(input), engineHelperPrompt(input)].filter(Boolean).join('\n'),
     });
   }
   if (process.env.NOVA_INTERACTION_AUTO !== '0' && interactionCanHandle(input)) {
@@ -4744,15 +4745,16 @@ async function handleMemoryCommand(input) {
 }
 
 async function handleEngineCommand(input, signal) {
-  const command = input.trim().replace(/^engine\b/i, '').trim();
+  const helperMode = /^helper\b/i.test(input.trim());
+  const command = input.trim().replace(/^(?:engine|helper)\b/i, '').trim();
   if (!command || /^list$/i.test(command)) {
-    console.log(ENGINE_REGISTRY.map(item => item.id + ' — ' + item.title).join('\n'));
+    console.log((helperMode ? ENGINE_HELPERS : ENGINE_REGISTRY).map(item => item.id + ' — ' + item.title).join('\n'));
     return;
   }
   const match = command.match(/^(show|run)\s+(\S+)(?:\s+(\S+))?(?:\s+([\s\S]+))?$/i);
   if (match) {
     const [, mode, id, routeTool, json] = match;
-    const item = engineDescriptor(id);
+    const item = engineDescriptor(helperMode ? id.replace(/^engine:/i, '') : id);
     if (!item) return printResult('Engine', {ok:false,error:'Unknown engine. Use engine list.'});
     if (mode.toLowerCase() === 'show') {
       console.log(item.title + ' — ' + item.route);
@@ -4764,11 +4766,14 @@ async function handleEngineCommand(input, signal) {
     try { args = JSON.parse(json || '{}'); }
     catch { return printResult('Engine', {ok:false,error:'Expected a JSON object after the tool name.'}); }
     if (signal?.aborted) return printResult('Engine', {ok:false,error:'Cancelled'});
-    const result = await executeAction({tool:'engine',name:item.id,routeTool,args}, undefined, true, signal);
+    const plan = helperPlan('engine:' + item.id, '', { routeTool, args });
+    if (!plan.ok) return printResult('Engine', {ok:false,error:plan.error});
+    const result = await executeAction(plan.actions[0], undefined, true, signal);
     if (result?.needsApproval || result?.ok === false) return printResult('Engine', {ok:false,error:result.error || 'Approval required'});
     console.log(SisterTools._redact(String(result?.output || JSON.stringify(result, null, 2) || 'No result')));
     return;
   }
+  if (helperMode) return printResult('Helper', {ok:false,error:'Use /helper list, /helper show <engine>, or /helper run <engine> <routeTool> <JSON args>.'});
   const parts = input.replace(/^engine\s*/i, '').trim().split(/\s+/).filter(Boolean);
   const name = (parts.shift() || '').toLowerCase();
   const rest = parts.join(' ');
@@ -4976,7 +4981,7 @@ async function handleProviderCommand(input, rl = null) {
 
 export async function handleInput(input, rl = null, opts = {}) {
   syncTerminalModelSelection();
-  if (/^\/engine(?:\s|$)/i.test(String(input || '').trim())) {
+  if (/^\/(?:engine|helper)(?:\s|$)/i.test(String(input || '').trim())) {
     await handleEngineCommand(String(input).trim().slice(1), opts.signal);
     return;
   }
@@ -5059,7 +5064,7 @@ export async function handleInput(input, rl = null, opts = {}) {
     await handleMemoryCommand(input);
     return;
   }
-  if (lower === 'engine' || lower.startsWith('engine ')) {
+  if (lower === 'engine' || lower.startsWith('engine ') || lower === 'helper' || lower.startsWith('helper ')) {
     await handleEngineCommand(input, opts.signal);
     return;
   }

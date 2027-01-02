@@ -39,3 +39,29 @@ Add two focused modules and extend the existing router/dispatcher:
 Baseline tag `phase2-baseline-e84dfc6` (commit `e84dfc630717e4e611ac359bace9ac78488e3f92`).
 Restore specific files from that tag and re-run `node --test --test-concurrency=1 tests/*.test.mjs`,
 `node smoke-test.mjs`, and `node --check nova-powers.mjs`.
+
+## One independently addressable helper per canonical engine
+
+Every canonical engine has a generated immutable helper profile with ID
+`engine:<engine_id>`. The 41 engine helpers are separate from the existing
+15 intent groups: groups classify requests, while engine helpers expose a
+single engine's allowed routes through the canonical dispatcher. A future
+registry entry automatically acquires a matching helper; there is no second
+engine registry, model instance, personality, or memory store.
+
+- `/helper list` lists all engine helpers.
+- `/helper show engine:memory` lists the selected engine's supported routes.
+- `/helper run engine:memory memory {"action":"stats"}` runs that backend.
+- `/helper run execution run_command {"cmd":"echo hello"}` selects the
+  execution helper; ordinary approval and execution rules still apply.
+- For programmatic coordination, use `helperPlan('engine:execution', '',
+  {routeTool:'run_command',args:{cmd:'echo hello'}})`; pass the helper ID and
+  those options to the existing `coordinateParallel` DAG. Resource locks
+  are derived from the selected route, failed prerequisites cannot start
+  dependents, and waves are batched at eight tasks with at most four active.
+- Intent selection exposes `engineHelpers` corresponding to its selected
+  engines. It does not blindly start every candidate backend.
+
+The dedicated NOCA controllers are still qualification-only until live guest
+deployment. Browser backends that are not installed remain unavailable.
+Registration and dispatch routing are not proof that a backend is live.

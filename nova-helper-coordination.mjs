@@ -54,7 +54,7 @@ export function markCompleted(action, result) {
 
 export async function coordinateParallel(dag, opts = {}) {
   const maxWorkers = Math.min(4, Math.max(1, Math.trunc(Number(opts.maxWorkers) || 2)));
-  const signal = opts.signal || null;
+  const signal = opts.signal || undefined;
   const resourceLocks = new Map();
 
   // Topological sort
@@ -81,7 +81,7 @@ export async function coordinateParallel(dag, opts = {}) {
   if (order.length !== nodes.size) throw new Error('Cycle in task DAG');
 
   // Execute in waves respecting deps
-  const results = {};
+  const results = Object.create(null);
   const waves = [[]];
   const waveOf = new Map();
   for (const id of order) {
@@ -96,53 +96,67 @@ export async function coordinateParallel(dag, opts = {}) {
   const allResults = [];
   for (const wave of waves) {
     if (signal?.aborted) throw signal.reason || new Error('Cancelled');
-    const waveResults = await runAgentPool(wave, async (id) => {
-      const { helper, opts: hOpts = {}, resource } = dag[id];
-      const plan = helperPlan(helper, '', hOpts);
-      const startedAt = Date.now();
-      if (resource) {
-        const lockPath = join(RESOURCE_LOCKS, `${resource}.lock`);
-        // Simple file-based lock per resource
-        let acquired = false;
-        const deadline = Date.now() + 30000;
-        while (!acquired) {
-          try {
-            const { mkdirSync, writeFileSync } = await import('node:fs');
-            mkdirSync(RESOURCE_LOCKS, { recursive: true, mode: 0o700 });
-            writeFileSync(lockPath, JSON.stringify({ task: id, pid: process.pid, at: Date.now() }), { mode: 0o600, flag: 'wx' });
-            acquired = true;
-          } catch {
-            if (Date.now() > deadline) throw new Error(`Resource lock timeout: ${resource}`);
-            await new Promise(r => setTimeout(r, 50));
+    // runAgentPool accepts up to eight tasks, with at most four active.
+    // Larger independent waves are processed in bounded batches.
+    for (let offset = 0; offset < wave.length; offset += 8) {
+      const waveResults = await runAgentPool(wave.slice(offset, offset + 8), async (id) => {
+        const blocked = dag[id].deps.find(dep => results[dep]?.ok !== true);
+        if (blocked) return { ok: false, task: id, error: 'Dependency not verified: ' + blocked, actions: [] };
+        const { helper, opts: hOpts = {}, resource: requestedResource } = dag[id];
+        const plan = helperPlan(helper, '', hOpts);
+        if (!plan.ok) return { ok: false, task: id, helper, error: plan.error, actions: [] };
+        const resource = plan.resource || requestedResource;
+        if (resource && !/^[a-zA-Z0-9:_-]+$/.test(resource))
+          return { ok: false, task: id, helper, error: 'Invalid resource lock name.', actions: [] };
+        const startedAt = Date.now();
+        if (resource) {
+          const lockPath = join(RESOURCE_LOCKS, `${resource}.lock`);
+          // Simple file-based lock per resource
+          let acquired = false;
+          const deadline = Date.now() + 30000;
+          while (!acquired) {
+            if (signal?.aborted) throw signal.reason || new Error('Cancelled');
+            try {
+              const { mkdirSync, writeFileSync } = await import('node:fs');
+              mkdirSync(RESOURCE_LOCKS, { recursive: true, mode: 0o700 });
+              writeFileSync(lockPath, JSON.stringify({ task: id, pid: process.pid, at: Date.now() }), { mode: 0o600, flag: 'wx' });
+              acquired = true;
+            } catch {
+              if (Date.now() > deadline) throw new Error(`Resource lock timeout: ${resource}`);
+              await new Promise(r => setTimeout(r, 50));
+            }
           }
         }
-      }
-      try {
-        const actionResults = [];
-        for (const action of plan.actions) {
-          const dupKey = suppressDuplicate(action);
-          if (dupKey !== dedupeKey(action)) continue; // already in flight
-          markInFlight(action);
-          const result = await executeAction(action, async () => '', true, signal);
-          markCompleted(action, result);
-          actionResults.push({ action, result, completedAt: Date.now() });
+        try {
+          const actionResults = [];
+          for (const action of plan.actions) {
+            const dupKey = suppressDuplicate(action);
+            if (dupKey !== dedupeKey(action)) continue; // already in flight
+            markInFlight(action);
+            const result = await executeAction(action, async () => '', true, signal);
+            markCompleted(action, result);
+            actionResults.push({ action, result, completedAt: Date.now() });
+          }
+          return { ok: !plan.resource || (actionResults.length === plan.actions.length &&
+            actionResults.every(({result}) => result?.ok === true && result?.needsApproval !== true)),
+            task: id, helper, startedAt, completedAt: Date.now(), actions: actionResults };
+        } finally {
+          if (resource) {
+            const { rmSync } = await import('node:fs');
+            const lockPath = join(RESOURCE_LOCKS, `${resource}.lock`);
+            try { rmSync(lockPath, { force: true }); } catch {}
+          }
         }
-        return { ok: true, task: id, helper, startedAt, completedAt: Date.now(), actions: actionResults };
-      } finally {
-        if (resource) {
-          const { rmSync } = await import('node:fs');
-          const lockPath = join(RESOURCE_LOCKS, `${resource}.lock`);
-          try { rmSync(lockPath, { force: true }); } catch {}
-        }
-      }
-    }, { maxWorkers, signal });
-    allResults.push(...waveResults);
+      }, { maxWorkers, signal });
+      allResults.push(...waveResults);
+      for (const r of waveResults) if (r?.task) results[r.task] = { ...r, ok: r.ok && r.result?.ok !== false };
+    }
   }
 
   // Flatten results
   const flat = {};
   for (const r of allResults) {
-    if (r && r.ok && r.task) flat[r.task] = r;
+    if (r?.task) flat[r.task] = { ...r, ok: r.ok && r.result?.ok !== false };
   }
   return flat;
 }
