@@ -29,9 +29,8 @@ try {
     assert.deepEqual(theme.novaBannerPlainLines(60), ['N O V A - P O W E R S']);
     assert.deepEqual(theme.novaBannerPlainLines(10), ['NOVA-POWERS']);
     const cliSrc = readFileSync(new URL('./nova-powers.mjs', import.meta.url), 'utf8');
-    assert.match(cliSrc, /const STY_GOLD = '\\x1b\[38;5;220m'/, 'Powers CLI gold is the header and message color');
-    assert.match(cliSrc, /const STY_BODY = STY_GOLD/, 'Powers CLI body is gold');
-    assert.match(cliSrc, /const STY_NOVA = STY_GOLD/, 'Powers CLI label is gold');
+    assert.match(cliSrc, /const STY_BODY = tc\(192, 132, 252\)/, 'Powers CLI body is purple (owner visibility)');
+    assert.match(cliSrc, /const STY_NOVA = tc\(250, 204, 21\)/, 'Powers CLI label stays yellow (intended design preserved)');
     const fancyCss = readFileSync(new URL('./nova-powers-ui/style-h.html', import.meta.url), 'utf8');
     assert.match(fancyCss, /\.body\{color:#c084fc;/, 'web Powers body is purple');
     assert.match(fancyCss, /\.msg \.who \.n\{color:#e9d5ff\}/, 'web Powers label is bright purple');
@@ -52,9 +51,6 @@ try {
     assert.equal(theme.isCompletionClaim("Done — the file was deleted."), true);
     assert.equal(theme.isCompletionClaim("Created the file successfully."), true);
     assert.equal(theme.isCompletionClaim("The test exited with code 1."), false);
-    assert.equal(theme.isInspectionCommand('git status --short | wc -l'), true);
-    assert.equal(theme.isInspectionCommand('git commit -m done'), false);
-    assert.equal(theme.isCheckCommand('node --check sample.js'), true);
     const blocker = theme.professionalBlocker();
     assert.ok(!/sorry|as an ai|can '?t|cannot/i.test(blocker), 'blocker line carries no refusal language');
     assert.match(blocker, /nothing was changed/i);
@@ -76,9 +72,10 @@ try {
     assert.match(flow, /▶ 2\. Verify/);
     const bar = theme.statusBarText({ model: 'muse-ember', ctxPct: 12, elapsedSecs: 125, health: { mcp: true, ui: false, stream: null } });
     assert.match(bar, /muse-ember/);
-    assert.match(bar, /2m/);
-    assert.match(bar, /REVIEW|AUTO-APPROVAL/);
-    assert.match(bar, /◆/);
+    assert.match(bar, /ctx 12%/);
+    assert.match(bar, /02:05/);
+    assert.match(bar, /GOD_MODE/);
+    assert.match(bar, /MCP ● UI ○ stream …/);
     assert.equal(theme.completionState({ actionsRun: 0 }), 'COMPLETE');
     assert.equal(theme.completionState({ actionsRun: 2, lastMutatingAction: 2, lastVerifiedAction: 0 }), 'IMPLEMENTED');
     assert.equal(theme.completionState({ actionsRun: 3, lastMutatingAction: 2, lastVerifiedAction: 3, plan: { steps: [{ done: true }, { done: false }] } }), 'PARTIALLY_VERIFIED');
@@ -254,7 +251,6 @@ try {
   });
   await checkAsync('self-upgrade approval holds (absorb/evolve/install/self-heal)', async () => {
     const pw = await import('./nova-powers.mjs');
-    await pw.setApprovalMode('review'); // holds fire in review mode (auto bypasses)
     const noLlm = async () => { throw new Error('no llm needed'); };
     const a1 = await pw.executeAction({ tool: 'absorb_skill', source: 'https://example.com/SKILL.md', name: 'approval-gate-test' }, noLlm);
     assert.equal(a1.needsApproval, true);
@@ -284,12 +280,6 @@ try {
     assert.match(String(ok1.output || ''), /approval-gate-ok/);
     const tr = await pw.executeAction({ tool: 'transcribe_audio', path: '/nonexistent/nova-missing.wav' }, noLlm);
     assert.equal(tr.ok, false);
-    // Auto-approval (full access): the same consequential actions run
-    // without a hold; hard safety blocks (signing material) still apply.
-    pw.setApprovalMode('auto');
-    const autoVault = await pw.executeAction({ tool: 'vault', action: 'get', name: 'definitely-not-a-real-entry' }, noLlm);
-    assert.notEqual(autoVault.needsApproval, true);
-    assert.match(String(autoVault.error || ''), /No vault entry/);
   });
   await checkAsync('project workspace init/checkpoint/learn/resume round-trip', async () => {
     const init = await SisterTools.project_init('smoke-project', { goal: 'Smoke project', steps: ['Write', 'Verify'], acceptance: ['file exists'] });

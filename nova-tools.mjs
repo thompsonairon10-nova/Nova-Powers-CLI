@@ -1,4 +1,3 @@
-import { redactLog } from './nova-log-safety.mjs';
 import { resolveAdb } from './nova-adb-path.mjs';
 import { readWindow } from './nova-window.mjs';
 import { readIndexedDocument } from './nova-document-index.mjs';
@@ -7,12 +6,10 @@ import { readIndexedDocument } from './nova-document-index.mjs';
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, statfsSync, rmSync } from 'node:fs';
 import { dirname, join, resolve, relative, basename } from 'node:path';
-import { createHash as commandHash } from 'node:crypto';
 import { exec, execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { parseDuckDuckGoResults } from './nova-search-results.mjs';
-import { loadedIdentity, assessFreshness, describeRuntimeFreshness } from './nova-runtime-version.mjs';
 import { skillShelf } from './cli/nova-skill-shelf.mjs';
 
 // Root PATH repair: when Sister is launched by the Electron app, a
@@ -279,96 +276,19 @@ function dirSizeBytes(root, maxFiles = 20000) {
   return { bytes, files };
 }
 
-function _localVoiceScript() {
-  return join(homedir(), 'nova', 'local-voice-loop.py');
-}
-
-// ---------------------------------------------------------------------------
-// Structured run_command execution state.
-// ok / status come ONLY from the real process outcome: exit code, the timeout
-// flag Node sets when its own timer killed the child (err.killed), and the
-// abort signal. stdout/stderr are diagnostic data — a TAP "ok 9" line, the
-// word "failed:" inside output, or a command that merely mentions "timeout"
-// NEVER decides success or failure.
-// ---------------------------------------------------------------------------
-export const RUN_COMMAND_STATUS = Object.freeze({
-  RUNNING: 'RUNNING', SUCCESS: 'SUCCESS', FAILED: 'FAILED', TIMEOUT: 'TIMEOUT', CANCELLED: 'CANCELLED', UNKNOWN: 'UNKNOWN',
-});
-const RUN_COMMAND_MAX_BUFFER = 1024 * 1024 * 16;
-const inFlightCommands = new Map();   // cwd\0shell\0cmd -> { executionId, startedAt }
-const recentSuccess = new Map();      // cwd\0shell\0cmd -> { at, result } (an identical just-passed command is not retried)
-const RECENT_SUCCESS_DEDUPE_MS = 3000;
-const runCommandKey = (cmd, cwd, shell) => `${cwd}\u0000${shell}\u0000${String(cmd || '')}`;
-
-function stripAnsi(text = '') {
-  return String(text || '').replace(/\u001b\[[0-9;]*m/g, '');
-}
-
-/** Parse the FINAL test-runner summary (metadata only — never used to decide status).
- *  Accepts classic TAP (`# tests / # pass / # fail`) and Node's spec reporter
- *  (`ℹ tests / ℹ pass / ℹ fail`). An individual "ok N" or "✔" line is not a
- *  summary; `complete` is true only when the runner printed the closing plan. */
-export function parseTapSummary(text = '') {
-  const s = stripAnsi(text);
-  const looksTap = /^\s*TAP version \d+/m.test(s)
-    || /^# (?:tests|pass|fail) \d+\s*$/m.test(s)
-    || /^(?:ok|not ok) \d+/m.test(s)
-    || /^ℹ (?:tests|suites|pass|fail|cancelled|skipped|todo) \d+\s*$/m.test(s)
-    || /^(?:✔|✖) /m.test(s);
-  if (!looksTap) return null;
-  const num = (re) => { const m = s.match(re); return m ? Number(m[1]) : null; };
-  const tests = num(/^# tests (\d+)\s*$/m) ?? num(/^ℹ tests (\d+)\s*$/m);
-  const pass = num(/^# pass (\d+)\s*$/m) ?? num(/^ℹ pass (\d+)\s*$/m);
-  const fail = num(/^# fail (\d+)\s*$/m) ?? num(/^ℹ fail (\d+)\s*$/m);
-  const cancelled = num(/^# cancelled (\d+)\s*$/m) ?? num(/^ℹ cancelled (\d+)\s*$/m) ?? 0;
-  const skipped = num(/^# skipped (\d+)\s*$/m) ?? num(/^ℹ skipped (\d+)\s*$/m) ?? 0;
-  const todo = num(/^# todo (\d+)\s*$/m) ?? num(/^ℹ todo (\d+)\s*$/m) ?? 0;
-  const planMatch = s.match(/^1\.\.(\d+)\s*$/m);
-  const okLines = (s.match(/^ok \d+/gm) || []).length + (s.match(/^✔ /gm) || []).length;
-  const notOkLines = (s.match(/^not ok \d+/gm) || []).length + (s.match(/^✖ (?!failing tests:)/gm) || []).length;
-  return { tests, pass, fail, cancelled, skipped, todo, plan: planMatch ? Number(planMatch[1]) : null, okLines, notOkLines, complete: tests !== null && pass !== null && fail !== null };
-}
-
-/** Best-effort output summary: TAP, JSON, compiler diagnostics, plain text.
- *  Metadata only; status is never inferred from any of it. */
-export function summarizeRunOutput({ status = 'UNKNOWN', exitCode = null, stdout = '', stderr = '', timeout = 0 } = {}) {
-  const out = String(stdout || '');
-  const err = String(stderr || '');
-  const tap = parseTapSummary(out) || parseTapSummary(`${out}\n${err}`);
-  if (tap) {
-    const final = tap.complete
-      ? `tests=${tap.tests} pass=${tap.pass} fail=${tap.fail} cancelled=${tap.cancelled} skipped=${tap.skipped} todo=${tap.todo}`
-      : `incomplete — no final TAP summary (top-level ok=${tap.okLines}, not ok=${tap.notOkLines})`;
-    return { outputKind: 'tap', tapSummary: tap, summary: `TAP ${final}; status=${status}${exitCode !== null && exitCode !== undefined ? ` exit=${exitCode}` : ''}` };
-  }
-  const trimmed = out.trim();
-  if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+function _elevenKey() {
+  if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
+  for (const p of [join(homedir(), 'nova', '.env'), join(dirname(fileURLToPath(import.meta.url)), '.env')]) {
     try {
-      const j = JSON.parse(trimmed);
-      const kind = Array.isArray(j) ? `array(${j.length})` : `object(${Object.keys(j || {}).length} keys)`;
-      return { outputKind: 'json', summary: `JSON ${kind}; status=${status}` };
-    } catch { /* not JSON — fall through */ }
+      const l = readFileSync(p, 'utf8').split(/\r?\n/).find(x => x.startsWith('ELEVENLABS_API_KEY='));
+      if (l) return l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
+    } catch {}
   }
-  const diag = /(?:^|\s)(?:[A-Za-z]:[\\/]|\/|\.{1,2}\/)[^\s:()]+\.[A-Za-z0-9]+:\d+|:\d+:\d+:\s*(?:error|warning)/m.test(`${out}\n${err}`);
-  if (diag) return { outputKind: 'compiler', summary: `Compiler-style diagnostics present; status=${status}` };
-  return { outputKind: 'text', summary: `Plain output (${out.length} stdout chars, ${err.length} stderr chars); status=${status}` };
+  return '';
 }
-
-/** Persist the COMPLETE run log (stdout + stderr + structured header) to disk;
- *  chat output is bounded separately and always points at this file. */
-function writeRunLogArtifact(r) {
-  const logDir = join(process.env.USERPROFILE || process.env.HOME || '.', '.nova-cli', 'debug-logs');
-  try { mkdirSync(logDir, { recursive: true }); } catch {}
-  const logPath = join(logDir, `run-${r.executionId}.log`);
-  const body = [
-    `$ ${r.cmd}`, `cwd: ${r.cwd || ''}`, `status: ${r.status}`, `exit: ${r.exitCode === null ? '' : r.exitCode}`,
-    `signal: ${r.signal || ''}`, `timedOut: ${r.timedOut}`, `cancelled: ${r.cancelled}`,
-    `durationMs: ${r.durationMs}`, `executionId: ${r.executionId}`, `summary: ${r.summary || ''}`, '',
-    '--- STDOUT ---', r.stdout || '', '', '--- STDERR ---', r.stderr || '', '', '--- OUTPUT ---', r.output || '',
-  ].join('\n');
-  writeFileSync(logPath, SisterTools._redact(body), 'utf8');
-  try { pruneOldestFiles(logDir, { keep: 100, maxBytes: 50 * 1024 * 1024 }); } catch {}
-  return logPath;
+function _elevenVoiceId(opts = {}) {
+  if (opts.voice_id) return String(opts.voice_id);
+  try { return JSON.parse(readFileSync(join(homedir(), 'nova', 'elevenlabs-live-voice.json'), 'utf8')).voice_id || ''; } catch { return ''; }
 }
 
 export const SisterTools = {
@@ -556,108 +476,42 @@ export const SisterTools = {
     return await runScript([mode]);
   },
 
-  // 1. run_command — structured state from the real process outcome only.
+  // 1. run_command
   async run_command(cmd, opts = {}) {
-    const command = String(cmd || '');
     const cwd = typeof opts.cwd === 'string' && opts.cwd ? opts.cwd : undefined;
-    const cwdUsed = cwd || process.cwd();
     const timeout = Number(opts.timeout || 120000);
     const shell = opts.shell || defaultShell();
     const started = Date.now();
-    const executionId = `exec-${started.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const env = { ...process.env };
-    // Never leak Node's test-runner context into commands (a nested `node --test`
-    // would switch reporters / skip tests when Nova runs under node --test).
-    delete env.NODE_TEST_CONTEXT;
     if (opts.env && typeof opts.env === 'object' && !Array.isArray(opts.env)) {
       for (const [key, value] of Object.entries(opts.env)) {
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
         if (value === null) delete env[key]; else env[key] = String(value);
       }
     }
-    const envId = commandHash('sha256').update(JSON.stringify(Object.keys(env).sort().map(k => [k, env[k]]))).digest('hex');
-    const key = JSON.stringify([runCommandKey(command, cwdUsed, shell), envId]);
-    // Never launch a duplicate while the identical command is still RUNNING.
-    const live = inFlightCommands.get(key);
-    if (live) {
-      return {
-        ok: false, status: RUN_COMMAND_STATUS.RUNNING, running: true, duplicate: true,
-        executionId: live.executionId, existingExecutionId: live.executionId,
-        cmd: command, cwd: cwdUsed, shell, exitCode: null, signal: null,
-        timedOut: false, cancelled: false, durationMs: 0, startedAt: new Date(live.startedAt).toISOString(),
-        stdout: '', stderr: '', output: '',
-        error: `Already RUNNING (executionId ${live.executionId}) — this duplicate was not launched. Wait for it to finish before retrying.`,
-      };
-    }
-    // A just-successful identical command is not retried (opts.force / opts.rerun bypass).
-    const just = recentSuccess.get(key);
-    if (!opts.force && !opts.rerun && just && Date.now() - just.at < RECENT_SUCCESS_DEDUPE_MS) {
-      return { ...just.result, reused: true, reuseOf: just.result.executionId, note: `The identical command already SUCCEEDED (executionId ${just.result.executionId}) — not re-executed.` };
-    }
-    recentSuccess.delete(key);
     return new Promise((resolve) => {
-      let settled = false;
       const finish = (err, stdout = '', stderr = '') => {
-        if (settled) return;
-        settled = true;
-        if (inFlightCommands.get(key)?.executionId === executionId) inFlightCommands.delete(key);
-        const outText = String(stdout || '');
-        const errText = String(stderr || '');
-        const durationMs = Date.now() - started;
-        // Cancellation: the caller's AbortSignal (AbortError). Precedence over timeout.
-        const aborted = !!(err && (err.name === 'AbortError' || err.code === 'ABORT_ERR' || opts.signal?.aborted === true));
-        // Timeout: ONLY Node's own exec timer sets err.killed = true when it kills the child.
-        // (A command whose text contains "timeout" and exits 127 is FAILED, never TIMEOUT.)
-        const timedOut = !aborted && !!(err && err.killed === true);
-        const exitCode = !err ? 0 : (typeof err.code === 'number' ? err.code : null);
-        const signal = err && err.signal ? String(err.signal) : null;
-        let status;
-        if (aborted) status = RUN_COMMAND_STATUS.CANCELLED;
-        else if (timedOut) status = RUN_COMMAND_STATUS.TIMEOUT;
-        else if (!err && exitCode === 0) status = RUN_COMMAND_STATUS.SUCCESS;
-        else if (err) status = RUN_COMMAND_STATUS.FAILED;
-        else status = RUN_COMMAND_STATUS.UNKNOWN;
-        const outputLimitHit = !!(err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
-        let error;
-        if (outputLimitHit) error = `Command failed: output exceeded the ${RUN_COMMAND_MAX_BUFFER} byte limit and the process was killed (first ${outText.length} bytes preserved in the run log).`;
-        else if (status === RUN_COMMAND_STATUS.CANCELLED) error = 'Command cancelled.';
-        else if (status === RUN_COMMAND_STATUS.TIMEOUT) error = `Command timed out after ${timeout} ms and was killed${signal ? ` (${signal})` : ''}.`;
-        else if (status === RUN_COMMAND_STATUS.FAILED) {
-          const firstErrLine = errText.trim().split(/\r?\n/).find((l) => l.trim()) || '';
-          const detail = firstErrLine || String(err?.message || '').split(/\r?\n/).slice(1).join(' ').trim();
-          const tail = detail ? `: ${detail.slice(0, 240)}` : '';
-          error = exitCode !== null
-            ? `Command failed with exit code ${exitCode}${tail}`
-            : `Command failed${signal ? ` (killed by ${signal})` : ''}${tail || '.'}`;
-        } else if (status === RUN_COMMAND_STATUS.UNKNOWN) error = 'Command outcome unknown.';
-        const result = {
-          ok: status === RUN_COMMAND_STATUS.SUCCESS, status, executionId,
-          cmd: command, cwd: cwdUsed, shell, exitCode, signal, timedOut,
-          cancelled: status === RUN_COMMAND_STATUS.CANCELLED,
-          durationMs, startedAt: new Date(started).toISOString(),
-          stdout: outText.trim(), stderr: errText.trim(),
-          output: (outText || errText || (err ? err.message : '')).trim(),
-          ...(error ? { error } : {}),
-          ...summarizeRunOutput({ status, exitCode, stdout: outText, stderr: errText, timeout }),
-        };
-        if (status === RUN_COMMAND_STATUS.SUCCESS) {
-          recentSuccess.set(key, { at: Date.now(), result });
-          if (recentSuccess.size > 50) recentSuccess.delete(recentSuccess.keys().next().value);
-        }
-        // Preserve the COMPLETE log on disk (stdout/stderr unmutilated).
-        try { result.logPath = writeRunLogArtifact(result); } catch {}
-        resolve(result);
+        const output = (stdout || stderr || (err ? err.message : '')).trim();
+        const timedOut = !!(err && (err.killed || err.signal === 'SIGTERM' || /timed? ?out/i.test(String(err.message || ''))));
+        const cancelled = !!(err && (err.code === 'ABORT_ERR' || opts.signal?.aborted));
+        resolve({ ok: !err, cancelled, error: cancelled ? 'Command cancelled.' : undefined, output, stdout: String(stdout||'').trim(), stderr: String(stderr||'').trim(), exitCode: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0), timedOut, durationMs: Date.now() - started, cwd: cwd || process.cwd(), cmd: String(cmd||'') });
       };
-      inFlightCommands.set(key, { executionId, startedAt: started, cmd: command, cwd: cwdUsed });
       try {
-        exec(command, { shell, cwd, env, timeout, signal: opts.signal, maxBuffer: RUN_COMMAND_MAX_BUFFER, windowsHide: true }, finish);
+        exec(cmd, { shell, cwd, env, timeout, signal: opts.signal, maxBuffer: 1024 * 1024 * 16, windowsHide: true }, finish);
       } catch (err) {
         finish(err);
       }
     });
   },
 
-  _redact: redactLog,
+  _redact(text = '') {
+    let s = String(text ?? '');
+    s = s.replace(/(Bearer\s+)[A-Za-z0-9._\-~+/=]+/gi, '$1[redacted]');
+    s = s.replace(/(sk[-_][A-Za-z0-9_-]{8,})/g, '[redacted-key]');
+    s = s.replace(/(NOVA1-[A-Za-z0-9_-]+)/g, '[redacted-pair-code]');
+    s = s.replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*)([^\s"'\`]+)/gi, '$1[redacted]');
+    return s;
+  },
 
   parse_error_locations(text = '') {
     const out = [];
@@ -697,42 +551,24 @@ export const SisterTools = {
   },
 
   async debug_run(cmd, opts = {}) {
-    // run_command already persists the complete log (logPath) and the structured
-    // status; debug_run adds parsed error locations + a status-aware hint.
     const r = await this.run_command(cmd, opts);
-    const stdout = this._redact(r.stdout || '');
-    const stderr = this._redact(r.stderr || '');
-    const output = this._redact(r.output || '');
-    const locations = this.parse_error_locations(output || (stderr + '\n' + stdout));
-    let diagnostic = null;
-    if (r.status === RUN_COMMAND_STATUS.FAILED && !opts.signal?.aborted) {
-      try {
-        const { nativeDiagnostic } = await import('./native/powers-diagnostic.mjs');
-        diagnostic = await nativeDiagnostic(stderr, stdout || (!stderr ? output : ''), opts.signal);
-        if (diagnostic && !stdout && !stderr) diagnostic.stream = 'output';
-      } catch { /* The optional native helper cannot change command status. */ }
-    }
-    const hint = r.status === RUN_COMMAND_STATUS.SUCCESS
-      ? 'Command succeeded.'
-      : r.status === RUN_COMMAND_STATUS.TIMEOUT
-        ? `Command timed out after ${Number(opts.timeout || 120000)} ms (killed). Inspect the log, narrow the command or raise the timeout, then rerun/verify.`
-        : r.status === RUN_COMMAND_STATUS.RUNNING
-          ? 'Command is still RUNNING — wait for that execution; do not launch a duplicate.'
-          : r.status === RUN_COMMAND_STATUS.CANCELLED
-            ? 'Command was cancelled.'
-            : 'Command failed. Inspect status/exit code, locations and log, fix, then rerun/verify.';
-    return { ...r, output, stdout, stderr, locations,
-      ...(r.error ? {error: redactLog(r.error)} : {}),
-      ...(r.cmd ? {cmd: redactLog(r.cmd)} : {}),
-      ...(diagnostic ? { diagnostic } : {}),
-      hint: diagnostic ? `Check ${diagnostic.stream} line ${diagnostic.outputLine} for a possible ${diagnostic.category} issue. ${hint}` : hint };
+    const logDir = join(process.env.USERPROFILE || process.env.HOME || '.', '.nova-cli', 'debug-logs');
+    try { mkdirSync(logDir, { recursive: true }); } catch {}
+    const name = `run-${new Date().toISOString().replace(/[:.]/g,'-')}.log`;
+    const logPath = join(logDir, name);
+    const body = [`$ ${cmd}`, `cwd: ${r.cwd||''}`, `exit: ${r.exitCode}`, `durationMs: ${r.durationMs}`, `timedOut: ${r.timedOut}`, '', '--- STDOUT ---', r.stdout||'', '', '--- STDERR ---', r.stderr||'', '', '--- OUTPUT ---', r.output||''].join('\n');
+    const redacted = this._redact(body);
+    try { writeFileSync(logPath, redacted, 'utf8'); } catch {}
+    try { pruneOldestFiles(logDir, { keep: 100, maxBytes: 50 * 1024 * 1024 }); } catch {}
+    const locations = this.parse_error_locations(r.output || ((r.stderr||'') + '\n' + (r.stdout||'')));
+    return { ...r, output: this._redact(r.output||''), stdout: this._redact(r.stdout||''), stderr: this._redact(r.stderr||''), logPath, locations, hint: r.ok ? 'Command succeeded.' : 'Command failed. Inspect locations/log, fix, then rerun/verify.' };
   },
 
   async verify(cmd, opts = {}) {
     if (!String(cmd || '').trim()) {
       return { ok: false, verified: false, verdict: 'FAIL', exitCode: -1, output: '', stdout: '', stderr: '', error: 'verify needs a non-empty cmd — an empty verify is not a verification receipt.' };
     }
-    const r = await this.debug_run(cmd, { ...opts, force: true });
+    const r = await this.debug_run(cmd, opts);
     return { ...r, verified: r.ok, verdict: r.ok ? 'PASS' : 'FAIL' };
   },
 
@@ -802,14 +638,7 @@ export const SisterTools = {
     try { pkg = JSON.parse(readFileSync(join(root,'package.json'),'utf8')); } catch {}
     let lock = null;
     for (const f of ['package-lock.json','pnpm-lock.yaml','yarn.lock']) { if (existsSync(join(root,f))) { lock = f; break; } }
-    const runtimeFreshness = assessFreshness();
-    return { ok: true, cwd: root, checks, packageName: pkg?.name || null, scripts: pkg?.scripts ? Object.keys(pkg.scripts).slice(0,30) : [], lockfile: lock,
-      runtime: { pid: process.pid, startedAt: loadedIdentity.startedAt, rootDir: loadedIdentity.rootDir,
-        loadedHead: loadedIdentity.gitHead, loadedHeadShort: runtimeFreshness.loadedHeadShort,
-        diskHead: runtimeFreshness.diskHead, diskHeadShort: runtimeFreshness.diskHeadShort,
-        stale: runtimeFreshness.stale, verdict: runtimeFreshness.verdict,
-        changedFiles: runtimeFreshness.changedFiles, missingFiles: runtimeFreshness.missingFiles,
-        description: describeRuntimeFreshness(runtimeFreshness) } };
+    return { ok: true, cwd: root, checks, packageName: pkg?.name || null, scripts: pkg?.scripts ? Object.keys(pkg.scripts).slice(0,30) : [], lockfile: lock };
   },
 
   async git(args = [], opts = {}) {
@@ -1331,26 +1160,86 @@ export const SisterTools = {
     }
   },
 
-  // 9d. speak — local TTS aloud on this Mac (Kokoro / say fallback)
+  // 9d. speak — ElevenLabs TTS aloud on this Mac (afplay, detached)
   async speak(text, opts = {}) {
     try {
       const sayText = String(text || '').trim();
       if (!sayText) return { ok: false, error: 'speak needs text.' };
       if (sayText.length > 2000) return { ok: false, error: 'speak text too long (max 2000 chars).' };
-      const script = _localVoiceScript();
-      if (!existsSync(script)) return { ok: false, error: 'Local voice loop missing at ~/nova/local-voice-loop.py' };
-      const py = existsSync('/usr/bin/python3') ? '/usr/bin/python3' : 'python3';
-      const r = spawnSync(py, ['-c',
-        'import importlib.util,sys; p=sys.argv[1]; spec=importlib.util.spec_from_file_location("local_voice_loop", p); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.speak(sys.argv[2])',
-        script, sayText], { encoding: 'utf8', timeout: 120000 });
-      if (r.status !== 0) return { ok: false, error: `Local TTS failed: ${String(r.stderr || r.stdout || `exit ${r.status}`).slice(0, 300)}` };
-      return { ok: true, output: `Spoke aloud with the local voice (${sayText.length} chars).` };
+      const key = _elevenKey();
+      if (!key) return { ok: false, error: 'No ElevenLabs API key found (env, ~/nova/.env, or Nova-Powers .env).' };
+      const voiceId = _elevenVoiceId(opts) || 'ufIE5LzEQaxC6o6nZyLw';
+      const model = String(opts.model_id || 'eleven_flash_v2');
+      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'Accept': 'audio/mpeg', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: sayText, model_id: model, voice_settings: { stability: 0.5, similarity_boost: 0.8 } }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => null);
+        return { ok: false, error: `ElevenLabs TTS HTTP ${res.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+      }
+      const audio = Buffer.from(await res.arrayBuffer());
+      const outPath = String(opts.out || '/tmp/nova-speak.mp3');
+      writeFileSync(outPath, audio);
+      const player = spawn('afplay', [outPath], { detached: true, stdio: 'ignore' });
+      player.unref();
+      return { ok: true, output: `Spoke aloud (${audio.length} bytes, ${model}) via afplay: ${outPath}`, bytes: audio.length, path: outPath };
     } catch (e) { return { ok: false, error: e.message }; }
   },
 
-  // 9e. elevenlabs — removed; live voice is local-only
-  async elevenlabs() {
-    return { ok: false, error: 'ElevenLabs is removed. Live voice and speak use the local quota-free path.' };
+  // 9e. elevenlabs — Conversational AI agents: signed_url | list_agents | create_agent
+  async elevenlabs(opts = {}) {
+    try {
+      const key = _elevenKey();
+      if (!key) return { ok: false, error: 'No ElevenLabs API key found (env, ~/nova/.env, or Nova-Powers .env).' };
+      const action = String(opts.action || 'signed_url').toLowerCase();
+      const headers = { 'xi-api-key': key, 'Accept': 'application/json' };
+      if (action === 'signed_url') {
+        let agentId = String(opts.agent_id || '').trim();
+        if (!agentId) {
+          try { agentId = JSON.parse(readFileSync(join(homedir(), 'nova', 'elevenlabs-live-voice.json'), 'utf8')).agent_id || ''; } catch {}
+        }
+        if (!agentId) return { ok: false, error: 'agent_id required (or set in ~/nova/elevenlabs-live-voice.json).' };
+        const r = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, { headers, signal: AbortSignal.timeout(30000) });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !b?.signed_url) return { ok: false, error: `signed-url HTTP ${r.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+        return { ok: true, signedUrl: b.signed_url, agent_id: agentId, output: `Signed URL minted for ${agentId} (short-lived; keep server-side, never expose the API key to clients).` };
+      }
+      if (action === 'list_agents') {
+        const r = await fetch('https://api.elevenlabs.io/v1/convai/agents?page_size=20', { headers, signal: AbortSignal.timeout(30000) });
+        const b = await r.json().catch(() => null);
+        if (!r.ok) return { ok: false, error: `list_agents HTTP ${r.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+        const list = (b?.agents || []).map(a => ({ agent_id: a.agent_id || a.id || '', name: a.name || '' }));
+        return { ok: true, agents: list, output: `${list.length} agent(s): ` + list.map(a => `${a.name || '(unnamed)'} ${a.agent_id}`).join(' · ') };
+      }
+      if (action === 'create_agent') {
+        const voiceId = _elevenVoiceId(opts) || 'ufIE5LzEQaxC6o6nZyLw';
+        const payload = {
+          name: String(opts.name || 'Nova Live Voice'),
+          conversation_config: {
+            agent: {
+              first_message: String(opts.first_message || 'Hi, this is Nova speaking live. How can I help?'),
+              language: String(opts.language || 'en'),
+              prompt: { prompt: String(opts.prompt || 'You are a helpful live voice assistant. Be concise and friendly.'), llm: String(opts.llm || 'gemini-3.5-flash'), temperature: 0.7 },
+            },
+            tts: { voice_id: voiceId, model_id: String(opts.model_id || 'eleven_flash_v2') },
+          },
+        };
+        const r = await fetch('https://api.elevenlabs.io/v1/convai/agents/create', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(30000),
+        });
+        const b = await r.json().catch(() => null);
+        if (!r.ok || !(b?.agent_id || b?.id)) return { ok: false, error: `create_agent HTTP ${r.status}: ${String(b?.detail?.message || b?.detail || '').slice(0, 200)}` };
+        const agentId = b.agent_id || b.id;
+        return { ok: true, agent_id: agentId, output: `Agent created: ${agentId} — talk: https://elevenlabs.io/app/talk-to?agent_id=${agentId} — edit: https://elevenlabs.io/app/agents/agents/${agentId}` };
+      }
+      return { ok: false, error: `Unknown elevenlabs action "${action}" (signed_url | list_agents | create_agent).` };
+    } catch (e) { return { ok: false, error: e.message }; }
   },
 
   // 9c. harvest_session_skill — turn the route just taken in this session
