@@ -102,3 +102,17 @@ test('approval mode persists to disk and status bar shows it', async () => {
 test.after(() => {
   rmSync(STORE, { recursive: true, force: true });
 });
+
+test('/engine list and show route to the canonical registry', async () => {
+  const {ENGINE_IDS} = await import('../nova-engine-registry.mjs');
+  const logs = [];
+  const orig = console.log;
+  console.log = (...args) => logs.push(args.join(' '));
+  try {
+    assert.deepEqual(parseSlashMenu('/engine list'), {kind:'engine',rest:'list'});
+    await cli.handleInput('/engine list');
+    for (const id of ENGINE_IDS) assert.ok(logs.some(line => line.includes(id+' — ')), id);
+    await cli.handleInput('/engine show universal_interaction');
+    assert.ok(logs.some(line => line.includes('Universal Interaction Engine — interaction')));
+  } finally { console.log = orig; }
+});

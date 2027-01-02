@@ -17,11 +17,12 @@ for (const provider of SLASH_PROVIDERS) {
 
 const MENU_WORDS = new Set([
   'commands', 'providers', 'provider', 'models', 'model', 'mode', 'auto', 'review',
-  'skill', 'skills', 'save', 'status', 'help',
+  'skill', 'skills', 'save', 'status', 'help', 'engine',
   ...PROVIDER_BY_TOKEN.keys(),
 ]);
 
 export const SLASH_COMMANDS = Object.freeze([
+  { id: '/engine', label: '/engine      list or run a Powers engine' },
   { id: '/providers', label: '/providers   choose a provider' },
   { id: '/models', label: '/models      choose a model' },
   { id: '/openrouter', label: '/openrouter  use OpenRouter' },
@@ -56,6 +57,7 @@ export function parseSlashMenu(text) {
   if (PROVIDER_BY_TOKEN.has(word)) {
     return { kind: 'provider', provider: PROVIDER_BY_TOKEN.get(word), rest };
   }
+  if (word === 'engine') return { kind: 'engine', rest };
   if (word === 'commands') return { kind: 'commands' };
   if (word === 'providers' || word === 'help') return { kind: 'providers', rest };
   if (word === 'provider') {
@@ -93,6 +95,7 @@ export function parseSlashMenu(text) {
 export function slashMenuHelp() {
   return [
     'Powers slash menu',
+    '  /engine list|show|run              access all registered engines',
     '  /commands                          choose a slash command',
     '  /providers                         list providers',
     '  /openrouter                        use OpenRouter, then choose a model',

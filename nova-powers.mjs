@@ -1408,6 +1408,7 @@ async function pickSlashClick(items, { title, selectedId = '', rl = null } = {})
 }
 
 async function runSlashMenu(parsed, rl = null) {
+  if (parsed.kind === 'engine') return { rewrite: 'engine ' + (parsed.rest || 'list') };
   if (parsed.kind === 'unknown') {
     console.log(`${YL}No slash command /${parsed.word}.${R}\n${slashMenuHelp()}`);
     return { done: true };
@@ -2366,6 +2367,13 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     return await skillFactoryTool({ ...act, action, objective: act.objective || act.task || act.query || act.text }, { signal: act.signal });
   }
   if (act.tool === 'interaction') {
+    if (act.action === 'noca') {
+      const operation = String(act.operation || 'status').toLowerCase();
+      if (operation === 'probe' && act.approved !== true && act.confirm !== true)
+        return approvalHold('interaction:noca', { note: 'Qualify the selected NOCA guest controller using a fixed diagnostic.' });
+      const { runNocaQualification } = await import('./nova-noca.mjs');
+      return runNocaQualification(act, { signal });
+    }
     return await interactionTool({ ...act, objective: act.objective || act.task || act.query || act.text }, {
       signal: act.signal,
       dispatch: (next) => next?.tool === 'interaction'
@@ -4968,6 +4976,10 @@ async function handleProviderCommand(input, rl = null) {
 
 export async function handleInput(input, rl = null, opts = {}) {
   syncTerminalModelSelection();
+  if (/^\/engine(?:\s|$)/i.test(String(input || '').trim())) {
+    await handleEngineCommand(String(input).trim().slice(1), opts.signal);
+    return;
+  }
   const droppedPath = looksLikePath(input);
   // A dropped Mac path starts with /. Clone it into Powers before any other file work.
   if (!String(input || '').startsWith('Terminal clip ')) {

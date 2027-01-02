@@ -180,6 +180,17 @@ export function selectHelpers(input = '', opts = {}) {
   const maxHelpers = Math.max(1, Math.min(5, Number(opts.maxHelpers) || 3));
   if (!text) return { fastPath: true, helpers: ['conversation'], engines: [], actions: [], scores: { conversation: 1 }, tier: 'agent', reason: 'empty input' };
 
+  // Treat an explicit NOCA request as a qualification request, never as a
+  // generic host-terminal/browser/computer task. Separate controllers can qualify in parallel.
+  if (/\bnoca\b/i.test(text)) {
+    const mapping = { terminal_execution: /\b(?:terminal|shell)\b/i, browser_interaction: /\bbrowser\b/i, computer_interaction: /\b(?:computer|desktop)\b/i };
+    const helpers = Object.keys(mapping).filter(id => mapping[id].test(text)).slice(0, maxHelpers);
+    return { fastPath: false, helpers, engines: helpers.length ? ['universal_interaction'] : [],
+      actions: helpers.flatMap(id => helperPlan(id, text).actions),
+      tools: helpers.length ? ['interaction'] : [], mcp: false, tier: 'agent',
+      reason: 'explicit NOCA controller qualification — no host fallback' };
+  }
+
   const scores = new Map();
   for (const profile of HELPER_PROFILES) {
     if (!profile.intent.test(text)) continue;
@@ -216,6 +227,13 @@ export function helperPlan(helperId, input = '', opts = {}) {
   const text = String(input || '').trim();
   const actions = [];
   const add = (act) => { if (act && !actions.some(a => JSON.stringify(a) === JSON.stringify(act))) actions.push(act); };
+
+  // Explicit NOCA qualification only; no automatic VM-to-host fallback.
+  const noca = { terminal_execution: 'terminal', browser_interaction: 'browser', computer_interaction: 'computer' }[profile.id];
+  if (/\bnoca\b/i.test(text)) {
+    if (noca) add({ tool: 'interaction', action: 'noca', controller: noca, operation: /\b(?:probe|qualify)\b/i.test(text) ? 'probe' : 'status' });
+    return { ok: true, helper: profile.id, engines: [...profile.engines], actions, fastPath: false };
+  }
 
   if (profile.id === 'conversation') {
     return { ok: true, helper: profile.id, engines: [...profile.engines], actions: [], fastPath: true };

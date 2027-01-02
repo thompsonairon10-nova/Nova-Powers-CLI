@@ -61,7 +61,7 @@ export const TOOL_CATALOG = [
   ['skill_registry', 'Search or inspect the unified skill registry (action: status|discover|get)'],
   ['compose_skill', 'Run a composite skill workflow with checkpoints (steps, input)'],
   ['evolve_skill', 'Repair a registered skill from verified evidence and roll back on failure (name)'],
-  ['interaction', 'Select and run the unified interaction engine (action: discover|select|run|auto|acquire|run-harness|reverse-api|heal|diagnose|packet|gap|connection-report|generate-cli|generate-api|generate-mcp|site-awaken|job-awaken|ui-status|ui-compat|ui-display|ui-perceive|ui-act|ui-verify|ui-preview|ui-takeover|ui-handback|ui-replay|ui-checkpoint|ui-resume|ui-recover|ui-skill)'],
+  ['interaction', 'Select and run the unified interaction engine (action: discover|select|run|auto|acquire|run-harness|reverse-api|heal|diagnose|packet|gap|connection-report|generate-cli|generate-api|generate-mcp|site-awaken|job-awaken|ui-status|ui-compat|ui-display|ui-perceive|ui-act|ui-verify|ui-preview|ui-takeover|ui-handback|ui-replay|ui-checkpoint|ui-resume|ui-recover|ui-skill|noca; controller: terminal|browser|computer, operation: status|probe; qualification only)'],
   ['adversarial_swarm', 'Model-assisted builder/verifier/red-team review (task)'],
   ['delegate', 'Delegate a sub-task to a child agent run (task)'],
   ['background_run', 'Start a detached background sub-agent job that runs WITHOUT blocking the chat; returns immediately with a job id. Use for long/parallel work while continuing to talk (task)'],
