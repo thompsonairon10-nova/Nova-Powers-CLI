@@ -93,3 +93,9 @@ It has an independent NOCA browser resource lock and fixed status/probe
 operations. `/helper run controller:browser interaction {"operation":"probe"}`
 uses the authenticated qualification adapter and approval hold. Ordinary
 browser requests continue through the existing browser helper and backends.
+
+The third dedicated NOCA controller helper is `controller:computer`.
+It uses an independent `noca:computer` lock and only exposes authenticated
+status and fixed observation qualification. It does not permit desktop input
+or host desktop fallback. All 41 engine helpers and the terminal and browser
+controller helpers remain independently addressable.

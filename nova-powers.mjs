@@ -97,7 +97,7 @@ import { NovaTransaction } from './nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt, verificationPassed, canConfirm, continueWindow, recoveryReceipt } from './nova-recovery.mjs';
 import { ENGINE_REGISTRY, engineDescriptor, engineRegistryPrompt } from './nova-engine-registry.mjs';
 import { resolveEngineAction } from './nova-engine-registry.mjs';
-import { DEDICATED_HELPERS, helperDescriptor, helperPlan, engineHelperPrompt, parseNocaTerminalQualification, parseNocaBrowserQualification } from './nova-agent-helpers.mjs';
+import { DEDICATED_HELPERS, helperDescriptor, helperPlan, engineHelperPrompt, parseNocaTerminalQualification, parseNocaBrowserQualification, parseNocaComputerQualification } from './nova-agent-helpers.mjs';
 import { PowersEngines, resolveWorkflow } from './nova-engines.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
@@ -4985,6 +4985,11 @@ export async function handleInput(input, rl = null, opts = {}) {
   if (/^\/(?:engine|helper)(?:\s|$)/i.test(String(input || '').trim())) {
     await handleEngineCommand(String(input).trim().slice(1), opts.signal);
     return;
+  }
+  const computerQualification = parseNocaComputerQualification(input);
+  if (computerQualification) {
+    const result = await executeAction(computerQualification.actions[0], undefined, true, opts.signal);
+    return printResult('NOCA computer', result);
   }
   const browserQualification = parseNocaBrowserQualification(input);
   if (browserQualification) {

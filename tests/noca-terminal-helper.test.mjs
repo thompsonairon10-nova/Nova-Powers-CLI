@@ -13,14 +13,14 @@ test('terminal is the only new dedicated controller helper; canonical engines un
   assert.equal(ENGINE_IDS.length,41);
   assert.equal(ENGINE_HELPER_IDS.length,41);
   assert.equal(HELPER_IDS.length,15);
-  assert.equal(DEDICATED_HELPER_IDS.length,42);
-  assert.equal(CONTROLLER_HELPERS.length,1);
+  assert.equal(DEDICATED_HELPER_IDS.length,44);
+  assert.equal(CONTROLLER_HELPERS.length,3);
   const helper=helperDescriptor('controller:terminal');
   assert.equal(helper.qualificationOnly,true);
   assert.deepEqual(helper.engines,['universal_interaction']);
   assert.deepEqual(helper.operations,['status','probe']);
-  assert.equal(helperDescriptor('controller:browser'),null);
-  assert.equal(helperDescriptor('controller:computer'),null);
+  assert.equal(helperDescriptor('controller:browser').controller,'browser');
+  assert.equal(helperDescriptor('controller:computer').controller,'computer');
   assert.ok(Object.isFrozen(helper));
   assert.ok(Object.isFrozen(helper.operations));
 });

@@ -10,15 +10,15 @@ import { CONTROLLER_HELPERS, DEDICATED_HELPER_IDS, helperDescriptor, helperPlan,
 
 test('browser joins terminal as second dedicated NOCA helper; 41 engines stay unchanged',()=>{
  assert.equal(ENGINE_IDS.length,41);
- assert.equal(CONTROLLER_HELPERS.length,2);
- assert.equal(DEDICATED_HELPER_IDS.length,43);
+ assert.equal(CONTROLLER_HELPERS.length,3);
+ assert.equal(DEDICATED_HELPER_IDS.length,44);
  const browser=helperDescriptor('controller:browser');
  assert.equal(browser.controller,'browser');
  assert.equal(browser.qualificationOnly,true);
  assert.equal(browser.resource,'noca:browser');
  assert.deepEqual(browser.operations,['status','probe']);
  assert.ok(Object.isFrozen(browser));
- assert.equal(helperDescriptor('controller:computer'),null);
+ assert.equal(helperDescriptor('controller:computer').controller,'computer');
 });
 
 test('browser helper fixes controller and rejects commands, URLs, host selection and policy overrides',()=>{

@@ -189,6 +189,12 @@ export const CONTROLLER_HELPERS = Object.freeze([
     routes: Object.freeze(['interaction']), operations: Object.freeze(['status', 'probe']),
     tier: 'agent', resource: 'noca:browser', qualificationOnly: true,
   }),
+  Object.freeze({
+    id: 'controller:computer', title: 'NVIDIA NOCA computer controller',
+    category: 'controller', controller: 'computer', engines: Object.freeze(['universal_interaction']),
+    routes: Object.freeze(['interaction']), operations: Object.freeze(['status', 'probe']),
+    tier: 'agent', resource: 'noca:computer', qualificationOnly: true,
+  }),
 ]);
 export const DEDICATED_HELPERS = Object.freeze([...ENGINE_HELPERS, ...CONTROLLER_HELPERS]);
 export const DEDICATED_HELPER_IDS = Object.freeze(DEDICATED_HELPERS.map(profile => profile.id));
@@ -379,6 +385,14 @@ export function helperPlan(helperId, input = '', opts = {}) {
 
 // Only recognize explicit qualification commands; ordinary conversation and
 // general terminal work must not be accidentally treated as a NOCA command.
+export function parseNocaComputerQualification(input = '') {
+  const text = String(input || '').trim();
+  const match = text.match(/^(?:noca computer(?: controller)? (status|probe|qualify)|(status|probe|qualify)(?: the)? noca computer(?: controller)?)$/i);
+  if (!match) return null;
+  const verb = (match[1] || match[2]).toLowerCase();
+  return helperPlan('controller:computer', '', { routeTool: 'interaction', args: { operation: verb === 'status' ? 'status' : 'probe' } });
+}
+
 export function parseNocaBrowserQualification(input = '') {
   const text = String(input || '').trim();
   const match = text.match(/^(?:noca browser(?: controller)? (status|probe|qualify)|(status|probe|qualify)(?: the)? noca browser(?: controller)?)$/i);
@@ -399,6 +413,8 @@ export function parseNocaTerminalQualification(input = '') {
  * through the existing engine action; never execute every candidate. */
 export function engineHelperPrompt(input = '') {
   const selected = selectHelpers(input);
+  if (selected.controllerHelpers?.includes('controller:computer'))
+    return 'NOCA COMPUTER HELPER: controller:computer is qualification-only. Use interaction action noca, controller computer, operation status or probe. No host-desktop fallback.';
   if (selected.controllerHelpers?.includes('controller:browser'))
     return 'NOCA BROWSER HELPER: controller:browser is qualification-only. Use interaction action noca, controller browser, operation status or probe. No host-browser fallback.';
   if (selected.controllerHelpers?.includes('controller:terminal'))
@@ -408,7 +424,7 @@ export function engineHelperPrompt(input = '') {
 }
 
 export const AgentHelpers = {
-  HELPER_PROFILES, HELPER_IDS, ENGINE_HELPERS, ENGINE_HELPER_IDS, CONTROLLER_HELPERS, DEDICATED_HELPERS, DEDICATED_HELPER_IDS, helperDescriptor, selectHelpers, helperPlan, engineHelperPrompt, parseNocaTerminalQualification, parseNocaBrowserQualification,
+  HELPER_PROFILES, HELPER_IDS, ENGINE_HELPERS, ENGINE_HELPER_IDS, CONTROLLER_HELPERS, DEDICATED_HELPERS, DEDICATED_HELPER_IDS, helperDescriptor, selectHelpers, helperPlan, engineHelperPrompt, parseNocaTerminalQualification, parseNocaBrowserQualification, parseNocaComputerQualification,
   /** Approval policy reconciliation: code-enforced gates always win over prose. */
   policy: Object.freeze({
     canonicalDispatcher: 'executeAction',

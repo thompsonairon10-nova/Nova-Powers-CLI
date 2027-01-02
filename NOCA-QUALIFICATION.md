@@ -74,3 +74,11 @@ Use `/helper show controller:browser` or
 It only offers authenticated status and the fixed example.com navigation
 qualification. Arbitrary navigation, browser selection, shell commands and
 host fallback are not enabled through this qualification helper.
+
+## Dedicated computer helper
+
+Use `/helper show controller:computer` or
+`/helper run controller:computer interaction {"operation":"probe"}`.
+It checks authenticated guest readiness and a focused retained screen
+observation. It does not send input, click, type or select a host display.
+Live guest support and desktop permissions still require deployment verification.
