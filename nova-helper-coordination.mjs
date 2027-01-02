@@ -28,6 +28,7 @@ function dedupeKey(action) {
 }
 
 const inFlight = new Map();
+const activeRuns = new Map();
 
 export function suppressDuplicate(action) {
   const key = dedupeKey(action);
@@ -52,7 +53,23 @@ export function markCompleted(action, result) {
   inFlight.set(key, { startedAt: Date.now(), action, result, completed: true });
 }
 
-export async function coordinateParallel(dag, opts = {}) {
+async function coordinateParallelInner(dag, opts = {}) {
+  if (!dag || typeof dag !== 'object' || Array.isArray(dag))
+    throw new TypeError('Task DAG must be an object keyed by task ID.');
+  const entries = Object.entries(dag);
+  if (entries.length > 128) throw new Error('Task DAG exceeds the 128 task limit.');
+  for (const [id, node] of entries) {
+    if (!id || !node || typeof node !== 'object' || Array.isArray(node))
+      throw new Error(`Invalid task node: ${id || '(empty ID)'}`);
+    if (!Array.isArray(node.deps) || node.deps.some(dep => typeof dep !== 'string' || !dep.trim()))
+      throw new Error(`Task ${id} must provide a deps array of task IDs.`);
+    if (new Set(node.deps).size !== node.deps.length)
+      throw new Error(`Task ${id} contains duplicate dependencies.`);
+    for (const dep of node.deps) {
+      if (dep === id) throw new Error(`Task ${id} cannot depend on itself.`);
+      if (!Object.hasOwn(dag, dep)) throw new Error(`Task ${id} depends on unknown task ${dep}.`);
+    }
+  }
   const maxWorkers = Math.min(4, Math.max(1, Math.trunc(Number(opts.maxWorkers) || 2)));
   const signal = opts.signal || undefined;
   const resourceLocks = new Map();
@@ -137,9 +154,9 @@ export async function coordinateParallel(dag, opts = {}) {
             markCompleted(action, result);
             actionResults.push({ action, result, completedAt: Date.now() });
           }
-          return { ok: !plan.resource || (actionResults.length === plan.actions.length &&
+          return { ok: plan.actions.length === 0 || (actionResults.length === plan.actions.length &&
             actionResults.every(({result}) => result?.ok === true && result?.needsApproval !== true)),
-            task: id, helper, startedAt, completedAt: Date.now(), actions: actionResults };
+            task: id, helper, dependencies: [...dag[id].deps], startedAt, completedAt: Date.now(), actions: actionResults };
         } finally {
           if (resource) {
             const { rmSync } = await import('node:fs');
@@ -166,6 +183,29 @@ export async function coordinateParallel(dag, opts = {}) {
  * metadata-only; this explicit function is the owner-visible execution step.
  * Dependencies and same-resource work are handled by the existing DAG runner.
  */
+/** Cancellable run wrapper. A caller may cancel by runId while work is active. */
+export async function coordinateParallel(dag, opts = {}) {
+  const runId = String(opts.runId || opts.taskId || '').trim();
+  if (!runId) return coordinateParallelInner(dag, opts);
+  if (activeRuns.has(runId)) throw new Error('A helper run with this runId is already active.');
+  const controller = new AbortController();
+  const external = opts.signal;
+  const abort = () => controller.abort(external?.reason || new Error('Cancelled'));
+  if (external?.aborted) abort();
+  else external?.addEventListener('abort', abort, { once: true });
+  activeRuns.set(runId, controller);
+  try {
+    return await coordinateParallelInner(dag, { ...opts, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted)
+      return { ok: false, state: 'CANCELLED', runId, error: String(controller.signal.reason?.message || error?.message || 'Cancelled') };
+    throw error;
+  } finally {
+    activeRuns.delete(runId);
+    external?.removeEventListener('abort', abort);
+  }
+}
+
 export async function runSelectedHelpers(input = '', opts = {}) {
   const selection = selectHelpers(input, opts);
   if (!selection.helpers.length || selection.fastPath) {
@@ -191,13 +231,18 @@ export async function runSelectedHelpers(input = '', opts = {}) {
   return { ok: succeeded, state: succeeded ? 'DONE' : 'PARTIAL', selection, results };
 }
 
-export async function cancelTask(taskId, signal) {
-  // For now, signal abort; full task cancel needs CollectiveLedger integration
-  if (signal) signal.reason = `Cancelled: ${taskId}`;
+export async function cancelTask(taskId) {
+  const runId = String(taskId || '').trim();
+  const controller = activeRuns.get(runId);
+  if (!controller) return { ok: false, state: 'NOT_FOUND', error: 'No active helper run with that ID.' };
+  controller.abort(new Error('Cancelled: ' + runId));
+  return { ok: true, state: 'CANCELLED', runId };
 }
 
-export function cancelAll(signal) {
-  if (signal) signal.reason = 'Cancel all';
+export function cancelAll() {
+  const runIds = [...activeRuns.keys()];
+  for (const id of runIds) activeRuns.get(id)?.abort(new Error('Cancel all helper runs'));
+  return { ok: true, state: 'CANCELLING', count: runIds.length };
 }
 
 export const HelperCoordination = {

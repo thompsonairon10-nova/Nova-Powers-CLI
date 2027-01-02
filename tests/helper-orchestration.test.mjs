@@ -52,3 +52,32 @@ test('canonical dispatcher exposes selected helper execution with bounded inputs
   assert.match(out,/PASS/);
  } finally {rmSync(dir,{recursive:true,force:true});}
 });
+
+test('helper DAG rejects unknown handoffs and cancellation stops an active run',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'helper-cancel-'));
+ try {
+  const out=execFileSync(process.execPath,['--input-type=module','-e',`
+   import assert from 'node:assert/strict';
+   import {mkdirSync,writeFileSync} from 'node:fs';
+   import {join} from 'node:path';
+   import {coordinateParallel,cancelTask} from './nova-helper-coordination.mjs';
+   import {helperPlan} from './nova-agent-helpers.mjs';
+   await assert.rejects(()=>coordinateParallel({child:{deps:['missing'],helper:'engine:execution'}}),/unknown task missing/);
+   const plan=helperPlan('engine:execution','',{routeTool:'run_command',args:{cmd:'echo should-not-run'}});
+   assert.equal(plan.ok,true);
+   const lockDir=join(process.env.NOVA_LINK_HOME,'coordination','resource-locks');
+   mkdirSync(lockDir,{recursive:true});
+   writeFileSync(join(lockDir,plan.resource+'.lock'),'held');
+   const run=coordinateParallel({blocked:{deps:[],helper:'engine:execution',opts:{routeTool:'run_command',args:{cmd:'echo should-not-run'}}}},{runId:'cancel-test'});
+   await new Promise(resolve=>setTimeout(resolve,25));
+   const cancel=await cancelTask('cancel-test');
+   assert.equal(cancel.state,'CANCELLED');
+   const result=await run;
+   assert.equal(result.state,'CANCELLED');
+   assert.equal(result.runId,'cancel-test');
+   console.log('PASS');
+  `],{cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:30000,
+      env:{PATH:process.env.PATH,HOME:dir,USERPROFILE:dir,NOVA_LINK_HOME:dir,NOVA_STORE:dir,NOVA_NOCA_QUALIFICATION:'0',NOVA_JOB_AWAKEN:'0'}});
+  assert.match(out,/PASS/);
+ } finally {rmSync(dir,{recursive:true,force:true});}
+});
