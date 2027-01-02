@@ -87,3 +87,9 @@ Qualification is not general terminal execution. Only status and fixed
 probe are allowed until the Mac guest is deployed, isolated, and verified.
 Arbitrary commands, destination overrides, and approval flags are rejected
 by this helper. Browser/computer dedicated helpers are future steps.
+
+The second dedicated NOCA controller helper is `controller:browser`.
+It has an independent NOCA browser resource lock and fixed status/probe
+operations. `/helper run controller:browser interaction {"operation":"probe"}`
+uses the authenticated qualification adapter and approval hold. Ordinary
+browser requests continue through the existing browser helper and backends.

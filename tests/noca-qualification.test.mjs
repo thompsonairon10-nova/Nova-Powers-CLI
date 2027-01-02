@@ -11,9 +11,10 @@ import { ENGINE_IDS } from '../nova-engine-registry.mjs';
 
 test('explicit qualification uses only canonical interaction routes and preserves 41 engines', () => {
   assert.equal(ENGINE_IDS.length, 41);
-  const selection = selectHelpers('NOCA terminal browser computer probe');
-  assert.equal(selection.actions.length, 3);
-  assert.deepEqual(selection.actions.map(a => a.controller).sort(), ['browser','computer','terminal']);
+  const selection = selectHelpers('NOCA terminal browser probe');
+  assert.equal(selection.actions.length, 2);
+  assert.deepEqual(selection.helpers,['controller:terminal','controller:browser']);
+  assert.deepEqual(selection.actions.map(a => a.controller).sort(), ['browser','terminal']);
   assert.ok(selection.actions.every(a => a.tool === 'interaction' && a.operation === 'probe'));
   assert.deepEqual(helperPlan('coding', 'NOCA repair source', {path:'x'}).actions, []);
   assert.deepEqual(selectHelpers('NOCA arbitrary unsupported request').actions, []);
@@ -67,10 +68,10 @@ test('real HTTPS fixture: independent controllers, TLS/auth, evidence and cleanu
     process.env['NOVA_NOCA_'+k+'_CA_FILE']=cert;
     process.env['NOVA_NOCA_'+k+'_TOKEN_FILE']=token;
   }
-  const terminalPlan=helperPlan('controller:terminal','',{routeTool:'interaction',args:{operation:'probe'}});
-  assert.equal(terminalPlan.ok,true);
-  const results=await Promise.all([runNocaQualification(terminalPlan.actions[0]),
-    ...['browser','computer'].map(controller=>runNocaQualification({controller,operation:'probe'}))]);
+  const plans=['terminal','browser'].map(controller=>helperPlan('controller:'+controller,'',{routeTool:'interaction',args:{operation:'probe'}}));
+  assert.ok(plans.every(plan=>plan.ok));
+  const results=await Promise.all([...plans.map(plan=>runNocaQualification(plan.actions[0])),
+    runNocaQualification({controller:'computer',operation:'probe'})]);
   assert.ok(results.every(r=>r.ok===true && r.qualified===false),JSON.stringify(results));
   assert.ok(max>=2);
   assert.ok(requests.includes('/session/cleanup'));

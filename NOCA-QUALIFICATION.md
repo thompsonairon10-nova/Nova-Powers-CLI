@@ -66,3 +66,11 @@ This is a dedicated qualification-only helper. It cannot execute arbitrary
 commands, change target, or bypass the existing approval flow. A live
 controller deployment and verification are still prerequisites for
 production terminal execution.
+
+## Dedicated browser helper
+
+Use `/helper show controller:browser` or
+`/helper run controller:browser interaction {"operation":"probe"}`.
+It only offers authenticated status and the fixed example.com navigation
+qualification. Arbitrary navigation, browser selection, shell commands and
+host fallback are not enabled through this qualification helper.
