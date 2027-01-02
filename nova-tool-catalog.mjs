@@ -61,7 +61,7 @@ export const TOOL_CATALOG = [
   ['skill_registry', 'Search or inspect the unified skill registry (action: status|discover|get)'],
   ['compose_skill', 'Run a composite skill workflow with checkpoints (steps, input)'],
   ['evolve_skill', 'Repair a registered skill from verified evidence and roll back on failure (name)'],
-  ['run_selected_helpers', 'Select matching helper profiles and execute only their concrete plans through the existing coordinator (objective, optional maxHelpers 1–5). Returns selection and per-helper evidence; no actions means no execution.'],
+  ['run_selected_helpers', 'Select matching helper profiles and execute concrete plans. Explicit recovery uses recoveryTaskId plus recoveryHash from /agent task-state; only failed or pending tasks resume, executed tasks are skipped. Returns selection, evidence, and checkpoint state.'],
   ['interaction', 'Select and run the unified interaction engine (action: discover|select|run|auto|acquire|run-harness|reverse-api|heal|diagnose|packet|gap|connection-report|generate-cli|generate-api|generate-mcp|site-awaken|job-awaken|ui-status|ui-compat|ui-display|ui-perceive|ui-act|ui-verify|ui-preview|ui-takeover|ui-handback|ui-replay|ui-checkpoint|ui-resume|ui-recover|ui-skill|noca; controller: terminal|browser|computer, operation: status|probe; qualification only)'],
   ['adversarial_swarm', 'Model-assisted builder/verifier/red-team review (task)'],
   ['delegate', 'Delegate a sub-task to a child agent run (task)'],

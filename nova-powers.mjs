@@ -2188,8 +2188,13 @@ async function executeActionInner(act, requestLLM, localOnly, signal, workerDept
     const maxHelpers = Number(act.maxHelpers ?? 3);
     if (!Number.isInteger(maxHelpers) || maxHelpers < 1 || maxHelpers > 5)
       return { ok: false, state: 'BLOCKED', error: 'maxHelpers must be an integer from 1 to 5.' };
+    const recoveryTaskId = act.recoveryTaskId === undefined ? '' : String(act.recoveryTaskId).trim();
+    const recoveryHash = act.recoveryHash === undefined ? '' : String(act.recoveryHash).trim();
+    if (recoveryTaskId && recoveryTaskId.length > 128) return { ok: false, state: 'BLOCKED', error: 'recoveryTaskId is too long.' };
+    if (recoveryHash && !/^[a-f0-9]{32}$/.test(recoveryHash)) return { ok: false, state: 'BLOCKED', error: 'recoveryHash must be the task-state hash from /agent task-state.' };
+    if (Boolean(recoveryTaskId) !== Boolean(recoveryHash)) return { ok: false, state: 'BLOCKED', error: 'Resume needs both recoveryTaskId and recoveryHash.' };
     const { runSelectedHelpers } = await import('./nova-helper-coordination.mjs');
-    return runSelectedHelpers(objective, { maxHelpers, signal });
+    return runSelectedHelpers(objective, { maxHelpers, recoveryTaskId, recoveryHash, signal });
   }
   if (act.tool === 'run_command') {
     const command = String(act.cmd || act.command || '');

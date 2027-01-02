@@ -13,7 +13,7 @@ import { SisterMind } from './nova-mind.mjs';
 import { resolveEngineAction } from './nova-engine-registry.mjs';
 import { executeAction } from './nova-powers.mjs';
 import { helperDescriptor, helperPlan, selectHelpers } from './nova-agent-helpers.mjs';
-import { createTask, checkpoint as checkpointAgentTask, recordFailure, recoverTask, cancelTask as cancelAgentTask } from './nova-agent-tasks.mjs';
+import { createTask, checkpoint as checkpointAgentTask, recordFailure, recoverTask, cancelTask as cancelAgentTask, resumeTask } from './nova-agent-tasks.mjs';
 import { describeResultFailure, isExemptResult } from './nova-recovery.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -64,6 +64,16 @@ function saveRecoveryCheckpoint(taskId, runId, dag, results, phase) {
     note: `Helper run checkpoint: ${phase}`,
     state: recoverySnapshot(runId, dag, results, phase),
   });
+}
+
+function checkpointedResults(dag, taskIds = []) {
+  const out = Object.create(null);
+  for (const id of taskIds) {
+    if (!Object.hasOwn(dag, id)) continue;
+    out[id] = { ok: true, task: id, helper: dag[id].helper,
+      result: { ok: true, task: id, skipped: true, checkpointed: true, actions: [] } };
+  }
+  return out;
 }
 
 export function suppressDuplicate(action) {
@@ -134,7 +144,16 @@ async function coordinateParallelInner(dag, opts = {}) {
   if (order.length !== nodes.size) throw new Error('Cycle in task DAG');
 
   // Execute in waves respecting deps
+  const completedTaskIds = new Set(Array.isArray(opts.completedTaskIds) ? opts.completedTaskIds : []);
   const results = Object.create(null);
+  const allResults = [];
+  for (const id of completedTaskIds) {
+    if (!Object.hasOwn(dag, id)) continue;
+    const prior = { ok: true, task: id, helper: dag[id].helper, dependencies: [...dag[id].deps],
+      result: { ok: true, task: id, skipped: true, checkpointed: true, actions: [] } };
+    results[id] = prior;
+    allResults.push(prior);
+  }
   const waves = [[]];
   const waveOf = new Map();
   for (const id of order) {
@@ -146,13 +165,14 @@ async function coordinateParallelInner(dag, opts = {}) {
     waves[w].push(id);
   }
 
-  const allResults = [];
   for (const wave of waves) {
     if (signal?.aborted) throw signal.reason || new Error('Cancelled');
+    // Checkpointed successful tasks are represented in results, never replayed.
+    const pendingWave = wave.filter(id => !completedTaskIds.has(id));
     // runAgentPool accepts up to eight tasks, with at most four active.
     // Larger independent waves are processed in bounded batches.
-    for (let offset = 0; offset < wave.length; offset += 8) {
-      const waveResults = await runAgentPool(wave.slice(offset, offset + 8), async (id) => {
+    for (let offset = 0; offset < pendingWave.length; offset += 8) {
+      const waveResults = await runAgentPool(pendingWave.slice(offset, offset + 8), async (id) => {
         const blocked = dag[id].deps.find(dep => results[dep]?.ok !== true);
         if (blocked) return { ok: false, task: id, error: 'Dependency not verified: ' + blocked, actions: [] };
         const { helper, opts: hOpts = {}, resource: requestedResource } = dag[id];
@@ -238,7 +258,6 @@ export async function coordinateParallel(dag, opts = {}) {
   } catch (error) {
     if (controller.signal.aborted) {
       if (opts.recoveryTaskId) {
-        try { saveRecoveryCheckpoint(opts.recoveryTaskId, runId, dag, {}, 'cancelled'); } catch {}
         try { cancelAgentTask(opts.recoveryTaskId, { reason: controller.signal.reason?.message || 'helper run cancelled' }); } catch {}
       }
       return { ok: false, state: 'CANCELLED', runId, error: String(controller.signal.reason?.message || error?.message || 'Cancelled') };
@@ -255,17 +274,20 @@ export async function runSelectedHelpers(input = '', opts = {}) {
   if (!selection.helpers.length || selection.fastPath) {
     return { ok: true, state: 'NO_ACTIONS', selection, results: {} };
   }
+  const helperOpts = { ...opts };
+  delete helperOpts.recoveryTaskId;
+  delete helperOpts.recoveryHash;
   const dag = Object.create(null);
   for (const helper of selection.helpers) {
     const profile = helperDescriptor(helper);
     if (!profile) return { ok: false, state: 'BLOCKED', error: 'Unknown selected helper: ' + helper, selection, results: {} };
-    const plan = helperPlan(helper, input, profile.category === 'controller' ? {} : opts);
+    const plan = helperPlan(helper, input, profile.category === 'controller' ? {} : helperOpts);
     if (!plan?.ok) return { ok: false, state: 'BLOCKED', error: plan?.error || 'Helper plan failed.', selection, results: {} };
     for (let i = 0; i < plan.actions.length; i++) {
       const id = helper + ':' + i;
       dag[id] = { deps: [], helper, opts: profile.category === 'engine'
         ? { routeTool: plan.actions[i].routeTool, args: plan.actions[i].args }
-        : profile.category === 'controller' ? {} : opts };
+        : profile.category === 'controller' ? {} : helperOpts };
     }
   }
   if (!Object.keys(dag).length)
@@ -273,29 +295,61 @@ export async function runSelectedHelpers(input = '', opts = {}) {
   const ids = Object.keys(dag);
   const dagFingerprint = createHash('sha256').update(JSON.stringify(ids.map(id => ({ id, helper: dag[id].helper, opts: dag[id].opts }))))
     .digest('hex').slice(0, 24);
-  let recoveryTask;
-  try {
-    recoveryTask = createTask({
-      objective: `Helper coordination ${dagFingerprint}`,
-      source: 'helper-coordination',
-      subtasks: ids.map((id, index) => ({
-        id: `st-${index + 1}`,
-        text: `helper ${dag[id].helper} task ${createHash('sha256').update(id).digest('hex').slice(0, 12)}`,
-      })),
-    });
-    if (!recoveryTask?.ok || !recoveryTask.task?.id) throw new Error(recoveryTask?.error || 'could not create recovery task');
-    saveRecoveryCheckpoint(recoveryTask.task.id, recoveryTask.task.id, dag, {}, 'queued');
-  } catch (error) {
-    return { ok: false, state: 'BLOCKED', selection, results: {},
-      error: 'Recovery checkpoint could not be saved; no helper actions were started: ' + redactEvidence(error?.message || error).slice(0, 220) };
+  let recoveryTask, completedTaskIds = [];
+  if (opts.recoveryTaskId) {
+    const recoveryHash = String(opts.recoveryHash || '').trim();
+    if (!recoveryHash) return { ok: false, state: 'BLOCKED', selection, results: {},
+      error: 'Resume requires the current task-state hash from /agent task-state.' };
+    let resumed;
+    try { resumed = resumeTask(String(opts.recoveryTaskId), { expectHash: recoveryHash }); }
+    catch (error) { return { ok: false, state: 'BLOCKED', selection, results: {},
+      error: redactEvidence(error?.message || error).slice(0, 240) }; }
+    if (!resumed?.ok || resumed.task?.source !== 'helper-coordination'
+        || resumed.task?.objective !== `Helper coordination ${dagFingerprint}`)
+      return { ok: false, state: 'BLOCKED', selection, results: {},
+        error: resumed?.error || 'Recovery checkpoint does not match this helper plan.' };
+    const last = resumed.task.checkpoints?.at(-1)?.state;
+    if (!last || last.schema !== 'nova.helper-run.v1' || last.phase !== 'recovery_needed'
+        || !Array.isArray(last.tasks) || last.tasks.length !== ids.length)
+      return { ok: false, state: 'BLOCKED', selection, results: {},
+        error: 'This checkpoint is not safely resumable. Inspect it and verify its outcome before continuing.' };
+    const byRef = new Map(last.tasks.map(item => [item.ref, item]));
+    for (const id of ids) {
+      const saved = byRef.get(createHash('sha256').update(id).digest('hex').slice(0, 12));
+      const subtask = resumed.task.subtasks?.[ids.indexOf(id)];
+      if (!saved || saved.helper !== dag[id].helper || subtask?.status === 'escalated' || (subtask?.failures || 0) >= 4)
+        return { ok: false, state: 'BLOCKED', selection, results: {},
+          error: 'Checkpoint task identity or recovery policy changed; owner review is required.' };
+      if (saved.outcome === 'executed') completedTaskIds.push(id);
+    }
+    if (completedTaskIds.length === ids.length)
+      return { ok: false, state: 'BLOCKED', selection, results: {},
+        error: 'All tasks were already executed. Run an explicit verification check instead of resuming.' };
+    recoveryTask = { ok: true, task: resumed.task };
+  } else {
+    try {
+      recoveryTask = createTask({
+        objective: `Helper coordination ${dagFingerprint}`,
+        source: 'helper-coordination',
+        subtasks: ids.map((id, index) => ({
+          id: `st-${index + 1}`,
+          text: `helper ${dag[id].helper} task ${createHash('sha256').update(id).digest('hex').slice(0, 12)}`,
+        })),
+      });
+      if (!recoveryTask?.ok || !recoveryTask.task?.id) throw new Error(recoveryTask?.error || 'could not create recovery task');
+      saveRecoveryCheckpoint(recoveryTask.task.id, recoveryTask.task.id, dag, {}, 'queued');
+    } catch (error) {
+      return { ok: false, state: 'BLOCKED', selection, results: {},
+        error: 'Recovery checkpoint could not be saved; no helper actions were started: ' + redactEvidence(error?.message || error).slice(0, 220) };
+    }
   }
   const runId = String(opts.runId || opts.taskId || `helper-${randomUUID()}`).trim();
   let results;
   try {
     results = await coordinateParallel(dag, { ...opts, runId, recoveryTaskId: recoveryTask.task.id,
-      recoveryRunId: runId });
+      recoveryRunId: runId, completedTaskIds });
   } catch (error) {
-    try { saveRecoveryCheckpoint(recoveryTask.task.id, runId, dag, {}, 'interrupted'); } catch {}
+    try { saveRecoveryCheckpoint(recoveryTask.task.id, runId, dag, checkpointedResults(dag, completedTaskIds), 'interrupted'); } catch {}
     return { ok: false, state: 'BLOCKED', selection, results: {}, recoveryTaskId: recoveryTask.task.id,
       recovery: { action: 'inspect_checkpoint', automaticRetry: false },
       error: 'Helper run stopped with uncertain task outcomes; inspect its checkpoint before resuming: '
@@ -303,7 +357,7 @@ export async function runSelectedHelpers(input = '', opts = {}) {
   }
   if (results?.state === 'CANCELLED')
     return { ok: false, state: 'CANCELLED', selection, results: {}, recoveryTaskId: recoveryTask.task.id,
-      recovery: { action: 'resume_from_checkpoint', automaticRetry: false } };
+      recovery: { action: 'inspect_checkpoint', automaticRetry: false } };
   const succeeded = Object.values(results).every(item => item.ok === true);
   const recoveryActions = [];
   if (!succeeded) {

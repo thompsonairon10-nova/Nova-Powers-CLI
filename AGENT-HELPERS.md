@@ -132,3 +132,11 @@ for the existing `/agent task-list`, `/agent task-state`, and `/agent task-resum
 controls. A second no-progress failure may escalate through the existing agent-to-core
 handoff. Cancellation is recorded and work is never automatically retried. Successful
 execution remains awaiting an explicit verification receipt.
+
+To resume after reviewing a failed checkpoint, list tasks, read its current state
+hash, then call `run_selected_helpers` with the same objective, `recoveryTaskId`,
+and `recoveryHash`. The hash must still match and the saved plan fingerprint must
+be identical. Successfully executed tasks are carried forward without replay;
+failed and blocked tasks are eligible for an explicit owner-invoked continuation.
+Cancelled, interrupted, stale, escalated, or already-executed checkpoints are
+refused for automatic continuation and require inspection or an explicit check.
