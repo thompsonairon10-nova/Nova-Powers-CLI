@@ -174,6 +174,18 @@ export const ENGINE_HELPERS = Object.freeze(ENGINE_IDS.map(engine => {
 }));
 export const ENGINE_HELPER_IDS = Object.freeze(ENGINE_HELPERS.map(profile => profile.id));
 
+// A controller helper is not a new engine. Terminal is the first dedicated
+// NOCA controller; browser/computer remain existing qualification routes.
+export const CONTROLLER_HELPERS = Object.freeze([Object.freeze({
+  id: 'controller:terminal', title: 'NVIDIA NOCA terminal controller',
+  category: 'controller', controller: 'terminal', engines: Object.freeze(['universal_interaction']),
+  routes: Object.freeze(['interaction']), operations: Object.freeze(['status', 'probe']),
+  tier: 'agent', resource: 'noca:terminal', qualificationOnly: true,
+})]);
+export const DEDICATED_HELPERS = Object.freeze([...ENGINE_HELPERS, ...CONTROLLER_HELPERS]);
+export const DEDICATED_HELPER_IDS = Object.freeze(DEDICATED_HELPERS.map(profile => profile.id));
+
+
 function routeResource(tool) {
   if (tool === 'browser') return 'browser:session';
   if (tool === 'computer' || tool === 'shoulder_watch') return 'desktop';
@@ -194,7 +206,7 @@ for (const profile of HELPER_PROFILES) {
 
 export function helperDescriptor(id) {
   const key = String(id || '').trim().toLowerCase().replace(/[- ]/g, '_');
-  return HELPER_PROFILES.find(p => p.id === key) || ENGINE_HELPERS.find(p => p.id === key) || null;
+  return HELPER_PROFILES.find(p => p.id === key) || DEDICATED_HELPERS.find(p => p.id === key) || null;
 }
 
 /** Pure, deterministic intent recognition. No tool calls, no LLM latency. */
@@ -206,10 +218,11 @@ export function selectHelpers(input = '', opts = {}) {
   // Treat an explicit NOCA request as a qualification request, never as a
   // generic host-terminal/browser/computer task. Separate controllers can qualify in parallel.
   if (/\bnoca\b/i.test(text)) {
-    const mapping = { terminal_execution: /\b(?:terminal|shell)\b/i, browser_interaction: /\bbrowser\b/i, computer_interaction: /\b(?:computer|desktop)\b/i };
+    const mapping = { 'controller:terminal': /\b(?:terminal|shell)\b/i, browser_interaction: /\bbrowser\b/i, computer_interaction: /\b(?:computer|desktop)\b/i };
     const helpers = Object.keys(mapping).filter(id => mapping[id].test(text)).slice(0, maxHelpers);
     return { fastPath: false, helpers, engines: helpers.length ? ['universal_interaction'] : [],
       engineHelpers: helpers.length ? ['engine:universal_interaction'] : [],
+      controllerHelpers: helpers.filter(id => id.startsWith('controller:')),
       actions: helpers.flatMap(id => helperPlan(id, text).actions),
       tools: helpers.length ? ['interaction'] : [], mcp: false, tier: 'agent',
       reason: 'explicit NOCA controller qualification — no host fallback' };
@@ -248,6 +261,26 @@ export function selectHelpers(input = '', opts = {}) {
 export function helperPlan(helperId, input = '', opts = {}) {
   const profile = helperDescriptor(helperId);
   if (!profile) return { ok: false, error: `Unknown helper: ${helperId}` };
+  if (profile.category === 'controller') {
+    const base = { helper: profile.id, engines: [...profile.engines], routes: [...profile.routes], actions: [] };
+    const reject = error => ({ ...base, ok: false, error });
+    if (Object.keys(opts).some(key => !['routeTool','args'].includes(key)))
+      return reject('Controller qualification does not accept arbitrary command or policy options.');
+    if (opts.routeTool !== undefined && opts.routeTool !== 'interaction')
+      return reject('Controller helper only accepts the interaction route.');
+    const args = opts.args === undefined ? {} : opts.args;
+    if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => key !== 'operation'))
+      return reject('Controller helper accepts only an operation: status or probe.');
+    const operation = args.operation === undefined
+      ? (/\b(?:probe|qualify)\b/i.test(String(input || '')) ? 'probe' : 'status')
+      : args.operation;
+    if (!profile.operations.includes(operation))
+      return reject('Live guest command execution is disabled pending deployment verification.');
+    // Fix the controller and action here; never forward caller credentials,
+    // target, command, environment, or approval flags.
+    return { ...base, ok: true, resource: profile.resource, fastPath: false,
+      actions: [{ tool: 'interaction', action: 'noca', controller: profile.controller, operation }] };
+  }
   if (profile.category === 'engine') {
     const routeTool = opts.routeTool;
     const args = opts.args ?? {};
@@ -269,6 +302,7 @@ export function helperPlan(helperId, input = '', opts = {}) {
   // Explicit NOCA qualification only; no automatic VM-to-host fallback.
   const noca = { terminal_execution: 'terminal', browser_interaction: 'browser', computer_interaction: 'computer' }[profile.id];
   if (/\bnoca\b/i.test(text)) {
+    if (noca === 'terminal') return helperPlan('controller:terminal', text, opts);
     if (noca) add({ tool: 'interaction', action: 'noca', controller: noca, operation: /\b(?:probe|qualify)\b/i.test(text) ? 'probe' : 'status' });
     return { ok: true, helper: profile.id, engines: [...profile.engines], actions, fastPath: false };
   }
@@ -335,16 +369,28 @@ export function helperPlan(helperId, input = '', opts = {}) {
   return { ok: true, helper: profile.id, engines: [...profile.engines], actions, fastPath: false };
 }
 
+// Only recognize explicit qualification commands; ordinary conversation and
+// general terminal work must not be accidentally treated as a NOCA command.
+export function parseNocaTerminalQualification(input = '') {
+  const text = String(input || '').trim();
+  const match = text.match(/^(?:noca terminal(?: controller)? (status|probe|qualify)|(status|probe|qualify)(?: the)? noca terminal(?: controller)?)$/i);
+  if (!match) return null;
+  const verb = (match[1] || match[2]).toLowerCase();
+  return helperPlan('controller:terminal', '', { routeTool: 'interaction', args: { operation: verb === 'status' ? 'status' : 'probe' } });
+}
+
 /** Metadata only: the conversation router may choose a concrete engine helper
  * through the existing engine action; never execute every candidate. */
 export function engineHelperPrompt(input = '') {
   const selected = selectHelpers(input);
+  if (selected.controllerHelpers?.includes('controller:terminal'))
+    return 'NOCA TERMINAL HELPER: controller:terminal is qualification-only. Use interaction action noca, controller terminal, operation status or probe. Never use host run_command as a fallback or claim that guest execution is enabled.';
   if (selected.fastPath || !selected.engineHelpers?.length) return '';
   return `ENGINE HELPERS: ${selected.engineHelpers.join(', ')}. Each maps to one registered engine. Choose only concrete required work using the existing engine tool (name is the engine ID without engine:, routeTool and args). Do not start all candidates, bypass approval, or claim a helper ran without execution evidence.`;
 }
 
 export const AgentHelpers = {
-  HELPER_PROFILES, HELPER_IDS, ENGINE_HELPERS, ENGINE_HELPER_IDS, helperDescriptor, selectHelpers, helperPlan, engineHelperPrompt,
+  HELPER_PROFILES, HELPER_IDS, ENGINE_HELPERS, ENGINE_HELPER_IDS, CONTROLLER_HELPERS, DEDICATED_HELPERS, DEDICATED_HELPER_IDS, helperDescriptor, selectHelpers, helperPlan, engineHelperPrompt, parseNocaTerminalQualification,
   /** Approval policy reconciliation: code-enforced gates always win over prose. */
   policy: Object.freeze({
     canonicalDispatcher: 'executeAction',

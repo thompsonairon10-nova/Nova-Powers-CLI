@@ -57,3 +57,12 @@ must reconcile before restarting or re-enabling qualification.
 - Run full live and regression checks, refresh repository knowledge, then push
   the verified finished integration. Do not enable general VM commands or
   claim that this qualification checkpoint is the complete NOCA integration.
+
+## Dedicated terminal helper
+
+Use `/helper show controller:terminal` or
+`/helper run controller:terminal interaction {"operation":"probe"}`.
+This is a dedicated qualification-only helper. It cannot execute arbitrary
+commands, change target, or bypass the existing approval flow. A live
+controller deployment and verification are still prerequisites for
+production terminal execution.

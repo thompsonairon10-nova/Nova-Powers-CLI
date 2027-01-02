@@ -65,3 +65,25 @@ engine registry, model instance, personality, or memory store.
 The dedicated NOCA controllers are still qualification-only until live guest
 deployment. Browser backends that are not installed remain unavailable.
 Registration and dispatch routing are not proof that a backend is live.
+
+## Dedicated NOCA terminal controller helper
+
+The first independent controller profile is `controller:terminal`. There
+are now 42 dedicated helpers (41 engine helpers and one controller helper).
+The controller helper is not a new engine: it uses the existing Universal
+Interaction Engine and its NOCA qualification adapter. It does not depend
+on browser or computer services.
+
+- `/helper show controller:terminal`
+- `/helper run controller:terminal interaction {"operation":"status"}`
+- `/helper run controller:terminal interaction {"operation":"probe"}`
+- Explicit conversational commands `NOCA terminal status` and
+  `NOCA terminal probe` route to the same helper and approval gate.
+- Existing coordination can schedule it by its helper ID; its dedicated
+  resource lock is `noca:terminal`. Disabled or unverified guest results
+  remain failures, not host command fallbacks.
+
+Qualification is not general terminal execution. Only status and fixed
+probe are allowed until the Mac guest is deployed, isolated, and verified.
+Arbitrary commands, destination overrides, and approval flags are rejected
+by this helper. Browser/computer dedicated helpers are future steps.

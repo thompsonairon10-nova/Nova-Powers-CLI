@@ -97,7 +97,7 @@ import { NovaTransaction } from './nova-transaction.mjs';
 import { createRecoveryTracker, noteAttempt, checkRecoveryAttempt, verificationPassed, canConfirm, continueWindow, recoveryReceipt } from './nova-recovery.mjs';
 import { ENGINE_REGISTRY, engineDescriptor, engineRegistryPrompt } from './nova-engine-registry.mjs';
 import { resolveEngineAction } from './nova-engine-registry.mjs';
-import { ENGINE_HELPERS, helperPlan, engineHelperPrompt } from './nova-agent-helpers.mjs';
+import { DEDICATED_HELPERS, helperDescriptor, helperPlan, engineHelperPrompt, parseNocaTerminalQualification } from './nova-agent-helpers.mjs';
 import { PowersEngines, resolveWorkflow } from './nova-engines.mjs';
 import { startNovaPowersMcp } from './nova-powers-mcp.mjs';
 import { NovaSelfHeal } from './nova-self-heal.mjs';
@@ -4748,16 +4748,17 @@ async function handleEngineCommand(input, signal) {
   const helperMode = /^helper\b/i.test(input.trim());
   const command = input.trim().replace(/^(?:engine|helper)\b/i, '').trim();
   if (!command || /^list$/i.test(command)) {
-    console.log((helperMode ? ENGINE_HELPERS : ENGINE_REGISTRY).map(item => item.id + ' — ' + item.title).join('\n'));
+    console.log((helperMode ? DEDICATED_HELPERS : ENGINE_REGISTRY).map(item => item.id + ' — ' + item.title).join('\n'));
     return;
   }
   const match = command.match(/^(show|run)\s+(\S+)(?:\s+(\S+))?(?:\s+([\s\S]+))?$/i);
   if (match) {
     const [, mode, id, routeTool, json] = match;
-    const item = engineDescriptor(helperMode ? id.replace(/^engine:/i, '') : id);
-    if (!item) return printResult('Engine', {ok:false,error:'Unknown engine. Use engine list.'});
+    const helperId = /^(?:engine|controller):/i.test(id) ? id : 'engine:' + id;
+    const item = helperMode ? helperDescriptor(helperId) : engineDescriptor(id);
+    if (!item) return printResult(helperMode ? 'Helper' : 'Engine', {ok:false,error:helperMode ? 'Unknown helper. Use /helper list.' : 'Unknown engine. Use engine list.'});
     if (mode.toLowerCase() === 'show') {
-      console.log(item.title + ' — ' + item.route);
+      console.log(item.title + ' — ' + (helperMode ? item.routes.join(', ') : item.route) + (item.qualificationOnly ? ' (qualification only: status, probe)' : ''));
       return;
     }
     if (!routeTool || routeTool === 'engine')
@@ -4766,7 +4767,7 @@ async function handleEngineCommand(input, signal) {
     try { args = JSON.parse(json || '{}'); }
     catch { return printResult('Engine', {ok:false,error:'Expected a JSON object after the tool name.'}); }
     if (signal?.aborted) return printResult('Engine', {ok:false,error:'Cancelled'});
-    const plan = helperPlan('engine:' + item.id, '', { routeTool, args });
+    const plan = helperPlan(helperMode ? item.id : 'engine:' + item.id, '', { routeTool, args });
     if (!plan.ok) return printResult('Engine', {ok:false,error:plan.error});
     const result = await executeAction(plan.actions[0], undefined, true, signal);
     if (result?.needsApproval || result?.ok === false) return printResult('Engine', {ok:false,error:result.error || 'Approval required'});
@@ -4984,6 +4985,11 @@ export async function handleInput(input, rl = null, opts = {}) {
   if (/^\/(?:engine|helper)(?:\s|$)/i.test(String(input || '').trim())) {
     await handleEngineCommand(String(input).trim().slice(1), opts.signal);
     return;
+  }
+  const terminalQualification = parseNocaTerminalQualification(input);
+  if (terminalQualification) {
+    const result = await executeAction(terminalQualification.actions[0], undefined, true, opts.signal);
+    return printResult('NOCA terminal', result);
   }
   const droppedPath = looksLikePath(input);
   // A dropped Mac path starts with /. Clone it into Powers before any other file work.

@@ -67,7 +67,10 @@ test('real HTTPS fixture: independent controllers, TLS/auth, evidence and cleanu
     process.env['NOVA_NOCA_'+k+'_CA_FILE']=cert;
     process.env['NOVA_NOCA_'+k+'_TOKEN_FILE']=token;
   }
-  const results=await Promise.all(['terminal','browser','computer'].map(controller=>runNocaQualification({controller,operation:'probe'})));
+  const terminalPlan=helperPlan('controller:terminal','',{routeTool:'interaction',args:{operation:'probe'}});
+  assert.equal(terminalPlan.ok,true);
+  const results=await Promise.all([runNocaQualification(terminalPlan.actions[0]),
+    ...['browser','computer'].map(controller=>runNocaQualification({controller,operation:'probe'}))]);
   assert.ok(results.every(r=>r.ok===true && r.qualified===false),JSON.stringify(results));
   assert.ok(max>=2);
   assert.ok(requests.includes('/session/cleanup'));
