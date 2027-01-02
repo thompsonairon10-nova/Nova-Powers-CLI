@@ -12,7 +12,7 @@ import { acquire, release, preflight, freeMib } from './nova-workload-lock.mjs';
 import { SisterMind } from './nova-mind.mjs';
 import { resolveEngineAction } from './nova-engine-registry.mjs';
 import { executeAction } from './nova-powers.mjs';
-import { helperPlan, selectHelpers } from './nova-agent-helpers.mjs';
+import { helperDescriptor, helperPlan, selectHelpers } from './nova-agent-helpers.mjs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -161,6 +161,36 @@ export async function coordinateParallel(dag, opts = {}) {
   return flat;
 }
 
+/**
+ * Execute only the helpers selected for this request. Selection remains
+ * metadata-only; this explicit function is the owner-visible execution step.
+ * Dependencies and same-resource work are handled by the existing DAG runner.
+ */
+export async function runSelectedHelpers(input = '', opts = {}) {
+  const selection = selectHelpers(input, opts);
+  if (!selection.helpers.length || selection.fastPath) {
+    return { ok: true, state: 'NO_ACTIONS', selection, results: {} };
+  }
+  const dag = Object.create(null);
+  for (const helper of selection.helpers) {
+    const profile = helperDescriptor(helper);
+    if (!profile) return { ok: false, state: 'BLOCKED', error: 'Unknown selected helper: ' + helper, selection, results: {} };
+    const plan = helperPlan(helper, input, opts);
+    if (!plan?.ok) return { ok: false, state: 'BLOCKED', error: plan?.error || 'Helper plan failed.', selection, results: {} };
+    for (let i = 0; i < plan.actions.length; i++) {
+      const id = helper + ':' + i;
+      dag[id] = { deps: [], helper, opts: profile.category === 'engine'
+        ? { routeTool: plan.actions[i].routeTool, args: plan.actions[i].args }
+        : profile.category === 'controller' ? {} : opts };
+    }
+  }
+  if (!Object.keys(dag).length)
+    return { ok: true, state: 'NO_ACTIONS', selection, results: {} };
+  const results = await coordinateParallel(dag, opts);
+  const succeeded = Object.values(results).every(item => item.ok === true);
+  return { ok: succeeded, state: succeeded ? 'DONE' : 'PARTIAL', selection, results };
+}
+
 export async function cancelTask(taskId, signal) {
   // For now, signal abort; full task cancel needs CollectiveLedger integration
   if (signal) signal.reason = `Cancelled: ${taskId}`;
@@ -172,7 +202,7 @@ export function cancelAll(signal) {
 
 export const HelperCoordination = {
   suppressDuplicate, markInFlight, markCompleted,
-  coordinateParallel, cancelTask, cancelAll,
+  coordinateParallel, runSelectedHelpers, cancelTask, cancelAll,
   // Canonical primitives
   runAgentPool, CollectiveLedger, createCollectiveLedger,
   acquire, release, preflight, freeMib,

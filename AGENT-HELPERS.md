@@ -99,3 +99,12 @@ It uses an independent `noca:computer` lock and only exposes authenticated
 status and fixed observation qualification. It does not permit desktop input
 or host desktop fallback. All 41 engine helpers and the terminal and browser
 controller helpers remain independently addressable.
+
+## Explicit helper execution
+
+`selectHelpers` classifies and plans; it does not imply that execution
+occurred. Call `runSelectedHelpers(input, opts)` to execute only its selected
+helper profiles through `coordinateParallel` and `executeAction`. It
+returns the selection plus per-helper results and reports `NO_ACTIONS`,
+`DONE`, or `PARTIAL`. A disabled NOCA controller therefore appears as a
+failed helper result instead of being redirected to a host engine.
