@@ -120,3 +120,15 @@ release its dependents. A failed or approval-held check likewise leaves its
 dependents blocked. For example, use an explicit `node --test ...` or project
 build/check command after the work task, then inspect the verifier's structured
 `verified` result before treating the workflow as complete.
+
+
+### Recovery and checkpoints
+
+`runSelectedHelpers` records a durable Nova agent task for each concrete helper DAG.
+Checkpoints retain only hashed task references, helper IDs, outcomes, and redacted
+failure summaries. They do not persist command arguments or tool output. Non-approval
+failures use the existing two-failure recovery policy and return a `recoveryTaskId`
+for the existing `/agent task-list`, `/agent task-state`, and `/agent task-resume`
+controls. A second no-progress failure may escalate through the existing agent-to-core
+handoff. Cancellation is recorded and work is never automatically retried. Successful
+execution remains awaiting an explicit verification receipt.

@@ -7,13 +7,15 @@
 // No separate coordinator, no new tool runtime, no isolated memory.
 
 import { runAgentPool } from './nova-agent-pool.mjs';
-import { CollectiveLedger, createCollectiveLedger } from './nova-collective.mjs';
+import { CollectiveLedger, createCollectiveLedger, redactEvidence } from './nova-collective.mjs';
 import { acquire, release, preflight, freeMib } from './nova-workload-lock.mjs';
 import { SisterMind } from './nova-mind.mjs';
 import { resolveEngineAction } from './nova-engine-registry.mjs';
 import { executeAction } from './nova-powers.mjs';
 import { helperDescriptor, helperPlan, selectHelpers } from './nova-agent-helpers.mjs';
-import { createHash } from 'node:crypto';
+import { createTask, checkpoint as checkpointAgentTask, recordFailure, recoverTask, cancelTask as cancelAgentTask } from './nova-agent-tasks.mjs';
+import { describeResultFailure, isExemptResult } from './nova-recovery.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -29,6 +31,40 @@ function dedupeKey(action) {
 
 const inFlight = new Map();
 const activeRuns = new Map();
+
+function primaryActionResult(result) {
+  const actions = Array.isArray(result?.result?.actions) ? result.result.actions : [];
+  return actions.find(item => item?.result && (item.result.ok !== true || item.result.needsApproval === true))?.result
+    || actions.find(item => item?.result)?.result || result?.result || result;
+}
+
+function recoverySnapshot(runId, dag, results, phase) {
+  return {
+    schema: 'nova.helper-run.v1',
+    run: createHash('sha256').update(String(runId)).digest('hex').slice(0, 16),
+    phase,
+    tasks: Object.entries(dag).map(([id, node]) => {
+      const result = results?.[id];
+      const outcome = result?.ok === true ? 'executed' : result ? 'failed' : 'pending';
+      const failure = result && result.ok !== true
+        ? redactEvidence(describeResultFailure(primaryActionResult(result))).slice(0, 240)
+        : '';
+      return {
+        ref: createHash('sha256').update(String(id)).digest('hex').slice(0, 12),
+        helper: String(node?.helper || '').slice(0, 80),
+        outcome,
+        ...(failure ? { failure } : {}),
+      };
+    }),
+  };
+}
+
+function saveRecoveryCheckpoint(taskId, runId, dag, results, phase) {
+  return checkpointAgentTask(taskId, {
+    note: `Helper run checkpoint: ${phase}`,
+    state: recoverySnapshot(runId, dag, results, phase),
+  });
+}
 
 export function suppressDuplicate(action) {
   const key = dedupeKey(action);
@@ -169,6 +205,7 @@ async function coordinateParallelInner(dag, opts = {}) {
       }, { maxWorkers, signal });
       allResults.push(...waveResults);
       for (const r of waveResults) if (r?.task) results[r.task] = { ...r, ok: r.ok && r.result?.ok !== false };
+      if (opts.recoveryTaskId) saveRecoveryCheckpoint(opts.recoveryTaskId, opts.recoveryRunId || '', dag, results, 'running');
     }
   }
 
@@ -199,8 +236,13 @@ export async function coordinateParallel(dag, opts = {}) {
   try {
     return await coordinateParallelInner(dag, { ...opts, signal: controller.signal });
   } catch (error) {
-    if (controller.signal.aborted)
+    if (controller.signal.aborted) {
+      if (opts.recoveryTaskId) {
+        try { saveRecoveryCheckpoint(opts.recoveryTaskId, runId, dag, {}, 'cancelled'); } catch {}
+        try { cancelAgentTask(opts.recoveryTaskId, { reason: controller.signal.reason?.message || 'helper run cancelled' }); } catch {}
+      }
       return { ok: false, state: 'CANCELLED', runId, error: String(controller.signal.reason?.message || error?.message || 'Cancelled') };
+    }
     throw error;
   } finally {
     activeRuns.delete(runId);
@@ -228,9 +270,65 @@ export async function runSelectedHelpers(input = '', opts = {}) {
   }
   if (!Object.keys(dag).length)
     return { ok: true, state: 'NO_ACTIONS', selection, results: {} };
-  const results = await coordinateParallel(dag, opts);
+  const ids = Object.keys(dag);
+  const dagFingerprint = createHash('sha256').update(JSON.stringify(ids.map(id => ({ id, helper: dag[id].helper, opts: dag[id].opts }))))
+    .digest('hex').slice(0, 24);
+  let recoveryTask;
+  try {
+    recoveryTask = createTask({
+      objective: `Helper coordination ${dagFingerprint}`,
+      source: 'helper-coordination',
+      subtasks: ids.map((id, index) => ({
+        id: `st-${index + 1}`,
+        text: `helper ${dag[id].helper} task ${createHash('sha256').update(id).digest('hex').slice(0, 12)}`,
+      })),
+    });
+    if (!recoveryTask?.ok || !recoveryTask.task?.id) throw new Error(recoveryTask?.error || 'could not create recovery task');
+    saveRecoveryCheckpoint(recoveryTask.task.id, recoveryTask.task.id, dag, {}, 'queued');
+  } catch (error) {
+    return { ok: false, state: 'BLOCKED', selection, results: {},
+      error: 'Recovery checkpoint could not be saved; no helper actions were started: ' + redactEvidence(error?.message || error).slice(0, 220) };
+  }
+  const runId = String(opts.runId || opts.taskId || `helper-${randomUUID()}`).trim();
+  let results;
+  try {
+    results = await coordinateParallel(dag, { ...opts, runId, recoveryTaskId: recoveryTask.task.id,
+      recoveryRunId: runId });
+  } catch (error) {
+    try { saveRecoveryCheckpoint(recoveryTask.task.id, runId, dag, {}, 'interrupted'); } catch {}
+    return { ok: false, state: 'BLOCKED', selection, results: {}, recoveryTaskId: recoveryTask.task.id,
+      recovery: { action: 'inspect_checkpoint', automaticRetry: false },
+      error: 'Helper run stopped with uncertain task outcomes; inspect its checkpoint before resuming: '
+        + redactEvidence(error?.message || error).slice(0, 220) };
+  }
+  if (results?.state === 'CANCELLED')
+    return { ok: false, state: 'CANCELLED', selection, results: {}, recoveryTaskId: recoveryTask.task.id,
+      recovery: { action: 'resume_from_checkpoint', automaticRetry: false } };
   const succeeded = Object.values(results).every(item => item.ok === true);
-  return { ok: succeeded, state: succeeded ? 'DONE' : 'PARTIAL', selection, results };
+  const recoveryActions = [];
+  if (!succeeded) {
+    for (const id of ids) {
+      const item = results[id];
+      if (!item || item.ok === true) continue;
+      const failure = primaryActionResult(item);
+      if (isExemptResult(failure)) continue;
+      const subtaskId = `st-${ids.indexOf(id) + 1}`;
+      try {
+        const note = redactEvidence(describeResultFailure(failure)).slice(0, 300);
+        recordFailure(recoveryTask.task.id, subtaskId, { note });
+        const decision = recoverTask(recoveryTask.task.id, subtaskId);
+        recoveryActions.push({ task: createHash('sha256').update(id).digest('hex').slice(0, 12),
+          action: decision.action, automaticRetry: false, ...(decision.blocker ? { blocker: decision.blocker } : {}) });
+      } catch (error) {
+        recoveryActions.push({ task: createHash('sha256').update(id).digest('hex').slice(0, 12),
+          action: 'owner_review', automaticRetry: false, error: redactEvidence(error?.message || error).slice(0, 220) });
+      }
+    }
+  }
+  try { saveRecoveryCheckpoint(recoveryTask.task.id, runId, dag, results, succeeded ? 'awaiting_verification' : 'recovery_needed'); } catch {}
+  return { ok: succeeded, state: succeeded ? 'DONE' : 'PARTIAL', selection, results,
+    recoveryTaskId: recoveryTask.task.id,
+    recovery: { action: succeeded ? 'awaiting_verification' : 'inspect_or_escalate', automaticRetry: false, tasks: recoveryActions } };
 }
 
 export async function cancelTask(taskId) {
