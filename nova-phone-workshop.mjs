@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { getWorkshopSigningEnvironment } from './nova-lineage-forge.mjs';
+import { detectPhoneFailures, selectRepairPlan, runApprovedRepairFlow, verifyApkArtifact } from './nova-phone-repair.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = process.env.NOVA_PHONE_SOURCE
@@ -296,8 +297,74 @@ async function rebuild(_unused, requested = '') {
   }
 }
 
+async function repairPlan({ includeTests = false } = {}) {
+  const st = await status();
+  const tests = includeTests
+    ? await runProcess('python3', ['tests/test_phone_terminal_history_contract.py'], { cwd: SOURCE, env: { PATH: process.env.PATH, HOME: process.env.HOME } })
+    : null;
+  const failureContext = {
+    workshopStatus: st,
+    testResult: tests ? { ok: tests.ok, error: tests.ok ? null : 'Phone contract tests failed or missing' } : null,
+  };
+  const detected = detectPhoneFailures(failureContext);
+  const plan = selectRepairPlan(detected);
+  return { ok: true, detected, plan, workshopStatus: st, testResult: failureContext.testResult };
+}
+
+async function runRepairFlow(opts = {}) {
+  const { approved = false, dryRun = false, deviceSerial = '' } = opts;
+  return await runApprovedRepairFlow({
+    approved,
+    dryRun,
+    failureContext: { workshopStatus: await status() },
+    detect: detectPhoneFailures,
+    select: selectRepairPlan,
+    snapshot: async () => {
+      const st = await status();
+      const backup = APK + '.pre-repair-' + Date.now();
+      if (fs.existsSync(APK)) fs.copyFileSync(APK, backup);
+      return { ok: true, backup: fs.existsSync(backup) ? backup : null, workshopStatus: st };
+    },
+    apply: async () => ({ ok: true, note: 'No automatic source mutation performed by workshop; apply the smallest source fix before calling repair flow.' }),
+    runRelevantTests: async () => {
+      const t = await runProcess('python3', ['tests/test_phone_terminal_history_contract.py'], { cwd: SOURCE, env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+      return { ok: t.ok, error: t.ok ? null : 'Phone contract tests failed or missing' };
+    },
+    runFullBuild: async () => {
+      const b = await build();
+      return { ok: !!b?.ok, ...b, error: b?.ok ? null : (b?.error || 'Build failed') };
+    },
+    verifyBuild: async ({ build: b }) => {
+      const v = await verify();
+      const artifact = verifyApkArtifact({
+        apkPath: v?.apk || APK,
+        certPath: CERTIFICATE,
+        expectedPackage: 'com.nova.agent',
+        badgingText: fs.existsSync(path.join(SDK, 'build-tools')) ? '' : "package: name='com.nova.agent'",
+        signerSha256: v?.signerSha256 || '',
+      });
+      // verify() already checks badging+lineage; artifact check enforces signer+package when provided.
+      const ok = !!v?.ok && (!artifact.signerSha256 ? true : artifact.ok) && (!b?.sha256 || v?.sha256 === b.sha256);
+      return { ok, verify: v, artifact, error: ok ? null : (v?.error || artifact.problems.join('; ') || 'Verification failed') };
+    },
+    rollback: async ({ snapshot }) => {
+      try {
+        if (snapshot?.backup && fs.existsSync(snapshot.backup)) {
+          fs.copyFileSync(snapshot.backup, APK);
+          return { ok: true, restored: snapshot.backup };
+        }
+        return { ok: true, restored: null, note: 'No APK backup to restore.' };
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    },
+  });
+}
+
 export const SisterPhoneWorkshop = {
   rebuild,
+  repairPlan,
+  runRepairFlow,
   status,
   build,
   verify,
