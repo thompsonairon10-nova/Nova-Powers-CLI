@@ -86,7 +86,8 @@ on browser or computer services.
 Qualification is not general terminal execution. Only status and fixed
 probe are allowed until the Mac guest is deployed, isolated, and verified.
 Arbitrary commands, destination overrides, and approval flags are rejected
-by this helper. Browser/computer dedicated helpers are future steps.
+by this helper. Browser and computer controller helpers are documented below
+and follow the same qualification-only boundary.
 
 The second dedicated NOCA controller helper is `controller:browser`.
 It has an independent NOCA browser resource lock and fixed status/probe
@@ -97,8 +98,8 @@ browser requests continue through the existing browser helper and backends.
 The third dedicated NOCA controller helper is `controller:computer`.
 It uses an independent `noca:computer` lock and only exposes authenticated
 status and fixed observation qualification. It does not permit desktop input
-or host desktop fallback. All 41 engine helpers and the terminal and browser
-controller helpers remain independently addressable.
+or host desktop fallback. All 44 dedicated helpers (41 engine helpers and
+three NOCA controller helpers) remain independently addressable.
 
 ## Explicit helper execution
 
@@ -108,3 +109,14 @@ helper profiles through `coordinateParallel` and `executeAction`. It
 returns the selection plus per-helper results and reports `NO_ACTIONS`,
 `DONE`, or `PARTIAL`. A disabled NOCA controller therefore appears as a
 failed helper result instead of being redirected to a host engine.
+
+### Independent verification requires an explicit check
+
+The `independent_verification` profile will not infer a verification command
+from a request such as “verify the result.” Supply a concrete, owner-authorized
+check (`opts.cmd`) so the canonical `verify` tool can return structured evidence.
+In a coordination DAG, a task with no concrete actions is a failure and cannot
+release its dependents. A failed or approval-held check likewise leaves its
+dependents blocked. For example, use an explicit `node --test ...` or project
+build/check command after the work task, then inspect the verifier's structured
+`verified` result before treating the workflow as complete.

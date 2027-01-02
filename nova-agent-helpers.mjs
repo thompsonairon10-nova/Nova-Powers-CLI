@@ -353,8 +353,11 @@ export function helperPlan(helperId, input = '', opts = {}) {
     const cmd = text.match(/\b(npm\s+[a-z]+|node\s+\S+|git\s+status|python3?\s+\S+)\b/i)?.[1];
     if (cmd) add({ tool: 'run_command', cmd });
   }
-  if (profile.id === 'independent_verification' && opts.cmd) {
-    add({ tool: 'verify', cmd: opts.cmd });
+  if (profile.id === 'independent_verification') {
+    const cmd = typeof opts.cmd === 'string' ? opts.cmd.trim() : '';
+    if (!cmd) return { ok: false, helper: profile.id, engines: [...profile.engines], actions: [],
+      fastPath: false, error: 'Independent verification needs an explicit non-empty check command; no check was inferred.' };
+    add({ tool: 'verify', cmd });
   }
   if (profile.id === 'recovery_self_repair') {
     add({ tool: 'self_heal', action: 'inspect' });

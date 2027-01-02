@@ -81,3 +81,32 @@ test('helper DAG rejects unknown handoffs and cancellation stops an active run',
   assert.match(out,/PASS/);
  } finally {rmSync(dir,{recursive:true,force:true});}
 });
+
+test('independent verification needs a real check and failed verification blocks dependents',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'helper-verify-'));
+ try {
+  const out=execFileSync(process.execPath,['--input-type=module','-e',`
+   import assert from 'node:assert/strict';
+   import {coordinateParallel} from './nova-helper-coordination.mjs';
+   import {helperPlan} from './nova-agent-helpers.mjs';
+   const missing=helperPlan('independent_verification','verify the result');
+   assert.equal(missing.ok,false);
+   assert.match(missing.error,/explicit non-empty check command/);
+   const noAction=await coordinateParallel({verify:{deps:[],helper:'engine:recovery',opts:{routeTool:'verify',args:{}}}});
+   assert.equal(noAction.verify.ok,false);
+   const results=await coordinateParallel({
+     verify:{deps:[],helper:'independent_verification',opts:{cmd:'node -e "process.exit(1)"'}},
+     after:{deps:['verify'],helper:'engine:execution',opts:{routeTool:'run_command',args:{cmd:'echo must-not-run'}}}
+   });
+   assert.equal(results.verify.ok,false,JSON.stringify(results.verify));
+   assert.equal(results.after.ok,false,JSON.stringify(results.after));
+   assert.equal(results.after.result.actions.length,0);
+   const passing=await coordinateParallel({verify:{deps:[],helper:'independent_verification',opts:{cmd:'node --version'}}});
+   assert.equal(passing.verify.ok,true,JSON.stringify(passing.verify));
+   assert.equal(passing.verify.result.actions[0].result.verified,true);
+   console.log('PASS');
+  `],{cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:30000,
+      env:{PATH:process.env.PATH,HOME:dir,USERPROFILE:dir,NOVA_LINK_HOME:dir,NOVA_STORE:dir,NOVA_NOCA_QUALIFICATION:'0',NOVA_JOB_AWAKEN:'0'}});
+  assert.match(out,/PASS/);
+ } finally {rmSync(dir,{recursive:true,force:true});}
+});

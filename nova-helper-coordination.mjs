@@ -122,6 +122,8 @@ async function coordinateParallelInner(dag, opts = {}) {
         const { helper, opts: hOpts = {}, resource: requestedResource } = dag[id];
         const plan = helperPlan(helper, '', hOpts);
         if (!plan.ok) return { ok: false, task: id, helper, error: plan.error, actions: [] };
+        if (!Array.isArray(plan.actions) || plan.actions.length === 0)
+          return { ok: false, task: id, helper, error: 'No concrete action was planned; this task cannot satisfy a dependency.', actions: [] };
         const resource = plan.resource || requestedResource;
         if (resource && !/^[a-zA-Z0-9:_-]+$/.test(resource))
           return { ok: false, task: id, helper, error: 'Invalid resource lock name.', actions: [] };
@@ -154,8 +156,8 @@ async function coordinateParallelInner(dag, opts = {}) {
             markCompleted(action, result);
             actionResults.push({ action, result, completedAt: Date.now() });
           }
-          return { ok: plan.actions.length === 0 || (actionResults.length === plan.actions.length &&
-            actionResults.every(({result}) => result?.ok === true && result?.needsApproval !== true)),
+          return { ok: actionResults.length === plan.actions.length &&
+            actionResults.every(({result}) => result?.ok === true && result?.needsApproval !== true),
             task: id, helper, dependencies: [...dag[id].deps], startedAt, completedAt: Date.now(), actions: actionResults };
         } finally {
           if (resource) {

@@ -88,8 +88,8 @@ test('dependency-aware scheduling and resource locking', () => {
     // DAG: A and B independent, C depends on A and B
     const dag = {
       A: { deps: [], helper: 'coding', opts: { path: 'nova-powers.mjs' } },
-      B: { deps: [], helper: 'research', opts: {} },
-      C: { deps: ['A', 'B'], helper: 'independent_verification', opts: {} },
+      B: { deps: [], helper: 'engine:memory', opts: { routeTool: 'memory', args: { action: 'stats' } } },
+      C: { deps: ['A', 'B'], helper: 'independent_verification', opts: { cmd: 'node --version' } },
     };
     const results = await coordinateParallel(dag, { maxWorkers: 2 });
     // coordinateParallel returns { taskId: { ok, task, result: { startedAt, completedAt, ... } } }
